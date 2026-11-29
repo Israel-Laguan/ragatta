@@ -650,7 +650,7 @@
     {
       "id": "T-035",
       "type": "task",
-      "title": "CHAR-SKETCHFAB-A (tactical): give it a pose (it ships a walk clip, joint tables do not fit its rest state) and fix the head that floats above the neck after resetToBindPose",
+      "title": "CHAR-SKETCHFAB-A (tactical): expose its walk clip in the library (head/cloth defect split out to B-009)",
       "status": "done",
       "milestone": "M-004",
       "notes": [
