@@ -9,7 +9,7 @@ license.workspace = true
 ragatta-core.workspace = true
 ragatta-capture.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }
-bevy = { version = "0.20", default-features = false, features = ["std", "default_app", "jpeg", "bevy_render", "bevy_core_pipeline", "bevy_pbr", "bevy_gltf", "bevy_light", "bevy_camera", "bevy_color", "bevy_image", "bevy_mesh", "bevy_shader", "bevy_material", "bevy_window", "bevy_world_serialization", "bevy_mikktspace", "morph", "png", "tonemapping_luts", "ktx2", "zstd_rust"] }
+bevy = { version = "0.20", default-features = false, features = ["std", "default_app", "jpeg", "gltf_animation", "bevy_render", "bevy_core_pipeline", "bevy_pbr", "bevy_gltf", "bevy_light", "bevy_camera", "bevy_color", "bevy_image", "bevy_mesh", "bevy_shader", "bevy_material", "bevy_window", "bevy_world_serialization", "bevy_mikktspace", "morph", "png", "tonemapping_luts", "ktx2", "zstd_rust"] }
 
 [dev-dependencies]
 tempfile.workspace = true

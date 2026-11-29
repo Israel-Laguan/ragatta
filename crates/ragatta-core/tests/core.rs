@@ -331,3 +331,29 @@ fn a_one_frame_cut_is_its_start_anchor() {
     assert_eq!(state_at(&s, &cut, 0).unwrap().active_camera.pos, [0.0, 1.0, 4.0]);
     assert!(state_at(&s, &cut, 1).is_err());
 }
+
+#[test]
+fn state_at_plays_baked_clips_through_the_cut_and_leaves_other_placements_alone() {
+    let (s, cut) = moving_cut();
+    let walker: AssetDef = serde_json::from_value(serde_json::json!({ "id": "WALKER", "name": "w", "sourceUri": "x.glb", "clips": ["walk"] })).unwrap();
+    let s = reconcile(&s, Diff::ImportAsset { asset: walker }).unwrap().0;
+    let mut scene = s.active_scene().unwrap().clone();
+    scene.fps = 24;
+    scene.cuts.iter_mut().find(|c| c.id == cut).unwrap().duration_frames = 25;
+    let mk = |id: &str, asset: &str, pose: Option<&str>, t: Option<f32>| -> Placement {
+        let mut p = placement(id, asset);
+        p.pose_or_anim = pose.map(Into::into);
+        p.anim_time_sec = t;
+        p
+    };
+    scene.placements.insert("clip".into(), mk("clip", "WALKER", Some("walk"), Some(1.0)));
+    scene.placements.insert("table".into(), mk("table", "CHAR-STUDENT-A", Some("seated_sketching"), Some(1.0)));
+    scene.placements.insert("none".into(), mk("none", "WALKER", None, None));
+    let s = reconcile(&s, Diff::LoadScene { scene }).unwrap().0;
+    let at = |frame: u32| state_at(&s, &cut, frame).unwrap().effective_placements();
+    let time = |ps: &[Placement], id: &str| ps.iter().find(|p| p.id == id).unwrap().anim_time_sec;
+    assert_eq!(time(&at(0), "clip"), Some(1.0), "frame 0 keeps the requested time");
+    assert_eq!(time(&at(12), "clip"), Some(1.5), "12 frames at 24 fps = 0.5 s later");
+    assert_eq!(time(&at(12), "table"), Some(1.0), "a joint-table pose is a still: its time does not advance");
+    assert_eq!(time(&at(12), "none"), None, "no pose, no clip time");
+}

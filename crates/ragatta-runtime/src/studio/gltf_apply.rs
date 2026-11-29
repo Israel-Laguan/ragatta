@@ -13,6 +13,8 @@ pub(super) struct PendingGltf {
     pub(super) colors: BTreeMap<String, SlotValue>,
     pub(super) mask: Option<Color>,
     pub(super) bind_reset: bool,
+    /// A baked clip to show and the time in seconds.
+    pub(super) clip: Option<(Handle<AnimationClip>, f32)>,
 }
 
 impl Studio {
@@ -36,6 +38,13 @@ impl Studio {
                     _ => textures_pending = true,
                 }
             }
+            if let Some((c, _)) = &p.clip {
+                match world.resource::<AssetServer>().load_state(c) {
+                    LoadState::Failed(err) => return Err(RuntimeError::Asset(err.to_string())),
+                    LoadState::Loaded => {}
+                    _ => textures_pending = true,
+                }
+            }
             if textures_pending {
                 all_done = false;
                 continue;
@@ -50,12 +59,16 @@ impl Studio {
                 all_done = false;
                 continue;
             };
-            let PendingGltf { pose, root_offset, colors, mask, source_node, bind_reset, .. } = world.entity_mut(root).take::<PendingGltf>().expect("queried");
+            let PendingGltf { pose, root_offset, colors, mask, source_node, bind_reset, clip, .. } =
+                world.entity_mut(root).take::<PendingGltf>().expect("queried");
             // Reset first: it rewrites every joint Transform, which would undo the node placement and root offset below if one is a joint.
             if bind_reset {
                 super::bind::reset_to_bind_pose(world, &all);
             }
 
+            if let Some((handle, seconds)) = clip {
+                super::clip::play_clip(world, &all, handle, seconds)?;
+            }
             if source_node.is_some() {
                 let parent = world.get::<ChildOf>(node).map(|c| c.parent());
                 let siblings: Vec<Entity> =

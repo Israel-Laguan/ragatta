@@ -258,7 +258,7 @@ impl Service {
             poses: BTreeMap::new(),
             bone_map: BTreeMap::new(),
             reset_to_bind_pose: false,
-            clips: doc.animations().filter_map(|a| a.name().map(str::to_owned)).collect(),
+            clips: doc.animations().map(|a| a.name().map_or_else(|| format!("clip{}", a.index()), str::to_owned)).collect(),
             bone_tags: vec![],
             attribution: None,
             tags: doc.scenes().flat_map(|s| s.nodes().filter_map(|n| n.name().map(str::to_owned)).collect::<Vec<_>>()).collect(),

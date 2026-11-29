@@ -4,7 +4,8 @@
 //! A cut of `durationFrames` = N has frames `0..N`. Frame 0 is the start anchor and frame N-1 is the end anchor
 //! (`t = frame / (N - 1)`; a one-frame cut is just the start anchor). Interpolation is linear: camera position, target, roll,
 //! focal length and sensor height, and each placement's position, scale and Euler rotation. Visibility and pose switch from
-//! the start value to the end value at `t = 0.5`.
+//! the start value to the end value at `t = 0.5`. A placement showing one of its asset's baked clips plays it: its `animTimeSec`
+//! becomes the requested time plus `frame / fps` of the scene.
 //! shortcut: linear easing and component-wise Euler lerp (no shortest-arc), upgrade when a cut needs ease-in/out or a >180 degree turn.
 
 use crate::diff::ReconcileError;
@@ -63,8 +64,17 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
     let scene_id = s.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;
     let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::NoActiveScene)?;
     let cut = cut.clone();
+    let fps = scene.fps.max(1) as f32;
     for p in scene.placements.values_mut() {
         *p = placement_at(p, &cut, t);
+    }
+    // A placement showing a baked clip plays it through the cut: its clip time is the requested time plus the elapsed cut time.
+    let library = &s.library;
+    for p in scene.placements.values_mut() {
+        let is_clip = p.pose_or_anim.as_ref().is_some_and(|id| library.get(&p.asset_id).is_some_and(|a| !a.poses.contains_key(id) && a.clips.contains(id)));
+        if is_clip {
+            p.anim_time_sec = Some(p.anim_time_sec.unwrap_or(0.0) + frame as f32 / fps);
+        }
     }
     Ok(s)
 }

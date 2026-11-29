@@ -651,10 +651,11 @@
       "id": "T-035",
       "type": "task",
       "title": "CHAR-SKETCHFAB-A (tactical): give it a pose (it ships a walk clip, joint tables do not fit its rest state) and fix the head that floats above the neck after resetToBindPose",
-      "status": "backlog",
+      "status": "review",
       "milestone": "M-004",
       "notes": [
-        "2026-11-29: Folded into F-007 (clip playback): the walk clip is the test case. The floating head after resetToBindPose is part of this item."
+        "2026-11-29: Folded into F-007 (clip playback): the walk clip is the test case. The floating head after resetToBindPose is part of this item.",
+        "2026-11-29: Clip part works: CHAR-SKETCHFAB-A's walk clip ('Armature|Armature|mixamo.com|Layer0', 2.78 s) plays at the requested time (3 times rendered, three different leg poses). Verified with a scratch library copy outside the repo. NOT applied: adding clips to assets/library.json for CHAR-SKETCHFAB-A needs the owner's OK (one-line change, an edit of the shipped library). The floating head and the flying cloth are NOT fixed: the mesh data itself puts the head at y 185-220 cm while the jumpsuit ends at 162 cm, the clip does not change it, so it is a model/skinning property that needs a reference viewer to settle; tracked as a separate bug."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -688,9 +689,11 @@
       "id": "F-007",
       "type": "feature",
       "title": "A2 Clip playback: sample a baked clip at anim_time_sec deterministically (bevy_animation, seek not wall clock); includes T-035",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-004",
-      "notes": [],
+      "notes": [
+        "2026-11-29: Clip playback: a placement whose poseOrAnim names a clip in AssetDef.clips (list position = glTF animation index; unnamed animations import as clip<N>) shows that clip at animTimeSec. Loaded through GltfAssetLabel::Animation(i) with the same loader settings, bevy feature gltf_animation (NOT bevy_animation alone: bevy_gltf only loads clips with gltf_animation). The clip is paused and sought on the scene's AnimationPlayer (AnimationGraph::from_clip), never played, so the pose depends only on the time, not on frames or wall clock; time wraps modulo the clip duration (shortcut: every clip loops). state_at advances clip time through a cut: animTimeSec + frame/fps, only for clip placements. Tests: runtime (same time = same bytes on a warm engine, different time differs, 2.5 s on the 2.0 s CesiumMan clip equals 0.5 s), core (clip time advances, joint-table and pose-less placements untouched), CLI sequence (clip placement with a static camera: all 4 frames differ). Fixture library gained clips ['clip0'] for both test figures. Cost measured (isolated target dirs, single runs, release ragatta-cli, clean): dependencies 364 -> 377, build 163 s -> 178 s (+9%), binary 99.5 -> 105.2 MB (+5.6%). Limits: no blending or crossfade, one clip per placement, no per-placement loop flag, REST/MCP set the clip through the existing pose/anim_time_sec fields."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
@@ -750,6 +753,16 @@
       "notes": [
         "2026-11-29: Depends on S-005 and T-038."
       ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "B-009",
+      "type": "bug",
+      "title": "CHAR-SKETCHFAB-A renders with the head floating ~22 cm above the jumpsuit and a cloth item flying off to one side, with or without the clip or resetToBindPose; mesh vertices place the head at y 185-220 cm vs the body ending at 162 cm. Needs a reference render (Sketchfab viewer) to tell a skinning bug from the model",
+      "status": "backlog",
+      "milestone": "M-004",
+      "notes": [],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     }

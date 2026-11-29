@@ -147,6 +147,9 @@
     },
     "tags": [
       "test-fixture"
+    ],
+    "clips": [
+      "clip0"
     ]
   },
   {
@@ -164,6 +167,9 @@
     },
     "tags": [
       "test-fixture"
+    ],
+    "clips": [
+      "clip0"
     ]
   }
 ]
