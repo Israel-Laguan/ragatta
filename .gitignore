@@ -1,0 +1,8 @@
+target/
+/renders
+/.ragatta
+.env
+__pycache__/
+# 157 MB of source glb (license-checked in T-012); keep out of git history, track by path in assets/library.json
+/input
+spikes/**/out/

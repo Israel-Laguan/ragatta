@@ -1,0 +1,8 @@
+base|"std", "default_app", "jpeg", "3d_bevy_render", "scene"
+nogizmos|"std", "default_app", "jpeg", "3d_api", "bevy_render", "bevy_core_pipeline", "bevy_gltf", "bevy_pbr", "bevy_anti_alias", "bevy_post_process", "gltf_animation", "scene"
+noaa|"std", "default_app", "jpeg", "3d_api", "bevy_render", "bevy_core_pipeline", "bevy_gltf", "bevy_pbr", "bevy_gizmos_render", "bevy_post_process", "gltf_animation", "scene"
+nopost|"std", "default_app", "jpeg", "3d_api", "bevy_render", "bevy_core_pipeline", "bevy_gltf", "bevy_pbr", "bevy_gizmos_render", "bevy_anti_alias", "gltf_animation", "scene"
+noanim|"std", "default_app", "jpeg", "3d_api", "bevy_render", "bevy_core_pipeline", "bevy_gltf", "bevy_pbr", "bevy_gizmos_render", "bevy_anti_alias", "bevy_post_process", "scene"
+noscene|"std", "default_app", "jpeg", "3d_api", "bevy_render", "bevy_core_pipeline", "bevy_gltf", "bevy_pbr", "bevy_gizmos_render", "bevy_anti_alias", "bevy_post_process", "gltf_animation", "bevy_world_serialization"
+all5|"std", "default_app", "jpeg", "3d_api", "bevy_render", "bevy_core_pipeline", "bevy_gltf", "bevy_pbr", "bevy_world_serialization"
+lowlevel|"std", "default_app", "jpeg", "bevy_render", "bevy_core_pipeline", "bevy_pbr", "bevy_gltf", "bevy_light", "bevy_camera", "bevy_color", "bevy_image", "bevy_mesh", "bevy_shader", "bevy_material", "bevy_window", "bevy_world_serialization", "png", "tonemapping_luts", "ktx2", "zstd_rust"

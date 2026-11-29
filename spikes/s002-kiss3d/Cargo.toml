@@ -1,0 +1,24 @@
+# S-002 throwaway spike: kiss3d 0.47 as a replacement renderer. Detached from the main workspace.
+[package]
+name = "s002-kiss3d"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[features]
+egui = ["kiss3d/egui"]
+
+[dependencies]
+kiss3d = "=0.47.0"
+ragatta-core = { path = "../../crates/ragatta-core" }
+gltf = { version = "1.4", features = ["names"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+sha2 = "0.11"
+serde_json = "1"
+wgpu = "30"
+wesl = "0.4"
+
+[profile.release]
+# match the main workspace: default release profile

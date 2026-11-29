@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+ragatta-core = { path = "crates/ragatta-core" }
+ragatta-bus = { path = "crates/ragatta-bus" }
+ragatta-sysmon = { path = "crates/ragatta-sysmon" }
+ragatta-runtime = { path = "crates/ragatta-runtime" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+sha2 = "0.11"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "net", "io-std", "io-util", "process", "time", "signal"] }
+axum = "0.8"
+clap = { version = "4", features = ["derive"] }
+gltf = { version = "1", default-features = false, features = ["names"] }
+tempfile = "3"
+
+[profile.dev]
+# Bevy test binaries are ~500 MB each with debug info; keep target/ small.
+debug = false
+strip = "debuginfo"
+
+# Bevy and wgpu are unusably slow unoptimized; keep our own crates fast to rebuild.
+[profile.dev.package."*"]
+opt-level = 2

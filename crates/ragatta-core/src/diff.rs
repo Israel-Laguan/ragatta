@@ -1,0 +1,235 @@
+//! Typed `Diff`, `SideEffect` and the pure `reconcile()` (docs/architecture.md §3).
+
+use crate::model::*;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "op", rename_all = "camelCase")]
+pub enum Diff {
+    // Asset Studio
+    ImportAsset { asset: AssetDef },
+    UpsertPose { asset_id: AssetId, pose: NamedPose },
+    UpsertBoneTag { asset_id: AssetId, tag: BoneTag },
+
+    // Scene Compositor
+    LoadScene { scene: SceneDoc },
+    AddPlacement { scene_id: SceneId, placement: Placement },
+    RemovePlacement { scene_id: SceneId, placement_id: PlacementId },
+    UpdateTransform { scene_id: SceneId, placement_id: PlacementId, transform: Transform3D },
+    SetPose { scene_id: SceneId, placement_id: PlacementId, pose_or_anim: String, anim_time_sec: Option<f32> },
+    SetVisible { scene_id: SceneId, placement_id: PlacementId, visible: bool },
+    SetMaterialOverride { scene_id: SceneId, placement_id: PlacementId, slot: String, value: String },
+
+    // Photo-Mode camera & cuts
+    SetActiveCamera { camera: CameraDef },
+    SwitchCut { cut_id: CutId, anchor: CutAnchorMode, hard_cut: bool },
+    SaveCameraToCut { cut_id: CutId, anchor: CutAnchorMode },
+    SetRenderPass { pass: RenderPassMode },
+
+    // History & recovery (Undo/Redo are resolved by `History`, not `reconcile`)
+    Undo,
+    Redo,
+    RestoreCheckpoint { snapshot: Box<AppState> },
+}
+
+/// Instructions for derived projections (Bevy runtime, UI). Never carries renderer handles.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "effect", rename_all = "camelCase")]
+pub enum SideEffect {
+    LoadAsset { asset_id: AssetId },
+    SyncPlacement { placement_id: PlacementId },
+    DespawnPlacement { placement_id: PlacementId },
+    SyncCamera,
+    SyncRenderPass,
+    RebuildProjection,
+}
+
+#[derive(Debug, Clone, Error, PartialEq, Serialize)]
+#[serde(tag = "error", content = "detail", rename_all = "camelCase")]
+pub enum ReconcileError {
+    #[error("unknown asset `{0}`")]
+    UnknownAsset(AssetId),
+    #[error("unknown scene `{0}`")]
+    UnknownScene(SceneId),
+    #[error("unknown placement `{0}`")]
+    UnknownPlacement(PlacementId),
+    #[error("placement `{0}` already exists")]
+    DuplicatePlacement(PlacementId),
+    #[error("unknown cut `{0}` in the active scene")]
+    UnknownCut(CutId),
+    #[error("no active scene")]
+    NoActiveScene,
+    #[error("invalid camera: {0}")]
+    InvalidCamera(String),
+    #[error("invalid value: {0}")]
+    Invalid(String),
+    #[error("Undo/Redo must go through History")]
+    NotReconcilable,
+}
+
+pub type Reconciled = (AppState, Vec<SideEffect>);
+
+fn validate_camera(c: &CameraDef) -> Result<(), ReconcileError> {
+    let finite = c.pos.iter().chain(&c.target).chain([&c.roll_deg]).all(|v| v.is_finite());
+    if !finite {
+        return Err(ReconcileError::InvalidCamera("non-finite value".into()));
+    }
+    if !(1.0..=2000.0).contains(&c.focal_length_mm) {
+        return Err(ReconcileError::InvalidCamera("focal_length_mm must be in 1..=2000".into()));
+    }
+    if !(c.sensor_height_mm > 0.0 && c.sensor_height_mm <= 100.0) {
+        return Err(ReconcileError::InvalidCamera("sensor_height_mm must be in (0, 100]".into()));
+    }
+    if c.pos == c.target {
+        return Err(ReconcileError::InvalidCamera("pos and target coincide".into()));
+    }
+    Ok(())
+}
+
+fn validate_transform(t: &Transform3D) -> Result<(), ReconcileError> {
+    if t.pos.iter().chain(&t.rot).chain(&t.scale).all(|v| v.is_finite()) {
+        Ok(())
+    } else {
+        Err(ReconcileError::Invalid("non-finite transform".into()))
+    }
+}
+
+fn placement_mut<'a>(
+    s: &'a mut AppState,
+    scene_id: &str,
+    placement_id: &str,
+) -> Result<&'a mut Placement, ReconcileError> {
+    s.scenes
+        .get_mut(scene_id)
+        .ok_or_else(|| ReconcileError::UnknownScene(scene_id.into()))?
+        .placements
+        .get_mut(placement_id)
+        .ok_or_else(|| ReconcileError::UnknownPlacement(placement_id.into()))
+}
+
+fn active_cut_mut<'a>(s: &'a mut AppState, cut_id: &str) -> Result<&'a mut CutDef, ReconcileError> {
+    let scene_id = s.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;
+    s.scenes
+        .get_mut(&scene_id)
+        .ok_or(ReconcileError::NoActiveScene)?
+        .cuts
+        .iter_mut()
+        .find(|c| c.id == cut_id)
+        .ok_or_else(|| ReconcileError::UnknownCut(cut_id.into()))
+}
+
+/// Pure state transition. Never touches the renderer; the caller applies the side effects.
+pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
+    let mut s = state.clone();
+    let fx = match diff {
+        Diff::ImportAsset { asset } => {
+            let fx = vec![SideEffect::LoadAsset { asset_id: asset.id.clone() }];
+            s.library.insert(asset.id.clone(), asset);
+            fx
+        }
+        Diff::UpsertPose { asset_id, pose } => {
+            let a = s.library.get_mut(&asset_id).ok_or(ReconcileError::UnknownAsset(asset_id))?;
+            a.poses.insert(pose.id.clone(), pose);
+            vec![SideEffect::RebuildProjection]
+        }
+        Diff::UpsertBoneTag { asset_id, tag } => {
+            let a = s.library.get_mut(&asset_id).ok_or(ReconcileError::UnknownAsset(asset_id))?;
+            a.bone_tags.retain(|t| t.id != tag.id);
+            a.bone_tags.push(tag);
+            vec![SideEffect::RebuildProjection]
+        }
+        Diff::LoadScene { scene } => {
+            for p in scene.placements.values() {
+                validate_transform(&p.transform)?;
+            }
+            for c in &scene.cuts {
+                validate_camera(&c.start.camera)?;
+                validate_camera(&c.end.camera)?;
+            }
+            s.render_pass = scene.render_pass;
+            s.active_cut_id = None;
+            s.active_anchor = CutAnchorMode::Start;
+            if let Some(first) = scene.cuts.iter().min_by_key(|c| c.order) {
+                s.active_camera = first.start.camera.clone();
+            }
+            s.active_scene_id = Some(scene.id.clone());
+            s.scenes.insert(scene.id.clone(), scene);
+            vec![SideEffect::RebuildProjection]
+        }
+        Diff::AddPlacement { scene_id, placement } => {
+            if !s.library.contains_key(&placement.asset_id) {
+                return Err(ReconcileError::UnknownAsset(placement.asset_id));
+            }
+            validate_transform(&placement.transform)?;
+            let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::UnknownScene(scene_id))?;
+            if scene.placements.contains_key(&placement.id) {
+                return Err(ReconcileError::DuplicatePlacement(placement.id));
+            }
+            let fx = vec![
+                SideEffect::LoadAsset { asset_id: placement.asset_id.clone() },
+                SideEffect::SyncPlacement { placement_id: placement.id.clone() },
+            ];
+            scene.placements.insert(placement.id.clone(), placement);
+            fx
+        }
+        Diff::RemovePlacement { scene_id, placement_id } => {
+            let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::UnknownScene(scene_id))?;
+            scene
+                .placements
+                .remove(&placement_id)
+                .ok_or_else(|| ReconcileError::UnknownPlacement(placement_id.clone()))?;
+            vec![SideEffect::DespawnPlacement { placement_id }]
+        }
+        Diff::UpdateTransform { scene_id, placement_id, transform } => {
+            validate_transform(&transform)?;
+            placement_mut(&mut s, &scene_id, &placement_id)?.transform = transform;
+            vec![SideEffect::SyncPlacement { placement_id }]
+        }
+        Diff::SetPose { scene_id, placement_id, pose_or_anim, anim_time_sec } => {
+            let p = placement_mut(&mut s, &scene_id, &placement_id)?;
+            p.pose_or_anim = Some(pose_or_anim);
+            p.anim_time_sec = anim_time_sec;
+            vec![SideEffect::SyncPlacement { placement_id }]
+        }
+        Diff::SetVisible { scene_id, placement_id, visible } => {
+            placement_mut(&mut s, &scene_id, &placement_id)?.visible = visible;
+            vec![SideEffect::SyncPlacement { placement_id }]
+        }
+        Diff::SetMaterialOverride { scene_id, placement_id, slot, value } => {
+            placement_mut(&mut s, &scene_id, &placement_id)?.material_overrides.insert(slot, value);
+            vec![SideEffect::SyncPlacement { placement_id }]
+        }
+        Diff::SetActiveCamera { camera } => {
+            validate_camera(&camera)?;
+            s.active_camera = camera;
+            vec![SideEffect::SyncCamera]
+        }
+        Diff::SwitchCut { cut_id, anchor, hard_cut: _ } => {
+            let camera = active_cut_mut(&mut s, &cut_id)?.anchor(anchor).camera.clone();
+            s.active_cut_id = Some(cut_id);
+            s.active_anchor = anchor;
+            s.active_camera = camera;
+            vec![SideEffect::SyncCamera, SideEffect::RebuildProjection]
+        }
+        Diff::SaveCameraToCut { cut_id, anchor } => {
+            let camera = s.active_camera.clone();
+            let cut = active_cut_mut(&mut s, &cut_id)?;
+            match anchor {
+                CutAnchorMode::Start => cut.start.camera = camera,
+                CutAnchorMode::End => cut.end.camera = camera,
+            }
+            vec![]
+        }
+        Diff::SetRenderPass { pass } => {
+            s.render_pass = pass;
+            vec![SideEffect::SyncRenderPass]
+        }
+        Diff::RestoreCheckpoint { snapshot } => {
+            s = *snapshot;
+            vec![SideEffect::RebuildProjection]
+        }
+        Diff::Undo | Diff::Redo => return Err(ReconcileError::NotReconcilable),
+    };
+    Ok((s, fx))
+}

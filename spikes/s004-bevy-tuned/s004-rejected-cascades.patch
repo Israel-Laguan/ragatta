@@ -1,0 +1,19 @@
+--- a/studio.rs
++++ b/studio.rs
+@@ -9,6 +9,7 @@
+     camera::RenderTarget,
+     core_pipeline::tonemapping::Tonemapping,
+     gltf::GltfMaterialName,
++    light::CascadeShadowConfigBuilder,
+     log::LogPlugin,
+     prelude::*,
+     render::{
+@@ -214,7 +215,7 @@
+                 if l.kind == "point" {
+                     world.spawn((PointLight { color, intensity: l.intensity * 100_000.0, shadow_maps_enabled: l.cast_shadow, ..default() }, tf, Projected));
+                 } else {
+-                    world.spawn((DirectionalLight { color, illuminance: l.intensity * 4_000.0, shadow_maps_enabled: l.cast_shadow, ..default() }, tf, Projected));
++                    world.spawn((DirectionalLight { color, illuminance: l.intensity * 4_000.0, shadow_maps_enabled: l.cast_shadow, ..default() }, CascadeShadowConfigBuilder { num_cascades: 2, maximum_distance: 40.0, ..default() }.build(), tf, Projected));
+                 }
+             }
+         }

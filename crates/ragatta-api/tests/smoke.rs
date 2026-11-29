@@ -1,0 +1,158 @@
+//! End-to-end over REST and MCP stdio: load the example manifest, move the Photo-Mode camera,
+//! capture twice, and require byte-identical PNGs (llvmpipe).
+
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::process::{Child, Command, Stdio};
+
+const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+
+struct Server(Child);
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn spawn(out_dir: &std::path::Path, mode: &[&str]) -> Server {
+    Server(
+        Command::new(env!("CARGO_BIN_EXE_ragatta-api"))
+            .current_dir(ROOT)
+            .args(mode)
+            .args(["--software", "--out-dir"])
+            .arg(out_dir)
+            .arg("--blob-dir")
+            .arg(out_dir.join("blobs"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    )
+}
+
+/// Minimal HTTP/1.1 client (Connection: close) so tests need no HTTP crate.
+fn http(addr: &str, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
+    let mut s = TcpStream::connect(addr).unwrap();
+    let body = body.map(|b| b.to_string()).unwrap_or_default();
+    write!(s, "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+    let mut resp = String::new();
+    s.read_to_string(&mut resp).unwrap();
+    let status = resp[9..12].parse().unwrap();
+    let (head, payload) = resp.split_once("\r\n\r\n").unwrap();
+    // axum may use chunked encoding; strip chunk framing if present.
+    let payload = if head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+        payload.lines().skip(1).step_by(2).collect::<String>()
+    } else {
+        payload.to_string()
+    };
+    (status, serde_json::from_str(&payload).unwrap_or(Value::String(payload)))
+}
+
+#[test]
+fn rest_load_move_capture_deterministic() {
+    let d = tempfile::tempdir().unwrap();
+    let mut srv = spawn(d.path(), &["--rest", "127.0.0.1:0"]);
+    let mut err = BufReader::new(srv.0.stderr.take().unwrap());
+    let mut line = String::new();
+    err.read_line(&mut line).unwrap();
+    let Some(addr) = line.trim().strip_prefix("ragatta-api REST listening on http://").map(str::to_owned) else {
+        panic!("unexpected startup output: {line}");
+    };
+
+    let (st, v) = http(&addr, "POST", "/api/v1/scene/load", Some(json!({ "path": "docs/schemas/scene-manifest.example.json" })));
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(v["missingAssets"], json!([]));
+    let (st, v) = http(&addr, "GET", "/api/v1/assets", None);
+    // 3 M1 assets + 3 Sketchfab assets (see assets/library.json)
+    assert_eq!((st, v["assets"].as_array().unwrap().len()), (200, 6));
+    let (st, _) = http(&addr, "POST", "/api/v1/cuts/CUT-02/activate", Some(json!({ "anchor": "start" })));
+    assert_eq!(st, 200);
+    let cam = json!({ "pos": [-2.42, 1.24, 3.05], "target": [-2.6, 1.0, -1.6], "focal_length_mm": 85, "roll_deg": 0, "render_pass": "pbr" });
+    let (st, v) = http(&addr, "PUT", "/api/v1/camera", Some(cam));
+    assert_eq!(st, 200, "{v}");
+    assert!((v["verticalFovDeg"].as_f64().unwrap() - 16.07).abs() < 0.05);
+
+    let shot = |name: &str| http(&addr, "POST", "/api/v1/capture/photo", Some(json!({ "width": 320, "height": 180, "out_path": name })));
+    let (st, a) = shot("a.png");
+    if st == 500 && a.to_string().contains("render engine unavailable") {
+        eprintln!("SKIP: no Vulkan adapter: {a}");
+        return;
+    }
+    assert_eq!(st, 200, "{a}");
+    let (_, b) = shot("b.png");
+    assert_eq!(a["sha256"], b["sha256"]);
+    assert!(d.path().join("a.png").exists());
+
+    // Agent edits go through the same Diff pipe; moving a placement changes the photo.
+    let (st, _) = http(&addr, "PATCH", "/api/v1/placements/pl_subject", Some(json!({ "transform": { "pos": [-2.0, 0.0, -1.6] } })));
+    assert_eq!(st, 200);
+    let (_, c) = shot("c.png");
+    assert_ne!(a["sha256"], c["sha256"]);
+
+    // Trust boundaries: confined output paths, validated camera, unimplemented pass, unknown ids.
+    assert_eq!(shot("../escape.png").0, 400);
+    assert_eq!(http(&addr, "PUT", "/api/v1/camera", Some(json!({ "pos": [0,1,0], "target": [0,1,0] }))).0, 422);
+    assert_eq!(http(&addr, "POST", "/api/v1/capture/photo", Some(json!({ "pass": "cel" }))).0, 400);
+    assert_eq!(http(&addr, "DELETE", "/api/v1/placements/nope", None).0, 404);
+    assert_eq!(http(&addr, "POST", "/api/v1/placements", Some(json!({ "id": "x" }))).0, 400);
+
+    let (st, v) = http(&addr, "POST", "/api/v1/assets/import", Some(json!({
+        "path": "input/source/HumanModels.glb", "id": "CHAR-IMPORTED", "kind": "Character", "source_node": "Man (Rig)", "unit_scale": 0.5 })));
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(v["asset"]["contentHash"].as_str().unwrap().len(), 64);
+    assert_eq!(v["asset"]["instancingMode"], "CloneSkinned");
+    assert!(v["asset"]["materialSlots"]["Skin"].is_string());
+    assert!(std::path::Path::new(v["asset"]["sourceUri"].as_str().unwrap()).starts_with(d.path().join("blobs")));
+    assert_eq!(http(&addr, "POST", "/api/v1/placements", Some(json!({ "id": "pl_imp", "asset_id": "CHAR-IMPORTED" }))).0, 200);
+    assert_eq!(http(&addr, "POST", "/api/v1/assets/import", Some(json!({ "path": "README.md" }))).0, 400);
+
+    let (st, r) = http(&addr, "GET", "/api/v1/system/resources", None);
+    assert_eq!(st, 200);
+    assert!(r["ram_total_mb"].as_u64().unwrap() > 0);
+    assert!(r["pressure_level"].is_string());
+}
+
+#[test]
+fn mcp_stdio_lists_tools_and_captures() {
+    let d = tempfile::tempdir().unwrap();
+    let mut srv = spawn(d.path(), &["--mcp-stdio", "--scene", "docs/schemas/scene-manifest.example.json"]);
+    let mut stdin = srv.0.stdin.take().unwrap();
+    let mut stdout = BufReader::new(srv.0.stdout.take().unwrap());
+    let mut send = |msg: Value| writeln!(stdin, "{msg}").unwrap();
+    let mut recv = |id: u64| loop {
+        let mut line = String::new();
+        assert!(stdout.read_line(&mut line).unwrap() > 0, "server closed stdout");
+        let v: Value = serde_json::from_str(&line).unwrap();
+        if v["id"] == id {
+            return v;
+        }
+    };
+    send(json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "smoke", "version": "0" } } }));
+    assert!(recv(1)["result"]["serverInfo"].is_object());
+    send(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
+    send(json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }));
+    let tools = recv(2);
+    let names: Vec<&str> = tools["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    for t in ["list_assets", "import_asset", "get_scene", "load_scene", "add_placement", "update_placement", "remove_placement",
+              "set_camera", "switch_cut", "save_camera_to_cut", "capture_photo", "get_resource_status"] {
+        assert!(names.contains(&t), "missing tool {t}: {names:?}");
+    }
+    let call = |id: u64, name: &str, args: Value| json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": name, "arguments": args } });
+    send(call(3, "set_camera", json!({ "pos": [-2.42, 1.24, 3.05], "target": [-2.6, 1.18, -1.6], "focal_length_mm": 85, "render_pass": "pbr" })));
+    assert_eq!(recv(3)["result"]["isError"], false);
+    send(call(4, "capture_photo", json!({ "width": 256, "height": 144, "out_path": "mcp.png" })));
+    let r = recv(4);
+    let text = r["result"]["content"][0]["text"].as_str().unwrap();
+    if text.contains("render engine unavailable") {
+        eprintln!("SKIP: no Vulkan adapter");
+        return;
+    }
+    assert_eq!(r["result"]["isError"], false, "{text}");
+    let result: Value = serde_json::from_str(text).unwrap();
+    assert_eq!(result["sha256"].as_str().unwrap().len(), 64);
+    assert!(d.path().join("mcp.png").exists());
+}

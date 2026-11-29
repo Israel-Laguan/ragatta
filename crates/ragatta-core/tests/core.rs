@@ -1,0 +1,196 @@
+use ragatta_core::*;
+use std::path::Path;
+
+fn root() -> &'static Path {
+    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+}
+
+fn loaded() -> AppState {
+    let mut s = AppState::default();
+    for a in load_library_file(&root().join("assets/library.json")).unwrap() {
+        s = reconcile(&s, Diff::ImportAsset { asset: a }).unwrap().0;
+    }
+    let scene = load_scene_file(&root().join("docs/schemas/scene-manifest.example.json")).unwrap();
+    reconcile(&s, Diff::LoadScene { scene }).unwrap().0
+}
+
+fn placement(id: &str, asset: &str) -> Placement {
+    serde_json::from_value(serde_json::json!({ "id": id, "assetId": asset })).unwrap()
+}
+
+#[test]
+fn manifest_round_trips() {
+    let path = root().join("docs/schemas/scene-manifest.example.json");
+    let scene = load_scene_file(&path).unwrap();
+    assert_eq!(scene.placements.len(), 3);
+    assert_eq!(scene.cuts.len(), 2);
+    assert_eq!(scene.render_pass, RenderPassMode::CelOutline);
+    let again: SceneDoc = serde_json::from_str(&serde_json::to_string(&scene).unwrap()).unwrap();
+    assert_eq!(scene, again);
+}
+
+#[test]
+fn load_scene_sets_active_scene_and_first_cut_camera() {
+    let s = loaded();
+    assert_eq!(s.active_scene_id.as_deref(), Some("classroom_demo"));
+    assert_eq!(s.active_camera.focal_length_mm, 35.0);
+    assert_eq!(s.library.len(), 6); // 3 M1 assets + 3 Sketchfab assets
+}
+
+#[test]
+fn fov_matches_optics() {
+    let cam = CameraDef { focal_length_mm: 50.0, ..Default::default() };
+    assert!((cam.vertical_fov_rad().to_degrees() - 26.99).abs() < 0.01);
+    let tele = CameraDef { focal_length_mm: 135.0, ..Default::default() };
+    assert!(tele.vertical_fov_rad() < cam.vertical_fov_rad());
+}
+
+#[test]
+fn switch_cut_applies_camera_and_anchor_overrides() {
+    let s = loaded();
+    let visible = |s: &AppState| s.effective_placements().iter().find(|p| p.id == "pl_observer").unwrap().visible;
+    assert!(visible(&s));
+    let (s, fx) = reconcile(&s, Diff::SwitchCut { cut_id: "CUT-02".into(), anchor: CutAnchorMode::Start, hard_cut: true }).unwrap();
+    assert_eq!(s.active_camera.focal_length_mm, 135.0);
+    assert!(!visible(&s));
+    assert!(fx.contains(&SideEffect::SyncCamera));
+    assert!(matches!(
+        reconcile(&s, Diff::SwitchCut { cut_id: "NOPE".into(), anchor: CutAnchorMode::End, hard_cut: false }),
+        Err(ReconcileError::UnknownCut(_))
+    ));
+}
+
+#[test]
+fn placement_diffs() {
+    let s = loaded();
+    let sid = "classroom_demo".to_string();
+    let (s, _) = reconcile(&s, Diff::AddPlacement { scene_id: sid.clone(), placement: placement("pl_x", "CHAR-STUDENT-A") }).unwrap();
+    assert_eq!(
+        reconcile(&s, Diff::AddPlacement { scene_id: sid.clone(), placement: placement("pl_x", "CHAR-STUDENT-A") }).unwrap_err(),
+        ReconcileError::DuplicatePlacement("pl_x".into())
+    );
+    assert!(matches!(
+        reconcile(&s, Diff::AddPlacement { scene_id: sid.clone(), placement: placement("pl_y", "MISSING") }),
+        Err(ReconcileError::UnknownAsset(_))
+    ));
+    let t = Transform3D { pos: [1.0, 0.0, 2.0], ..Default::default() };
+    let (s, _) = reconcile(&s, Diff::UpdateTransform { scene_id: sid.clone(), placement_id: "pl_x".into(), transform: t.clone() }).unwrap();
+    let (s, _) = reconcile(&s, Diff::SetPose { scene_id: sid.clone(), placement_id: "pl_x".into(), pose_or_anim: "seated_sketching".into(), anim_time_sec: None }).unwrap();
+    let (s, _) = reconcile(&s, Diff::SetVisible { scene_id: sid.clone(), placement_id: "pl_x".into(), visible: false }).unwrap();
+    let (s, _) = reconcile(&s, Diff::SetMaterialOverride { scene_id: sid.clone(), placement_id: "pl_x".into(), slot: "Skin".into(), value: "#FF0000".into() }).unwrap();
+    let p = &s.scenes[&sid].placements["pl_x"];
+    assert_eq!(p.transform, t);
+    assert_eq!(p.pose_or_anim.as_deref(), Some("seated_sketching"));
+    assert!(!p.visible);
+    assert_eq!(p.material_overrides["Skin"], "#FF0000");
+    let bad = Transform3D { pos: [f32::NAN, 0.0, 0.0], ..Default::default() };
+    assert!(reconcile(&s, Diff::UpdateTransform { scene_id: sid.clone(), placement_id: "pl_x".into(), transform: bad }).is_err());
+    let (s, fx) = reconcile(&s, Diff::RemovePlacement { scene_id: sid.clone(), placement_id: "pl_x".into() }).unwrap();
+    assert_eq!(fx, vec![SideEffect::DespawnPlacement { placement_id: "pl_x".into() }]);
+    assert!(!s.scenes[&sid].placements.contains_key("pl_x"));
+}
+
+#[test]
+fn camera_validation_and_save_to_cut() {
+    let s = loaded();
+    let bad = CameraDef { focal_length_mm: 0.0, ..Default::default() };
+    assert!(matches!(reconcile(&s, Diff::SetActiveCamera { camera: bad }), Err(ReconcileError::InvalidCamera(_))));
+    let same = CameraDef { pos: [1.0; 3], target: [1.0; 3], ..Default::default() };
+    assert!(reconcile(&s, Diff::SetActiveCamera { camera: same }).is_err());
+    let cam = CameraDef { focal_length_mm: 85.0, ..Default::default() };
+    let (s, _) = reconcile(&s, Diff::SetActiveCamera { camera: cam.clone() }).unwrap();
+    let (s, _) = reconcile(&s, Diff::SaveCameraToCut { cut_id: "CUT-01".into(), anchor: CutAnchorMode::End }).unwrap();
+    let cut = s.active_scene().unwrap().cuts.iter().find(|c| c.id == "CUT-01").unwrap();
+    assert_eq!(cut.end.camera, cam);
+    let (s, _) = reconcile(&s, Diff::SetRenderPass { pass: RenderPassMode::SemanticMask }).unwrap();
+    assert_eq!(s.render_pass, RenderPassMode::SemanticMask);
+}
+
+#[test]
+fn library_diffs() {
+    let s = loaded();
+    let pose: NamedPose = serde_json::from_value(serde_json::json!({ "id": "standing", "label": "Standing" })).unwrap();
+    let (s, _) = reconcile(&s, Diff::UpsertPose { asset_id: "CHAR-STUDENT-A".into(), pose }).unwrap();
+    assert!(s.library["CHAR-STUDENT-A"].poses.contains_key("standing"));
+    let tag: BoneTag = serde_json::from_value(serde_json::json!({
+        "id": "collar_prop", "boneName": "spine.004", "shape": "band", "colorHex": "#f00", "offset": [0,0,0], "scale": [1,1,1]
+    })).unwrap();
+    let (s, _) = reconcile(&s, Diff::UpsertBoneTag { asset_id: "CHAR-STUDENT-A".into(), tag: tag.clone() }).unwrap();
+    let (s, _) = reconcile(&s, Diff::UpsertBoneTag { asset_id: "CHAR-STUDENT-A".into(), tag }).unwrap();
+    assert_eq!(s.library["CHAR-STUDENT-A"].bone_tags.len(), 1);
+    assert!(reconcile(&s, Diff::Undo).is_err());
+}
+
+#[test]
+fn undo_redo_and_checkpoint() {
+    let s0 = loaded();
+    let mut h = History::default();
+    let (same, fx) = h.apply(&s0, Diff::Undo).unwrap();
+    assert_eq!(same, s0);
+    assert!(fx.is_empty());
+    let cam = CameraDef { focal_length_mm: 85.0, ..Default::default() };
+    let (s1, _) = h.apply(&s0, Diff::SetActiveCamera { camera: cam }).unwrap();
+    let (s2, _) = h.apply(&s1, Diff::SetRenderPass { pass: RenderPassMode::Depth }).unwrap();
+    let (u1, _) = h.apply(&s2, Diff::Undo).unwrap();
+    assert_eq!(u1, s1);
+    let (u0, _) = h.apply(&u1, Diff::Undo).unwrap();
+    assert_eq!(u0, s0);
+    let (r1, _) = h.apply(&u0, Diff::Redo).unwrap();
+    assert_eq!(r1, s1);
+    // a new mutation clears redo
+    let (_, _) = h.apply(&r1, Diff::SetRenderPass { pass: RenderPassMode::PbrLit }).unwrap();
+    assert!(!h.can_redo());
+    let (restored, _) = h.apply(&AppState::default(), Diff::RestoreCheckpoint { snapshot: Box::new(s2.clone()) }).unwrap();
+    assert_eq!(restored, s2);
+}
+
+#[test]
+fn errors_serialize() {
+    let v = serde_json::to_value(ReconcileError::UnknownPlacement("p".into())).unwrap();
+    assert_eq!(v, serde_json::json!({ "error": "unknownPlacement", "detail": "p" }));
+    assert!(serde_json::to_value(ReconcileError::NoActiveScene).is_ok());
+}
+
+#[test]
+fn diff_json_is_tagged() {
+    let d: Diff = serde_json::from_str(r#"{"op":"setRenderPass","pass":"mask"}"#).unwrap();
+    assert_eq!(d, Diff::SetRenderPass { pass: RenderPassMode::SemanticMask });
+}
+
+#[test]
+fn pressure_ladder() {
+    let snap = |avail: u64, some: f32, full: f32| ResourceSnapshot {
+        ram_total_mb: 1000, ram_available_mb: avail, psi_memory_some_avg10: some, psi_memory_full_avg10: full, ..Default::default()
+    };
+    assert_eq!(snap(500, 0.0, 0.0).classify(), PressureLevel::Normal);
+    assert_eq!(snap(200, 0.0, 0.0).classify(), PressureLevel::Soft);
+    assert_eq!(snap(500, 12.0, 0.0).classify(), PressureLevel::Soft);
+    assert_eq!(snap(100, 0.0, 0.0).classify(), PressureLevel::Hard);
+    assert_eq!(snap(500, 0.0, 6.0).classify(), PressureLevel::Hard);
+    assert_eq!(snap(40, 0.0, 0.0).classify(), PressureLevel::Emergency);
+    assert_eq!(snap(500, 0.0, 25.0).classify(), PressureLevel::Emergency);
+    let vram = ResourceSnapshot { vram_used_mb: Some(96), vram_total_mb: Some(100), ..Default::default() };
+    assert_eq!(vram.classify(), PressureLevel::Emergency);
+}
+
+#[test]
+fn policy_gate() {
+    let s = loaded();
+    let add = Diff::AddPlacement { scene_id: "classroom_demo".into(), placement: placement("pl_new", "CHAR-STUDENT-A") };
+    let cam = Diff::SetActiveCamera { camera: CameraDef::default() };
+    let unknown = ResourceSnapshot::default();
+    assert!(ResourcePolicy::can_accept_diff(&s, &add, &unknown).is_ok());
+
+    let emergency = ResourceSnapshot { pressure_level: PressureLevel::Emergency, ..Default::default() };
+    assert_eq!(ResourcePolicy::can_accept_diff(&s, &add, &emergency), Err(ResourceBlockReason::EmergencyFreeze));
+    assert!(ResourcePolicy::can_accept_diff(&s, &cam, &emergency).is_ok(), "camera moves never blocked");
+
+    // 840/1000 MB used: a resident asset only adds skinning bytes (fits), a new 200 MB asset does not.
+    let tight = ResourceSnapshot { ram_total_mb: 1000, ram_available_mb: 160, ..Default::default() };
+    assert!(ResourcePolicy::can_accept_diff(&s, &add, &tight).is_ok());
+    let mut big = s.library["CHAR-STUDENT-A"].clone();
+    big.id = "BIG".into();
+    big.memory_estimate.geometry_bytes = 200 * 1024 * 1024;
+    let import = Diff::ImportAsset { asset: big };
+    assert!(matches!(ResourcePolicy::can_accept_diff(&s, &import, &tight), Err(ResourceBlockReason::RamHeadroom { .. })));
+}

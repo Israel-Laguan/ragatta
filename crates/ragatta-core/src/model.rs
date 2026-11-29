@@ -1,0 +1,351 @@
+//! Authoritative, renderer-free data model (docs/architecture.md §2).
+//! Wire format is camelCase to match `docs/schemas/scene-manifest.example.json`.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+pub type AssetId = String;
+pub type SceneId = String;
+pub type PlacementId = String;
+pub type CutId = String;
+pub type Vec3Arr = [f32; 3];
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Transform3D {
+    pub pos: Vec3Arr,
+    /// Euler XYZ radians.
+    pub rot: Vec3Arr,
+    pub scale: Vec3Arr,
+}
+
+impl Default for Transform3D {
+    fn default() -> Self {
+        Self { pos: [0.0; 3], rot: [0.0; 3], scale: [1.0; 3] }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BoneTag {
+    pub id: String,
+    pub bone_name: String,
+    pub shape: String,
+    pub color_hex: String,
+    pub offset: Vec3Arr,
+    pub scale: Vec3Arr,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum InstancingMode {
+    #[default]
+    CloneSkinned,
+    InstancedStatic,
+    InstancedSkinned,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryEstimate {
+    pub geometry_bytes: u64,
+    pub texture_bytes: u64,
+    pub skinning_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NamedPose {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub source_clip: Option<String>,
+    #[serde(default)]
+    pub sample_time_sec: Option<f32>,
+    /// Joint name -> local Euler XYZ rotation in degrees, applied on top of the bind pose.
+    #[serde(default)]
+    pub bone_overrides: BTreeMap<String, Vec3Arr>,
+    /// Translation added to the model root (asset units), e.g. to drop hips to seat height.
+    #[serde(default)]
+    pub root_offset: Vec3Arr,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum AssetKind {
+    Character,
+    Environment,
+    #[default]
+    Prop,
+    Vehicle,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetDef {
+    pub id: AssetId,
+    #[serde(default)]
+    pub kind: AssetKind,
+    pub name: String,
+    /// `.glb`/`.gltf` path, or `builtin:<name>` for procedural proxies.
+    pub source_uri: String,
+    /// Named top-level node to keep when the file holds several models.
+    #[serde(default)]
+    pub source_node: Option<String>,
+    /// Multiplier converting the file's units to metres.
+    #[serde(default = "one")]
+    pub unit_scale: f32,
+    #[serde(default)]
+    pub content_hash: String,
+    #[serde(default)]
+    pub instancing_mode: InstancingMode,
+    #[serde(default)]
+    pub memory_estimate: MemoryEstimate,
+    #[serde(default)]
+    pub material_slots: BTreeMap<String, String>,
+    #[serde(default)]
+    pub poses: BTreeMap<String, NamedPose>,
+    #[serde(default)]
+    pub clips: Vec<String>,
+    #[serde(default)]
+    pub bone_tags: Vec<BoneTag>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Placement {
+    pub id: PlacementId,
+    pub asset_id: AssetId,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub transform: Transform3D,
+    #[serde(default)]
+    pub pose_or_anim: Option<String>,
+    #[serde(default)]
+    pub anim_time_sec: Option<f32>,
+    #[serde(default = "yes")]
+    pub visible: bool,
+    #[serde(default)]
+    pub material_overrides: BTreeMap<String, String>,
+    #[serde(default)]
+    pub active_tags: Vec<String>,
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CameraDef {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    pub pos: Vec3Arr,
+    pub target: Vec3Arr,
+    #[serde(default)]
+    pub roll_deg: f32,
+    pub focal_length_mm: f32,
+    #[serde(default = "full_frame_height")]
+    pub sensor_height_mm: f32,
+}
+
+fn full_frame_height() -> f32 {
+    24.0
+}
+
+impl Default for CameraDef {
+    fn default() -> Self {
+        Self {
+            id: "photo".into(),
+            name: "Photo-Mode".into(),
+            pos: [0.0, 1.6, 5.0],
+            target: [0.0, 1.0, 0.0],
+            roll_deg: 0.0,
+            focal_length_mm: 50.0,
+            sensor_height_mm: 24.0,
+        }
+    }
+}
+
+impl CameraDef {
+    /// Vertical field of view from the optical model: `2·atan(sensor_h / 2f)`.
+    pub fn vertical_fov_rad(&self) -> f32 {
+        2.0 * (self.sensor_height_mm / (2.0 * self.focal_length_mm)).atan()
+    }
+}
+
+/// Sparse per-cut override of a placement.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PlacementOverride {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visible: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transform: Option<Transform3D>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pose_or_anim: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CutAnchor {
+    pub camera: CameraDef,
+    #[serde(default)]
+    pub placements: BTreeMap<PlacementId, PlacementOverride>,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum CutAnchorMode {
+    #[default]
+    Start,
+    End,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CutDef {
+    pub id: CutId,
+    pub order: u32,
+    pub name: String,
+    pub duration_frames: u32,
+    pub deterministic_seed: u64,
+    pub start: CutAnchor,
+    pub end: CutAnchor,
+    /// Phase 3 `CutBeat` tracks; kept opaque so manifests round-trip.
+    #[serde(default)]
+    pub beats: Vec<serde_json::Value>,
+}
+
+impl CutDef {
+    pub fn anchor(&self, mode: CutAnchorMode) -> &CutAnchor {
+        match mode {
+            CutAnchorMode::Start => &self.start,
+            CutAnchorMode::End => &self.end,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum RenderPassMode {
+    #[default]
+    #[serde(alias = "pbr")]
+    PbrLit,
+    #[serde(alias = "cel")]
+    CelOutline,
+    #[serde(alias = "depth")]
+    Depth,
+    #[serde(alias = "mask")]
+    SemanticMask,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LightDef {
+    pub id: String,
+    /// `directional` | `point`
+    pub kind: String,
+    pub color_hex: String,
+    pub intensity: f32,
+    pub pos: Vec3Arr,
+    #[serde(default)]
+    pub target: Vec3Arr,
+    #[serde(default)]
+    pub cast_shadow: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SceneDoc {
+    pub schema_version: u32,
+    pub id: SceneId,
+    pub name: String,
+    #[serde(default = "default_fps")]
+    pub fps: u32,
+    #[serde(default = "default_width")]
+    pub render_width: u32,
+    #[serde(default = "default_height")]
+    pub render_height: u32,
+    #[serde(default)]
+    pub render_pass: RenderPassMode,
+    #[serde(default)]
+    pub placements: BTreeMap<PlacementId, Placement>,
+    #[serde(default)]
+    pub lights: BTreeMap<String, LightDef>,
+    #[serde(default)]
+    pub cuts: Vec<CutDef>,
+}
+
+fn default_fps() -> u32 {
+    24
+}
+fn default_width() -> u32 {
+    1280
+}
+fn default_height() -> u32 {
+    720
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum StudioMode {
+    AssetStudio,
+    #[default]
+    SceneCompositor,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AppState {
+    pub schema_version: u32,
+    pub mode: StudioMode,
+    pub library: BTreeMap<AssetId, AssetDef>,
+    pub scenes: BTreeMap<SceneId, SceneDoc>,
+    pub active_scene_id: Option<SceneId>,
+    pub active_cut_id: Option<CutId>,
+    pub active_anchor: CutAnchorMode,
+    /// Live Photo-Mode camera (free-move or synced to a Cut anchor).
+    pub active_camera: CameraDef,
+    pub render_pass: RenderPassMode,
+}
+
+impl AppState {
+    pub fn active_scene(&self) -> Option<&SceneDoc> {
+        self.scenes.get(self.active_scene_id.as_ref()?)
+    }
+
+    pub fn active_cut(&self) -> Option<&CutDef> {
+        let id = self.active_cut_id.as_ref()?;
+        self.active_scene()?.cuts.iter().find(|c| &c.id == id)
+    }
+
+    /// Scene placements with the active cut anchor's overrides merged in, in id order.
+    pub fn effective_placements(&self) -> Vec<Placement> {
+        let Some(scene) = self.active_scene() else { return Vec::new() };
+        let anchor = self.active_cut().map(|c| c.anchor(self.active_anchor));
+        scene
+            .placements
+            .values()
+            .map(|p| {
+                let mut p = p.clone();
+                if let Some(o) = anchor.and_then(|a| a.placements.get(&p.id)) {
+                    if let Some(v) = o.visible {
+                        p.visible = v;
+                    }
+                    if let Some(t) = &o.transform {
+                        p.transform = t.clone();
+                    }
+                    if let Some(pose) = &o.pose_or_anim {
+                        p.pose_or_anim = Some(pose.clone());
+                    }
+                }
+                p
+            })
+            .collect()
+    }
+}

@@ -1,0 +1,24 @@
+[package]
+name = "ragatta-api"
+description = "MCP (stdio) + local REST API (axum) over ragatta-bus and the CaptureEngine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ragatta-core.workspace = true
+ragatta-bus.workspace = true
+ragatta-sysmon.workspace = true
+ragatta-runtime.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+axum.workspace = true
+gltf.workspace = true
+clap.workspace = true
+rmcp = { version = "3", features = ["server", "transport-io", "macros"] }
+schemars = "1"
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,0 +1,65 @@
+//! Local REST API (`axum`), routes per docs/ai-api.md §2.
+
+use crate::service::{ApiResult, Service};
+use axum::{
+    extract::{Path, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    routing::{get, patch, post, put},
+    Json, Router,
+};
+use serde_json::Value;
+use std::sync::Arc;
+
+type S = State<Arc<Service>>;
+
+fn reply(r: ApiResult) -> Response {
+    match r {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => (StatusCode::from_u16(e.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR), Json(e.body)).into_response(),
+    }
+}
+
+/// Runs a (possibly GPU-blocking) service call off the async executor.
+async fn blocking(svc: Arc<Service>, f: impl FnOnce(&Service) -> ApiResult + Send + 'static) -> Response {
+    match tokio::task::spawn_blocking(move || f(&svc)).await {
+        Ok(r) => reply(r),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+#[allow(clippy::result_large_err, reason = "error path only; boxing buys nothing here")]
+/// Deserializes the body ourselves so bad JSON returns our structured 400 shape.
+fn body<T: serde::de::DeserializeOwned>(v: Option<Json<Value>>) -> Result<T, Response> {
+    serde_json::from_value(v.map(|Json(v)| v).unwrap_or(Value::Object(Default::default())))
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": "badRequest", "detail": e.to_string() }))).into_response())
+}
+
+macro_rules! with_body {
+    ($v:expr, |$r:ident| $call:expr) => {
+        match body($v) {
+            Ok($r) => $call,
+            Err(resp) => resp,
+        }
+    };
+}
+
+pub fn router(svc: Arc<Service>) -> Router {
+    Router::new()
+        .route("/api/v1/assets", get(|State(s): S| async move { reply(s.list_assets()) }))
+        .route("/api/v1/assets/import", post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| blocking(s, move |s| s.import_asset(r)).await) }))
+        .route("/api/v1/scene", get(|State(s): S| async move { reply(s.get_scene()) }))
+        .route("/api/v1/scene/load", post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.load_scene(r))) }))
+        .route("/api/v1/placements", post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.add_placement(r))) }))
+        .route(
+            "/api/v1/placements/{id}",
+            patch(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.update_placement(id, r))) })
+                .delete(|State(s): S, Path(id): Path<String>| async move { reply(s.remove_placement(id)) }),
+        )
+        .route("/api/v1/camera", put(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.set_camera(r))) }))
+        .route("/api/v1/cuts/{id}/activate", post(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.switch_cut(id, r))) }))
+        .route("/api/v1/cuts/{id}/save-camera", post(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.save_camera_to_cut(id, r))) }))
+        .route("/api/v1/capture/photo", post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| blocking(s, move |s| s.capture_photo(r)).await) }))
+        .route("/api/v1/system/resources", get(|State(s): S| async move { reply(s.get_resource_status()) }))
+        .with_state(svc)
+}

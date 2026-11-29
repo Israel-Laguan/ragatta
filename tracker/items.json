@@ -1,0 +1,493 @@
+{
+  "items": [
+    {
+      "id": "M-001",
+      "type": "milestone",
+      "title": "M1: core, sysmon, bus, headless runtime, CLI and REST/MCP smoke tests",
+      "status": "done",
+      "milestone": null,
+      "notes": [
+        "30 workspace tests green. See README Quickstart."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "M-002",
+      "type": "milestone",
+      "title": "M2: CLI optimizations (immediate goal)",
+      "status": "backlog",
+      "milestone": null,
+      "notes": [
+        "Gated on the renderer decision in S-001.",
+        "2026-11-29: Immediate goal. The desktop app waits until these are done."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "M-003",
+      "type": "milestone",
+      "title": "M3: Desktop app (ragatta-app), after M2",
+      "status": "backlog",
+      "milestone": null,
+      "notes": [
+        "Phase 3 in docs/proposal.md.",
+        "2026-11-29: Deferred until the CLI work in M2 is done."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-001",
+      "type": "task",
+      "title": "Cargo workspace and six-crate split",
+      "status": "done",
+      "milestone": "M-001",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-002",
+      "type": "task",
+      "title": "ragatta-core: model, Diff/reconcile, History, ResourcePolicy",
+      "status": "done",
+      "milestone": "M-001",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-003",
+      "type": "task",
+      "title": "ragatta-sysmon: /proc parsers, PSI and DRM VRAM readers, 2 Hz monitor, watchdog, atomic checkpoint",
+      "status": "done",
+      "milestone": "M-001",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-004",
+      "type": "task",
+      "title": "ragatta-bus: DiffBus, broadcast events, ring-buffer log",
+      "status": "done",
+      "milestone": "M-001",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-005",
+      "type": "task",
+      "title": "ragatta-runtime: headless capture with pbr and mask passes, deterministic PNG hashes",
+      "status": "done",
+      "milestone": "M-001",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-006",
+      "type": "task",
+      "title": "ragatta-cli photo command with smoke tests",
+      "status": "done",
+      "milestone": "M-001",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-007",
+      "type": "task",
+      "title": "ragatta-api REST and MCP stdio with smoke tests",
+      "status": "done",
+      "milestone": "M-001",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-017",
+      "type": "task",
+      "title": "Persistent M1 photo set with contact sheet for review",
+      "status": "done",
+      "milestone": "M-001",
+      "notes": [
+        "Written to renders/m1/ (gitignored)."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "B-001",
+      "type": "bug",
+      "title": "Fixed: process segfaulted on exit while Vulkan was live. Render thread is now joined before exit.",
+      "status": "done",
+      "milestone": "M-001",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "B-002",
+      "type": "bug",
+      "title": "Fixed: ReconcileError could not serialize, so REST requests dropped the connection",
+      "status": "done",
+      "milestone": "M-001",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "F-001",
+      "type": "feature",
+      "title": "CelOutline pass: two-tone cel shading and outline (custom WGSL)",
+      "status": "backlog",
+      "milestone": "M-002",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "F-002",
+      "type": "feature",
+      "title": "Depth pass",
+      "status": "backlog",
+      "milestone": "M-002",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "F-003",
+      "type": "feature",
+      "title": "ragatta-app: Asset Studio and Scene Compositor UI (framework follows the S-001 decision)",
+      "status": "backlog",
+      "milestone": "M-003",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "F-004",
+      "type": "feature",
+      "title": "export_contact_sheet: batch-render cuts to HTML + PNG",
+      "status": "backlog",
+      "milestone": "M-002",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "F-005",
+      "type": "feature",
+      "title": "MCP over SSE transport",
+      "status": "backlog",
+      "milestone": "M-004",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-008",
+      "type": "task",
+      "title": "Choose the pose source: baked clips or joint tables. HumanModels.glb has no clips.",
+      "status": "backlog",
+      "milestone": "M-002",
+      "notes": [
+        "Poses are hand-tuned joint rotations in assets/library.json today."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-009",
+      "type": "task",
+      "title": "Material slot overrides for texture URIs (only #hex is applied now)",
+      "status": "backlog",
+      "milestone": "M-002",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-010",
+      "type": "task",
+      "title": "Replace the classroom floor/wall proxy with a real environment asset",
+      "status": "backlog",
+      "milestone": "M-002",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-011",
+      "type": "task",
+      "title": "Read GPU memory through VK_EXT_memory_budget (Intel iGPU reports no DRM VRAM)",
+      "status": "backlog",
+      "milestone": "M-004",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "B-003",
+      "type": "bug",
+      "title": "PSI is unavailable on this kernel, so the pressure ladder uses RAM only",
+      "status": "backlog",
+      "milestone": "M-004",
+      "notes": [
+        "Check /proc/pressure on another kernel config before calling it a code bug."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-012",
+      "type": "task",
+      "title": "Confirm the license of input/source/HumanModels.glb before committing or sharing it",
+      "status": "done",
+      "milestone": "M-002",
+      "notes": [
+        "Blocked on: license information from the file's source.",
+        "2026-11-29: Resolved: HumanModels.glb comes from Sketchfab 'Human Models Set - Male/Female (Rigged)' by lzyassoul, CC Attribution (checked 2026-11-29). Credit required in NOTICE."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-013",
+      "type": "task",
+      "title": "Set up git (the project is not a repo yet) and a target/ cleanup policy (target/ reached 9.7 GB)",
+      "status": "doing",
+      "milestone": "M-002",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-014",
+      "type": "task",
+      "title": "Per-node spawn so crowds can be instanced (one scene spawn per placement today)",
+      "status": "backlog",
+      "milestone": "M-002",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "S-001",
+      "type": "spike",
+      "title": "Spike: alternatives to Bevy for the renderer",
+      "status": "done",
+      "milestone": null,
+      "notes": [
+        "Write-up: docs/spikes/001-renderer-alternatives.md. Decision needed.",
+        "2026-11-29: Deep-research results in docs/spikes/001-research-results.md (checked locally against kiss3d 0.47.0 and bevy 0.20.1 source). New top candidate kiss3d 0.47 (headless wgpu, GPU skinning via joint scene nodes, offscreen segmentation, BSD-3). Bevy is already default-features=false, so the 443 deps are post-trim. Revised proposal: keep Bevy; retarget S-002 to a 3-day kiss3d prototype, fallback wgpu+gltf. Decision needed.",
+        "2026-11-29: Decided 2026-11-29: keep Bevy; S-002 retargeted to a kiss3d 0.47 prototype (fallback wgpu+gltf). See spike Decision section."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "S-002",
+      "type": "spike",
+      "title": "Prototype (timeboxed, 3 days): kiss3d 0.47 headless renderer with joint-table skinning, pbr + mask PNG, matching hash (fallback: wgpu + gltf)",
+      "status": "done",
+      "milestone": "M-002",
+      "notes": [
+        "Only if S-001 recommends it. Timebox: 3 days.",
+        "2026-11-29: Retargeted by S-001 decision. Criteria: docs/spikes/001-research-results.md section 6. Baseline: T-025.",
+        "2026-11-29: 2026-11-29: NO-GO on the all-required rule. kiss3d 0.47 passes rendering: posed CUT-02 with shadows, JPEG+PNG textures, flat mask, 10/10 identical hashes per pass, pbr 0.35s/327MB (Bevy 0.95-1.00s/418MB), licenses OK, egui compiles. Fails two hard criteria: unique deps 311 literal / 252 normalized vs <=220 (Bevy 445/331), and clean release build 108-118s vs Bevy 199-208s = 0.54-0.57x vs <=0.5x (CPU time 0.50x). Findings: needs set_shadow_atlas_layers(4) (default 718MB), WGPU_ADAPTER_NAME ignored (inject via Context::init), snap_segmentation/AOV has no skinning so mask uses an emissive colour pass, post effects get no scene depth (hurts F-001/F-002), warm renderer and instancing untested. Option B (wgpu + gltf) not started: owner decision. Details: docs/spikes/002-kiss3d-prototype.md",
+        "2026-11-29: 2026-11-29: Closed on owner decision: keep Bevy 0.20 with S-004 config A (applied); own-renderer work parked as T-027 (blocked indefinitely). kiss3d result stays a documented NO-GO: docs/spikes/002-kiss3d-prototype.md, docs/spikes/004-bevy-tuning.md."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "S-003",
+      "type": "spike",
+      "title": "Spike: Sketchfab as an optional asset source (plugin), OAuth and model downloads for library.json",
+      "status": "done",
+      "milestone": "M-002",
+      "notes": [
+        "Write-up: docs/spikes/002-sketchfab-source-plugin.md. Needs decisions on app registration and model choice.",
+        "2026-11-29: Re-scoped: from an OAuth app integration to a terminal download tool (see docs/spikes/002-sketchfab-source-plugin.md, updated)."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-018",
+      "type": "task",
+      "title": "Register a Sketchfab app (name, authorization-code grant, loopback redirect) and send the Client ID",
+      "status": "dropped",
+      "milestone": "M-002",
+      "notes": [
+        "Blocked on: user registers the app under their own account.",
+        "2026-11-29: Dropped: no OAuth app needed. A personal API token is enough for downloads."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "F-006",
+      "type": "feature",
+      "title": "ragatta-source-sketchfab plugin: loopback OAuth, license-filtered search, download to blob store",
+      "status": "dropped",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: Dropped: replaced by the terminal downloader. Plugin with OAuth not needed."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-019",
+      "type": "task",
+      "title": "Add AssetDef.attribution (author, license, source URL) and show it in NOTICE and the API",
+      "status": "backlog",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: Attribution JSON/TXT now written by the Sketchfab tool. Still needs AssetDef + NOTICE wiring."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-020",
+      "type": "task",
+      "title": "Terminal Sketchfab downloader: tools/sketchfab/sketchfab_dl.py (personal API token, license filter, ATTRIBUTION files)",
+      "status": "done",
+      "milestone": "M-002",
+      "notes": [
+        "12 unit tests against a fake API (tools/sketchfab). Live dry run verified on the real API; a real download needs the user's token.",
+        "2026-11-29: Verified live with a personal token: classroom and two characters downloaded to input/sketchfab/ with ATTRIBUTION files.",
+        "2026-11-29: Added search (filters: license, animated, max faces; verified live with the token) and project .env token lookup. Usage in tools/sketchfab/README.md. 18 tests."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-021",
+      "type": "task",
+      "title": "Bone map or re-authored poses for the Mixamo rigs (Sketchfab characters use mixamorig: names, not Rigify)",
+      "status": "backlog",
+      "milestone": "M-002",
+      "notes": [
+        "Blocked on: decision whether to swap CHAR-STUDENT-A/B to the Sketchfab rigs.",
+        "2026-11-29: Confirmed: the Sketchfab characters use mixamorig: names (with numeric suffixes that differ per file). Poses need a per-asset joint map. Not started.",
+        "2026-11-29: Unblocked: characters were added alongside HumanModels, not swapped. Still needs a joint map for the mixamorig: names."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-022",
+      "type": "task",
+      "title": "Wire input/sketchfab models into assets/library.json with attribution (AssetDef.attribution, NOTICE)",
+      "status": "done",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: Added ENV-CLASSROOM-SKETCHFAB, CHAR-SKETCHFAB-A and CHAR-SKETCHFAB-B to assets/library.json (HumanModels entries kept). Attribution still lives in each folder's ATTRIBUTION files; AssetDef.attribution is T-019."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "B-004",
+      "type": "bug",
+      "title": "Fixed: JPEG textures rendered black because Bevy's jpeg feature was not enabled (ragatta-runtime)",
+      "status": "done",
+      "milestone": "M-002",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "M-004",
+      "type": "milestone",
+      "title": "M4: Later: Phase 3 timeline, particles, MCP over SSE, production polish",
+      "status": "backlog",
+      "milestone": null,
+      "notes": [
+        "2026-11-29: Phase 3 and infrastructure work deferred until after M3."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-023",
+      "type": "task",
+      "title": "CLI batch mode: render every cut (start and end) in one run instead of one process per photo",
+      "status": "backlog",
+      "milestone": "M-002",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-024",
+      "type": "task",
+      "title": "CLI warm renderer: keep the Bevy app alive across captures (each photo currently pays ~2-3 s startup)",
+      "status": "done",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: Engine was already warm-capable (Studio keeps a residency cache, rebuilds the world per capture); only the CLI spawned one engine per call. Added 'ragatta-cli batch [--software] <jobs.txt>': one photo-argument line per job, one CaptureEngine for all, JSON array out. Measured (release, llvmpipe, CUT-02 pbr 1672x941): 3 photos in one process 1.68-1.71s vs 3 x 0.91-0.93s = ~2.76s as separate runs, so ~0.4s saved per extra photo (startup is ~0.4-0.5s here, not 2-3s). Hashes identical to single runs (smoke test batch_matches_single_photos). Overlaps T-023 (batch mode). Limit: engine fps comes from the first job's scene; lines are whitespace-split with no quoting."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-025",
+      "type": "task",
+      "title": "CLI benchmark: record baseline time per 1672x941 capture and per pass, on llvmpipe and on the Intel GPU",
+      "status": "done",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: Baseline, release build, --software (llvmpipe), CUT-02, example manifest, wall time / max RSS per process (3 runs; run1 includes cold disk cache): pbr 1672x941: 1.74s, 0.91s, 0.93s / 436, 419, 418 MB. pbr 836x470: 0.76s, 0.71s, 0.73s / 380, 378, 377 MB. mask 1672x941: 0.88s, 0.65s, 0.66s / 381, 365, 365 MB. Warm whole-process time is 0.65-0.93s, below the ~2-3s startup assumed in T-024. Intel GPU not measured (task asked for --software only). Raw script: scratchpad bench.py."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-026",
+      "type": "task",
+      "title": "CLI build cost: trim Bevy features and dependency count (ragatta-runtime has 443 unique deps); measure clean build time",
+      "status": "done",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: Covered by S-004 config A (applied in ragatta-runtime): deps 445->362 literal / 331->270 normalized, clean build 205-207s -> 156-157s. No further safe trims; floor ~270 norm deps / ~155s. Closed by owner."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "S-004",
+      "type": "spike",
+      "title": "Spike S-004: Bevy 0.20 tuning by config and feature trimming only, to re-run the kiss3d comparison fairly (copy in spikes/s004-bevy-tuned)",
+      "status": "done",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: Done. Report: docs/spikes/004-bevy-tuning.md. Best exact config A (explicit features + SETTLE_FRAMES 1): pbr 0.79-0.85 s/401 MB, deps 362/270, clean build 156-157 s, pixels identical. Cascade/shadow-size cuts rejected (visible). Patch not applied: spikes/s004-bevy-tuned/s004.patch.",
+        "2026-11-29: Config A applied to crates/ragatta-runtime on owner approval (2026-11-29): workspace release build OK, tests all pass, CUT-02 pbr and mask hashes identical before/after."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-027",
+      "type": "task",
+      "title": "Own renderer (wgpu + gltf, replacing Bevy): blocked indefinitely; Bevy 0.20 with S-004 config A is the decision",
+      "status": "blocked",
+      "milestone": "M-004",
+      "notes": [
+        "Decision 2026-11-29: keep Bevy. Revisit only if F-001/F-002 fight Bevy's render graph, or build time/deps start to hurt. Then run a 3-5 day spike (posed character, shadow, pbr + mask) measured like S-002/S-004. Estimate 2-4 weeks for parity (unmeasured). See docs/spikes/004-bevy-tuning.md."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    }
+  ]
+}

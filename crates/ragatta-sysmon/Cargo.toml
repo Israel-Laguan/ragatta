@@ -1,0 +1,12 @@
+[package]
+name = "ragatta-sysmon"
+description = "Linux resource telemetry thread (/proc, PSI, DRM VRAM), heartbeat watchdog and atomic checkpoints"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ragatta-core.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

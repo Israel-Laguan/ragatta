@@ -1,0 +1,118 @@
+{
+  "$comment": "Example Ragatta scene manifest demonstrating reusable glTF library placements, optical Photo-Mode cameras, and Cuts.",
+  "schemaVersion": 1,
+  "id": "classroom_demo",
+  "name": "Classroom Daylight Study",
+  "fps": 24,
+  "renderWidth": 1672,
+  "renderHeight": 941,
+  "renderPass": "CelOutline",
+  "placements": {
+    "pl_room": {
+      "id": "pl_room",
+      "assetId": "ENV-CLASSROOM-LOWPOLY",
+      "name": "Classroom Set",
+      "transform": { "pos": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] },
+      "visible": true,
+      "materialOverrides": {},
+      "activeTags": []
+    },
+    "pl_observer": {
+      "id": "pl_observer",
+      "assetId": "CHAR-STUDENT-A",
+      "name": "Back-Row Observer",
+      "transform": { "pos": [-2.6, 0, 3.2], "rot": [0, 0, 0], "scale": [1, 1, 1] },
+      "poseOrAnim": "seated_sketching",
+      "visible": true,
+      "materialOverrides": {},
+      "activeTags": ["face_cross"]
+    },
+    "pl_subject": {
+      "id": "pl_subject",
+      "assetId": "CHAR-STUDENT-B",
+      "name": "Window Subject",
+      "transform": { "pos": [-2.6, 0, -1.6], "rot": [0, -0.35, 0], "scale": [1, 1, 1] },
+      "poseOrAnim": "seated_chin_on_right_palm",
+      "visible": true,
+      "materialOverrides": {},
+      "activeTags": ["face_cross", "collar_prop"]
+    }
+  },
+  "lights": {
+    "sun_key": {
+      "id": "sun_key",
+      "kind": "directional",
+      "colorHex": "#EBF3FA",
+      "intensity": 2.4,
+      "pos": [-14.0, 7.5, 1.5],
+      "target": [-1.5, 0.8, -1.6],
+      "castShadow": true
+    }
+  },
+  "cuts": [
+    {
+      "id": "CUT-01",
+      "order": 1,
+      "name": "35mm Back-Row Establishing",
+      "durationFrames": 120,
+      "deterministicSeed": 1001,
+      "start": {
+        "camera": {
+          "id": "cam_cut01",
+          "name": "Back-Row 35mm",
+          "pos": [-2.55, 1.24, 3.05],
+          "target": [-1.8, 1.12, -2.5],
+          "rollDeg": 0,
+          "focalLengthMm": 35,
+          "sensorHeightMm": 24
+        },
+        "placements": { "pl_observer": { "visible": false } }
+      },
+      "end": {
+        "camera": {
+          "id": "cam_cut01",
+          "name": "Back-Row 35mm",
+          "pos": [-2.55, 1.24, 3.05],
+          "target": [-1.8, 1.12, -2.5],
+          "rollDeg": 0,
+          "focalLengthMm": 35,
+          "sensorHeightMm": 24
+        },
+        "placements": { "pl_observer": { "visible": false } }
+      },
+      "beats": []
+    },
+    {
+      "id": "CUT-02",
+      "order": 2,
+      "name": "135mm Telephoto Subject Close",
+      "durationFrames": 144,
+      "deterministicSeed": 1002,
+      "start": {
+        "camera": {
+          "id": "cam_cut02",
+          "name": "Subject 135mm",
+          "pos": [-2.42, 1.24, 3.05],
+          "target": [-2.6, 1.21, -1.6],
+          "rollDeg": 0,
+          "focalLengthMm": 135,
+          "sensorHeightMm": 24
+        },
+        "placements": { "pl_observer": { "visible": false } }
+      },
+      "end": {
+        "camera": {
+          "id": "cam_cut02",
+          "name": "Subject 135mm",
+          "pos": [-2.42, 1.24, 3.05],
+          "target": [-2.6, 1.21, -1.6],
+          "rollDeg": 0,
+          "focalLengthMm": 135,
+          "sensorHeightMm": 24
+        },
+        "placements": { "pl_observer": { "visible": false } }
+      },
+      "beats": []
+    }
+  ]
+}

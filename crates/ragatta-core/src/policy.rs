@@ -1,0 +1,128 @@
+//! Resource telemetry snapshot, pressure ladder and the preventive `can_accept_diff()` gate.
+//! `ragatta-sysmon` fills `ResourceSnapshot`; this module stays pure so it is unit-testable.
+
+use crate::diff::Diff;
+use crate::model::{AppState, AssetDef, InstancingMode};
+use serde::{Deserialize, Serialize};
+
+const MB: f64 = 1024.0 * 1024.0;
+/// Projected usage above this fraction of RAM/VRAM is refused.
+pub const SAFE_HEADROOM: f64 = 0.85;
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PressureLevel {
+    #[default]
+    Normal,
+    Soft,
+    Hard,
+    Emergency,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ResourceSnapshot {
+    /// 0 means "unknown": headroom checks are skipped.
+    pub ram_total_mb: u64,
+    pub ram_available_mb: u64,
+    pub rss_mb: u64,
+    pub psi_memory_some_avg10: f32,
+    pub psi_memory_full_avg10: f32,
+    pub psi_cpu_some_avg10: f32,
+    pub vram_used_mb: Option<u64>,
+    pub vram_total_mb: Option<u64>,
+    pub pressure_level: PressureLevel,
+}
+
+impl ResourceSnapshot {
+    pub fn ram_used_mb(&self) -> u64 {
+        self.ram_total_mb.saturating_sub(self.ram_available_mb)
+    }
+
+    fn ratio(used: u64, total: u64) -> f64 {
+        if total == 0 { 0.0 } else { used as f64 / total as f64 }
+    }
+
+    /// Degradation ladder: the worst of RAM ratio, VRAM ratio and PSI stall percentages.
+    pub fn classify(&self) -> PressureLevel {
+        let ram = Self::ratio(self.ram_used_mb(), self.ram_total_mb);
+        let vram = match (self.vram_used_mb, self.vram_total_mb) {
+            (Some(u), Some(t)) => Self::ratio(u, t),
+            _ => 0.0,
+        };
+        let used = ram.max(vram);
+        let (some, full) = (self.psi_memory_some_avg10, self.psi_memory_full_avg10);
+        if used >= 0.95 || full >= 20.0 {
+            PressureLevel::Emergency
+        } else if used >= SAFE_HEADROOM || full >= 5.0 || some >= 40.0 {
+            PressureLevel::Hard
+        } else if used >= 0.75 || some >= 10.0 {
+            PressureLevel::Soft
+        } else {
+            PressureLevel::Normal
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "reason", rename_all = "camelCase")]
+pub enum ResourceBlockReason {
+    EmergencyFreeze,
+    RamHeadroom { projected_ratio: f64, limit: f64, estimate_mb: f64 },
+    VramHeadroom { projected_ratio: f64, limit: f64, estimate_mb: f64 },
+}
+
+pub struct ResourcePolicy;
+
+impl ResourcePolicy {
+    /// RAM/VRAM bytes a diff would newly allocate. Shared assets are counted once,
+    /// except per-instance skinning buffers for cloned skinned rigs.
+    fn estimate(state: &AppState, diff: &Diff) -> Option<(u64, u64)> {
+        let bytes = |a: &AssetDef, already_resident: bool| {
+            let m = &a.memory_estimate;
+            let skin = if a.instancing_mode == InstancingMode::CloneSkinned { m.skinning_bytes } else { 0 };
+            let shared = if already_resident { 0 } else { m.geometry_bytes + m.texture_bytes };
+            let total = shared + skin;
+            (total, total)
+        };
+        match diff {
+            Diff::ImportAsset { asset } => Some(bytes(asset, false)),
+            Diff::AddPlacement { scene_id, placement } => {
+                let asset = state.library.get(&placement.asset_id)?;
+                let resident = state
+                    .scenes
+                    .get(scene_id)
+                    .is_some_and(|s| s.placements.values().any(|p| p.asset_id == placement.asset_id));
+                Some(bytes(asset, resident))
+            }
+            Diff::LoadScene { .. } => Some((0, 0)),
+            _ => None,
+        }
+    }
+
+    pub fn can_accept_diff(state: &AppState, diff: &Diff, snap: &ResourceSnapshot) -> Result<(), ResourceBlockReason> {
+        let Some((ram, vram)) = Self::estimate(state, diff) else { return Ok(()) };
+        if snap.pressure_level == PressureLevel::Emergency {
+            return Err(ResourceBlockReason::EmergencyFreeze);
+        }
+        if snap.ram_total_mb > 0 {
+            let projected = (snap.ram_used_mb() as f64 + ram as f64 / MB) / snap.ram_total_mb as f64;
+            if ram > 0 && projected > SAFE_HEADROOM {
+                return Err(ResourceBlockReason::RamHeadroom {
+                    projected_ratio: projected,
+                    limit: SAFE_HEADROOM,
+                    estimate_mb: ram as f64 / MB,
+                });
+            }
+        }
+        if let (Some(used), Some(total)) = (snap.vram_used_mb, snap.vram_total_mb) {
+            let projected = (used as f64 + vram as f64 / MB) / total.max(1) as f64;
+            if vram > 0 && projected > SAFE_HEADROOM {
+                return Err(ResourceBlockReason::VramHeadroom {
+                    projected_ratio: projected,
+                    limit: SAFE_HEADROOM,
+                    estimate_mb: vram as f64 / MB,
+                });
+            }
+        }
+        Ok(())
+    }
+}

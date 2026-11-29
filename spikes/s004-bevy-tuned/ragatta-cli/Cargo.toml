@@ -1,0 +1,27 @@
+[package]
+name = "ragatta-cli"
+description = "Headless Vulkan/Lavapipe photo exporter"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+ragatta-core = { path = "../../../crates/ragatta-core" }
+ragatta-runtime = { path = "../ragatta-runtime" }
+serde_json = "1"
+clap = { version = "4", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"
+
+[workspace]
+
+[profile.dev]
+debug = false
+strip = "debuginfo"
+
+
+
+
+

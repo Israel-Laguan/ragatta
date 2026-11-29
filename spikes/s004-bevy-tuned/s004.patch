@@ -1,0 +1,23 @@
+--- a/crates/ragatta-runtime/Cargo.toml
++++ b/crates/ragatta-runtime/Cargo.toml
+@@ -12,7 +12,7 @@
+ thiserror.workspace = true
+ sha2.workspace = true
+ image = { version = "0.25", default-features = false, features = ["png"] }
+-bevy = { version = "0.20", default-features = false, features = ["std", "default_app", "3d_bevy_render", "scene", "jpeg"] }
++bevy = { version = "0.20", default-features = false, features = ["std", "default_app", "jpeg", "bevy_render", "bevy_core_pipeline", "bevy_pbr", "bevy_gltf", "bevy_light", "bevy_camera", "bevy_color", "bevy_image", "bevy_mesh", "bevy_shader", "bevy_material", "bevy_window", "bevy_world_serialization", "bevy_mikktspace", "morph", "png", "tonemapping_luts", "ktx2", "zstd_rust"] }
+ 
+ [dev-dependencies]
+ tempfile.workspace = true
+--- a/crates/ragatta-runtime/src/studio.rs
++++ b/crates/ragatta-runtime/src/studio.rs
+@@ -27,7 +27,8 @@
+ use std::time::Duration;
+ 
+ const MAX_LOAD_FRAMES: u32 = 2000;
+-const SETTLE_FRAMES: u32 = 3;
++// S-004: the first two frames compile pipelines; one settle frame is byte-identical on every cut tested. 0 renders an empty frame.
++const SETTLE_FRAMES: u32 = 1;
+ const MAX_CAPTURE_FRAMES: u32 = 30;
+ 
+ /// Every entity spawned from `AppState`; despawned wholesale on the next capture.

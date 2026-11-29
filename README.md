@@ -1,0 +1,42 @@
+# Ragatta
+
+**Ragatta** is a native Linux Rust **glTF Scene Compositor & Photo-Mode Studio** built for assembling 3D scenes from reusable rigged/textured glTF models, framing them with a free-moving optical camera across multiple **Cuts**, capturing deterministic photo-mode renders, and exposing an **MCP + REST API** so AI agents can drive scene composition and photography programmatically.
+
+## Core Goals
+
+1. **glTF-First Asset Library (`Asset Studio`):** Import `.glb` / `.gltf` models (including Three.js-exported scenes, Quaternius/Mixamo rigs, or Blender assets) baked with skeletons, animations, and textures. Inspect and refine named poses, animation clips, and material slots once in an internal content-addressed library.
+2. **Scene Composition & Cuts (`Scene Compositor`):** Compose scenes by placing lightweight references (`Placement`) to library assets—never duplicating heavy meshes—and organize shots as **Cuts** (camera + placement transforms + poses + lighting over time).
+3. **Photo-Mode Camera & Deterministic Capture:** Move an optical camera (`24mm`–`135mm`, orbit/fly/lookAt, roll/Dutch tilt) anywhere in the scene and snap deterministic photo-mode images (`PNG`, depth/mask passes, cel/PBR modes, contact sheets, and 24fps sequences).
+4. **AI-Controllable via MCP & REST API:** Expose the studio's typed `Diff` & query bus over **Model Context Protocol (MCP)** and a **local HTTP REST API**, allowing AI agents to inspect library assets, place/pose characters, position the camera, switch cuts, and take photos.
+5. **Native Linux Performance & Resource Governance:** Built in Rust (`Bevy ECS` derived projection + `Vulkan / wgpu` + `egui_dock`) with a dedicated Linux OS telemetry thread (`/proc/meminfo`, Linux PSI, Vulkan/DRM VRAM) for graceful degradation and crash-safe checkpoints.
+
+## Quickstart (Milestone 1)
+
+```bash
+cargo test --workspace                       # core, bus, sysmon unit tests + CLI/API smoke tests
+
+# Photo of the example manifest, CUT-02, with the camera moved to 85mm (--software = llvmpipe, byte-identical anywhere)
+cargo run -p ragatta-cli -- photo --scene docs/schemas/scene-manifest.example.json \
+  --cut CUT-02 --pos=-2.42,1.24,3.05 --focal 85 --pass pbr --software --out renders/cut02.png
+
+cargo run -p ragatta-api -- --rest 127.0.0.1:7878 --scene docs/schemas/scene-manifest.example.json   # REST
+cargo run -p ragatta-api -- --mcp-stdio --scene docs/schemas/scene-manifest.example.json            # MCP
+```
+
+The library lives in `assets/library.json`. Render passes implemented so far are `pbr` and `mask`. `cel` and `depth` return a structured "not implemented" error.
+
+## Documentation Index
+
+| Document | Contents |
+| --- | --- |
+| [docs/proposal.md](docs/proposal.md) | Vision, native Linux Rust rationale, `Create3D` extraction plan, and phased roadmap. |
+| [docs/architecture.md](docs/architecture.md) | Cargo workspace (`ragatta-core`, `ragatta-bus`, `ragatta-sysmon`, `ragatta-runtime`, `ragatta-api`, `ragatta-app`, `ragatta-cli`), `State + Diff + reconcile()`, Runtime Directors, and Linux PSI/VRAM governance. |
+| [docs/ai-api.md](docs/ai-api.md) | **MCP Tools & Local REST API** specification for AI-driven scene composition, camera movement, and photo-mode capture. |
+| [docs/references.md](docs/references.md) | Evaluated Rust & 3D ecosystem references (`Create3D`, `super-terrain`, `Pascal`, `awplanet`, Bevy/wgpu/MCP crates). |
+| [docs/schemas/scene-manifest.example.json](docs/schemas/scene-manifest.example.json) | Example Ragatta scene manifest demonstrating library placements, optical cameras, cuts, and photo-mode capture settings. |
+| [docs/spikes/001-renderer-alternatives.md](docs/spikes/001-renderer-alternatives.md) | Spike: Bevy vs. alternative renderers, with a recommendation and a prototype plan. |
+| [tracker/BOARD.md](tracker/BOARD.md) | Internal tracker board for milestones, features, tasks, bugs and spikes. Edit via `python3 tracker/tracker.py` (`list`, `add`, `move`, `note`, `show`). |
+
+## Disk hygiene
+
+Never delete `./target`. Spike/scratch `target/` dirs go when their spike is Done: `tools/clean-targets.sh` (dry run) or `--yes`. Check `df -h /` before each build.

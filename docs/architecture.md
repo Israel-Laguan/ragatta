@@ -1,0 +1,254 @@
+# Technical Architecture — Ragatta (Native Linux Rust)
+
+This document specifies the native Linux Rust architecture for **Ragatta**, unifying:
+- **Authoritative SceneDB + Typed `Diff` + Pure `reconcile()`** (modeled on `Create3D`),
+- **Dual-Mode Studio (`Asset Studio` + `Scene Compositor`) over a Shared Content-Addressed glTF Runtime**,
+- **Photo-Mode Optical Camera & Multi-Pass Offscreen Capture** (PBR, 2-tone cel+outline, depth, semantic mask),
+- **AI Control Plane (`ragatta-api`: MCP + Local HTTP REST API)** sharing the exact same `Diff` / query bus as the GUI,
+- **Derived 3D Runtime Projection (`Bevy ECS / Vulkan wgpu`)** with Interactive vs. Deterministic Capture modes, and
+- **First-Class Linux Resource Governance (`ragatta-sysmon`: `/proc/meminfo`, Linux PSI, Vulkan/DRM VRAM, Watchdog & 3-Tier Recovery)**.
+
+---
+
+## 1. Cargo Workspace & Crate Topology
+
+```mermaid
+flowchart TB
+    subgraph CLIENTS["Frontends & AI Control Plane"]
+        APP["ragatta-app\n(Native Linux UI: bevy_egui + egui_dock\nAsset Studio, Scene Compositor, Photo-Mode HUD)"]
+        API["ragatta-api\n(MCP Server [stdio/SSE] + Local REST API [axum]\nAI Scene Control & Photo Capture)"]
+        CLI["ragatta-cli\n(Headless Vulkan/Lavapipe Exporter\nBatch Photos, Contact Sheets, Sequences)"]
+    end
+
+    subgraph CORE["Zero-GPU Pure Rust Core (100% cargo-testable)"]
+        CORE_C["ragatta-core\nAppState, AssetDef, SceneDoc, CutDef, CutBeat,\nDiff, SideEffect, pure reconcile(), Undo/Redo,\nResourcePolicy::can_accept_diff()"]
+        BUS["ragatta-bus\nTyped Sync DiffBus + Async EventBus\nStructured Ring-Buffer Logger"]
+        SYSMON["ragatta-sysmon (Linux Native OS Thread)\n/proc/meminfo, Linux PSI (/proc/pressure/*),\nVulkan VK_EXT_memory_budget / DRM sysfs,\nAtomicU64 Watchdog + Emergency Checkpoint"]
+    end
+
+    subgraph RUNTIME["Derived Continuous 3D Runtime (Native Vulkan / wgpu)"]
+        RT["ragatta-runtime\nContent-Addressed glTF Residency Cache (LRU),\nBevy ECS Projection (glTF rigs, animations, textures),\nPhoto-Mode Camera + Cel/PBR/Depth/Mask Passes,\nRuntimeDirectors & Deterministic seek_and_settle()"]
+    end
+
+    APP --> BUS
+    API --> BUS
+    API --> RT
+    CLI --> CORE_C
+    CLI --> RT
+    BUS --> SYSMON
+    SYSMON -- "ResourceEvent / PressureLevel" --> BUS
+    BUS -- "guarded Diff" --> CORE_C
+    CORE_C -- "SideEffects" --> RT
+    RT -- "Runtime Feedback Diffs & Events" --> BUS
+    APP --> RT
+```
+
+### Core Architectural Invariants
+1. **Zero Renderer Handles in `ragatta-core`:** `AppState` holds strictly `Serialize + Deserialize + Clone` Rust structs. Zero Bevy `Entity`, `Handle<Mesh>`, or `wgpu::Buffer` ever enters `AppState`.
+2. **Bevy ECS Is Strictly a Derived Projection:** Bevy ECS never owns the authoritative document. **Soft Restart** can tear down and rebuild the entire Bevy world from `AppState` at any time.
+3. **Single Source of Truth for glTF Geometry & Textures:** `AssetRuntime` caches each `.glb`/`.gltf` once by SHA-256 `content_hash`. Scenes store lightweight `Placement` records.
+4. **GUI, CLI, and AI Use the Same Pipe:** `ragatta-app` (human) and `ragatta-api` (MCP/REST AI agent) dispatch identical `Diff`s through `ResourcePolicy` and `reconcile()`.
+
+---
+
+## 2. Authoritative Data Model (`crates/ragatta-core`)
+
+```rust
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+pub type AssetId = String;
+pub type SceneId = String;
+pub type PlacementId = String;
+pub type CutId = String;
+pub type Vec3Arr = [f32; 3];
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Transform3D {
+    pub pos: Vec3Arr,
+    pub rot: Vec3Arr,   // Euler XYZ radians
+    pub scale: Vec3Arr,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BoneTag {
+    pub id: String,               // e.g. "left_wrist_marker", "collar_prop"
+    pub bone_name: String,        // glTF skeleton bone or node name
+    pub shape: String,            // "band" | "oval" | "box" | "cross"
+    pub color_hex: String,
+    pub offset: Vec3Arr,
+    pub scale: Vec3Arr,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub enum InstancingMode { CloneSkinned, InstancedStatic, InstancedSkinned }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemoryEstimate {
+    pub geometry_bytes: u64,
+    pub texture_bytes: u64,
+    pub skinning_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NamedPose {
+    pub id: String,
+    pub label: String,
+    pub source_clip: Option<String>,
+    pub sample_time_sec: Option<f32>,
+    pub bone_overrides: BTreeMap<String, Vec3Arr>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssetDef {
+    pub id: AssetId,
+    pub kind: AssetKind,          // Character | Environment | Prop | Vehicle
+    pub name: String,
+    pub source_uri: String,       // .glb / .gltf (including Three.js glTFExporter outputs)
+    pub content_hash: String,     // SHA-256 for LRU residency cache
+    pub instancing_mode: InstancingMode,
+    pub memory_estimate: MemoryEstimate,
+    pub material_slots: BTreeMap<String, String>, // slot -> default color hex or texture URI
+    pub poses: BTreeMap<String, NamedPose>,
+    pub clips: Vec<String>,
+    pub bone_tags: Vec<BoneTag>,
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub enum AssetKind { Character, Environment, Prop, Vehicle }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Placement {
+    pub id: PlacementId,
+    pub asset_id: AssetId,
+    pub name: String,
+    pub transform: Transform3D,
+    pub pose_or_anim: Option<String>,
+    pub anim_time_sec: Option<f32>,
+    pub visible: bool,
+    pub material_overrides: BTreeMap<String, String>,
+    pub active_tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CameraDef {
+    pub id: String,
+    pub name: String,
+    pub pos: Vec3Arr,
+    pub target: Vec3Arr,
+    pub roll_deg: f32,
+    pub focal_length_mm: f32,     // e.g. 24, 35, 50, 85, 100, 135mm
+    pub sensor_height_mm: f32,    // 24.0mm full-frame reference -> exact vertical FOV
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CutDef {
+    pub id: CutId,
+    pub order: u32,
+    pub name: String,
+    pub duration_frames: u32,
+    pub deterministic_seed: u64,
+    pub start: CutAnchor,
+    pub end: CutAnchor,
+    pub beats: Vec<CutBeat>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub enum RenderPassMode { PbrLit, CelOutline, Depth, SemanticMask }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppState {
+    pub schema_version: u32,
+    pub mode: StudioMode,         // AssetStudio | SceneCompositor
+    pub library: BTreeMap<AssetId, AssetDef>,
+    pub scenes: BTreeMap<SceneId, SceneDoc>,
+    pub active_scene_id: Option<SceneId>,
+    pub active_cut_id: Option<CutId>,
+    pub active_camera: CameraDef, // Live Photo-Mode camera (free-move or synced to Cut)
+    pub render_pass: RenderPassMode,
+}
+```
+
+---
+
+## 3. Transactional `Diff`, Pure `reconcile()`, & `SideEffect`s
+
+Every mutation (from UI, CLI, or AI MCP/REST) enters as a `Diff`:
+
+```rust
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum Diff {
+    // Asset Studio
+    ImportAsset { asset: AssetDef },
+    UpsertPose { asset_id: AssetId, pose: NamedPose },
+    UpsertBoneTag { asset_id: AssetId, tag: BoneTag },
+
+    // Scene Compositor
+    LoadScene { scene: SceneDoc },
+    AddPlacement { scene_id: SceneId, placement: Placement },
+    RemovePlacement { scene_id: SceneId, placement_id: PlacementId },
+    UpdateTransform { scene_id: SceneId, placement_id: PlacementId, transform: Transform3D },
+    SetPose { scene_id: SceneId, placement_id: PlacementId, pose_or_anim: String, anim_time_sec: Option<f32> },
+    SetMaterialOverride { scene_id: SceneId, placement_id: PlacementId, slot: String, value: String },
+
+    // Photo-Mode Camera & Cuts
+    SetActiveCamera { camera: CameraDef },
+    SwitchCut { cut_id: CutId, anchor: CutAnchorMode, hard_cut: bool },
+    SaveCameraToCut { cut_id: CutId, anchor: CutAnchorMode },
+    SetRenderPass { pass: RenderPassMode },
+
+    // Async Runtime Feedback & Recovery
+    RequestParticleChange { scene_id: SceneId, particle_id: String, config: ParticleConfig },
+    ParticleTransitionProgress { particle_id: String, status: ParticleStatus, blend: f32 },
+    ParticleTransitionFinished { particle_id: String },
+    Undo,
+    Redo,
+    RestoreCheckpoint { snapshot: Box<AppState> },
+}
+```
+
+---
+
+## 4. Runtime Directors vs. Deterministic Photo-Mode Capture
+
+Continuous subsystems (`AnimationDirector`, `ParticleDirector`, `LightingDirector`, `CameraDirector`) implement both:
+1. **`tick_interactive(dt_sec, state, budget) -> Vec<Diff>`:** Smooth async glTF loading, double-buffered particle crossfading (`8–20` frames), and non-blocking UI updates.
+2. **`seek_and_settle(cut, frame_index, state) -> Result<(), RuntimeError>`:** Waits for required glTF/texture residency, resets PRNG to `cut.deterministic_seed`, steps fixed-timestep simulation to `frame_index`, positions the Photo-Mode camera, and renders deterministic `PNG` outputs (`PbrLit`, `CelOutline`, `Depth`, `SemanticMask`).
+
+---
+
+## 5. Native Linux Resource Governance & Safety Net (`crates/paragate-sysmon` → `ragatta-sysmon`)
+
+- **Real Linux Kernel & GPU Telemetry Thread (`2 Hz`):**
+  - `/proc/meminfo` + `/proc/self/statm` (OS RAM & process RSS)
+  - Linux PSI `/proc/pressure/memory` & `/proc/pressure/cpu` (`some avg10`, `full avg10`)
+  - Vulkan `VK_EXT_memory_budget` / DRM `sysfs` VRAM
+- **Preventive Gate (`can_accept_diff`):** Blocks heavy imports/spawns before allocation if projected RAM or VRAM exceeds `85%` safe headroom.
+- **Degradation Ladder:** `Normal` $\to$ `Soft` (50% particles, 0.75x scale) $\to$ `Hard` (LRU-evict off-screen textures, freeze distant rigs) $\to$ `Emergency` (freeze directors + atomic `fsync` checkpoint + calm recovery modal).
+- **Watchdog & 3-Tier Recovery:** Lock-free `AtomicU64` heartbeat (`> 2.5s` stall triggers checkpoint + **Soft Restart**, **Reload Checkpoint**, or **Full Reset**).
+
+---
+
+## 6. Proposed Cargo Workspace Layout
+
+```text
+ragatta/
+├── README.md
+├── docs/
+│   ├── proposal.md
+│   ├── architecture.md
+│   ├── ai-api.md                 # MCP + Local REST API spec
+│   ├── references.md
+│   └── schemas/
+│       └── scene-manifest.example.json
+├── Cargo.toml                    # Workspace manifest (when initialized)
+└── crates/
+    ├── ragatta-core/             # Pure Rust: AppState, Diff, reconcile, Undo, ResourcePolicy
+    ├── ragatta-bus/              # Sync DiffBus + Async EventBus + RingBufferLogger
+    ├── ragatta-sysmon/           # Linux /proc/meminfo, PSI, Vulkan/DRM VRAM, Watchdog thread
+    ├── ragatta-runtime/          # Bevy ECS projection, glTF/Three.js loader, Photo-Mode shaders & capture
+    ├── ragatta-api/              # MCP Server (stdio/SSE) + Local REST API (axum)
+    ├── ragatta-app/              # Native Linux desktop GUI (bevy_egui + egui_dock)
+    └── ragatta-cli/              # Native headless Vulkan/Lavapipe CLI photo & contact-sheet exporter
+```

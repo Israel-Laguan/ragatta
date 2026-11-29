@@ -1,0 +1,155 @@
+//! The single pipe every frontend (GUI, CLI, MCP/REST) uses to mutate `AppState`:
+//! `ResourcePolicy::can_accept_diff()` -> `History`/`reconcile()` -> broadcast `BusEvent`.
+
+use ragatta_core::{AppState, Diff, History, ReconcileError, ResourceBlockReason, ResourcePolicy, ResourceSnapshot, SideEffect};
+use serde::Serialize;
+use std::collections::VecDeque;
+use std::sync::Mutex;
+use tokio::sync::broadcast;
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(tag = "event", rename_all = "camelCase")]
+pub enum BusEvent {
+    Applied { op: String, effects: Vec<SideEffect> },
+    Rejected { op: String, error: DispatchError },
+}
+
+#[derive(Debug, Clone, thiserror::Error, Serialize, PartialEq)]
+#[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
+pub enum DispatchError {
+    #[error("blocked by resource policy: {0:?}")]
+    Blocked(ResourceBlockReason),
+    #[error(transparent)]
+    Rejected(ReconcileError),
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct LogEntry {
+    pub seq: u64,
+    pub level: &'static str,
+    pub message: String,
+    pub fields: serde_json::Value,
+}
+
+/// Bounded structured log; oldest entries are dropped first.
+pub struct RingLog {
+    cap: usize,
+    inner: Mutex<(u64, VecDeque<LogEntry>)>,
+}
+
+impl RingLog {
+    pub fn new(cap: usize) -> Self {
+        Self { cap: cap.max(1), inner: Mutex::new((0, VecDeque::new())) }
+    }
+
+    pub fn push(&self, level: &'static str, message: impl Into<String>, fields: serde_json::Value) {
+        let mut g = self.inner.lock().unwrap();
+        g.0 += 1;
+        let seq = g.0;
+        if g.1.len() == self.cap {
+            g.1.pop_front();
+        }
+        g.1.push_back(LogEntry { seq, level, message: message.into(), fields });
+    }
+
+    pub fn snapshot(&self) -> Vec<LogEntry> {
+        self.inner.lock().unwrap().1.iter().cloned().collect()
+    }
+}
+
+fn op_name(diff: &Diff) -> String {
+    serde_json::to_value(diff).ok().and_then(|v| v["op"].as_str().map(str::to_owned)).unwrap_or_default()
+}
+
+pub struct DiffBus {
+    inner: Mutex<(AppState, History)>,
+    events: broadcast::Sender<BusEvent>,
+    pub log: RingLog,
+}
+
+impl DiffBus {
+    pub fn new(state: AppState) -> Self {
+        Self { inner: Mutex::new((state, History::default())), events: broadcast::channel(256).0, log: RingLog::new(1024) }
+    }
+
+    pub fn state(&self) -> AppState {
+        self.inner.lock().unwrap().0.clone()
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<BusEvent> {
+        self.events.subscribe()
+    }
+
+    /// Guarded, synchronous, serialized mutation. Returns the side effects for projections.
+    pub fn dispatch(&self, diff: Diff, snapshot: &ResourceSnapshot) -> Result<Vec<SideEffect>, DispatchError> {
+        let op = op_name(&diff);
+        let mut g = self.inner.lock().unwrap();
+        let result = ResourcePolicy::can_accept_diff(&g.0, &diff, snapshot)
+            .map_err(DispatchError::Blocked)
+            .and_then(|()| {
+                let (state, history) = &mut *g;
+                history.apply(state, diff).map_err(DispatchError::Rejected)
+            });
+        let event = match result {
+            Ok((next, effects)) => {
+                g.0 = next;
+                self.log.push("info", "diff applied", serde_json::json!({ "op": op, "effects": effects.len() }));
+                BusEvent::Applied { op, effects: effects.clone() }
+            }
+            Err(error) => {
+                self.log.push("warn", "diff rejected", serde_json::json!({ "op": op, "error": error.to_string() }));
+                BusEvent::Rejected { op, error }
+            }
+        };
+        drop(g);
+        let _ = self.events.send(event.clone()); // no subscribers is fine
+        match event {
+            BusEvent::Applied { effects, .. } => Ok(effects),
+            BusEvent::Rejected { error, .. } => Err(error),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ragatta_core::{CameraDef, PressureLevel, RenderPassMode};
+
+    #[test]
+    fn dispatch_applies_logs_and_broadcasts() {
+        let bus = DiffBus::new(AppState::default());
+        let mut rx = bus.subscribe();
+        let snap = ResourceSnapshot::default();
+        bus.dispatch(Diff::SetRenderPass { pass: RenderPassMode::SemanticMask }, &snap).unwrap();
+        assert_eq!(bus.state().render_pass, RenderPassMode::SemanticMask);
+        assert!(matches!(rx.try_recv().unwrap(), BusEvent::Applied { op, .. } if op == "setRenderPass"));
+        bus.dispatch(Diff::Undo, &snap).unwrap();
+        assert_eq!(bus.state().render_pass, RenderPassMode::PbrLit);
+
+        let bad = CameraDef { focal_length_mm: -1.0, ..Default::default() };
+        assert!(matches!(bus.dispatch(Diff::SetActiveCamera { camera: bad }, &snap), Err(DispatchError::Rejected(_))));
+        assert!(matches!(rx.try_recv().unwrap(), BusEvent::Applied { .. }));
+        assert!(matches!(rx.try_recv().unwrap(), BusEvent::Rejected { .. }));
+        assert_eq!(bus.log.snapshot().len(), 3);
+    }
+
+    #[test]
+    fn policy_blocks_before_reconcile() {
+        let bus = DiffBus::new(AppState::default());
+        let snap = ResourceSnapshot { pressure_level: PressureLevel::Emergency, ..Default::default() };
+        let asset = serde_json::from_value(serde_json::json!({ "id": "A", "name": "a", "sourceUri": "builtin:room" })).unwrap();
+        let err = bus.dispatch(Diff::ImportAsset { asset }, &snap).unwrap_err();
+        assert_eq!(err, DispatchError::Blocked(ResourceBlockReason::EmergencyFreeze));
+        assert!(bus.state().library.is_empty());
+    }
+
+    #[test]
+    fn ring_log_is_bounded() {
+        let log = RingLog::new(2);
+        for i in 0..5 {
+            log.push("info", format!("m{i}"), serde_json::Value::Null);
+        }
+        let s = log.snapshot();
+        assert_eq!(s.iter().map(|e| e.seq).collect::<Vec<_>>(), vec![4, 5]);
+    }
+}

@@ -1,0 +1,18 @@
+[package]
+name = "ragatta-runtime"
+description = "Derived Bevy ECS projection: glTF residency cache, Photo-Mode camera and deterministic capture"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+ragatta-core = { path = "../../../crates/ragatta-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+sha2 = "0.11"
+image = { version = "0.25", default-features = false, features = ["png"] }
+bevy = { version = "0.20", default-features = false, features = ["std", "default_app", "jpeg", "3d_bevy_render", "scene"] }
+
+[dev-dependencies]
+tempfile = "3"

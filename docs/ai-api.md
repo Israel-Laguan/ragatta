@@ -1,0 +1,70 @@
+# AI Control Plane — MCP & Local REST API (`ragatta-api`)
+
+**Ragatta** is built to be **AI-controllable out of the box**. Both the **MCP server** (Model Context Protocol, `stdio` or HTTP/SSE) and the **local REST API** (`axum` on `127.0.0.1:<port>`) bind directly to `ragatta-bus` and the `CaptureEngine`, meaning AI agents operate on the exact same `AppState` and `Diff` pipeline as a human user in the GUI.
+
+---
+
+## 1. Design Principles for AI Control
+
+1. **Same Transactional Bus:** Every AI mutation dispatches a typed `Diff` through `ResourcePolicy::can_accept_diff()` and `reconcile()`. Human Undo (`Ctrl+Z`) cleanly reverts AI edits, and the GUI viewport updates live when an agent moves a camera or poses a doll.
+2. **Deterministic Photo Capture:** Calling `capture_photo` awaits `seek_and_settle()` before reading back the Vulkan render target, guaranteeing the returned PNG matches the exact requested camera, pose, and render pass.
+3. **Safe Resource Boundaries:** If an AI agent attempts to spawn too many heavy glTFs under tight Linux RAM/VRAM, `can_accept_diff()` returns a structured `ResourceBlockReason` JSON error instead of crashing the app.
+
+---
+
+## 2. Core MCP Tools & Equivalent REST Endpoints
+
+| MCP Tool Name | REST Endpoint | Purpose |
+| :--- | :--- | :--- |
+| `list_assets` | `GET /api/v1/assets` | List library glTF assets with `id`, `kind`, `poses`, `clips`, `material_slots`, `bone_tags`, and memory footprint. |
+| `import_asset` | `POST /api/v1/assets/import` | Import a `.glb` / `.gltf` file (including Three.js `GLTFExporter` outputs) into the library and extract skeleton/clips/materials. |
+| `get_scene` | `GET /api/v1/scene` | Return current `SceneDoc` (`placements`, `lights`, `cuts`, `active_camera`, `render_pass`). |
+| `load_scene` | `POST /api/v1/scene/load` | Load a `scene.json` manifest into the compositor. |
+| `add_placement` | `POST /api/v1/placements` | Instantiate a library asset into the scene (`asset_id`, `transform`, `pose_or_anim`, `material_overrides`). |
+| `update_placement` | `PATCH /api/v1/placements/:id` | Move/rotate/scale a placement, change its pose/clip timestamp, toggle visibility, or override material slots. |
+| `remove_placement` | `DELETE /api/v1/placements/:id` | Remove a placement from the scene. |
+| `set_camera` | `PUT /api/v1/camera` | Move the Photo-Mode camera (`pos`, `target`, `focal_length_mm`, `roll_deg`, `render_pass`). |
+| `switch_cut` | `POST /api/v1/cuts/:id/activate` | Jump to a Cut's `start` or `end` anchor (or scrub to a specific frame). |
+| `save_camera_to_cut` | `POST /api/v1/cuts/:id/save-camera` | Persist the current Photo-Mode camera into a Cut's `start` or `end` anchor. |
+| `capture_photo` | `POST /api/v1/capture/photo` | Deterministically render and save a photo (`width`, `height`, `pass`: `pbr` \| `cel` \| `depth` \| `mask`, `out_path`); returns `{ path, width, height, sha256 }`. |
+| `export_contact_sheet` | `POST /api/v1/capture/contact-sheet` | Batch-render all Cuts (`start` & `end`) in the active scene into an HTML + PNG contact sheet. |
+| `get_resource_status` | `GET /api/v1/system/resources` | Return live Linux telemetry (`ram_used_mb`, `ram_available_mb`, `psi_memory_avg10`, `vram_used_mb`, `pressure_level`). |
+
+---
+
+## 3. Example AI Photo-Mode Loop (JSON)
+
+```json
+// 1. Agent places a rigged character from the library
+{
+  "tool": "add_placement",
+  "arguments": {
+    "id": "pl_hero_01",
+    "asset_id": "CHAR-HERO",
+    "transform": { "pos": [-2.6, 0.0, -1.6], "rot": [0.0, -0.35, 0.0], "scale": [1.0, 1.0, 1.0] },
+    "pose_or_anim": "seated_chin_on_right_palm"
+  }
+}
+
+// 2. Agent moves the Photo-Mode camera to an 85mm telephoto framing
+{
+  "tool": "set_camera",
+  "arguments": {
+    "pos": [-2.42, 1.24, 3.05],
+    "target": [-2.6, 1.18, -1.6],
+    "focal_length_mm": 85,
+    "roll_deg": 0,
+    "render_pass": "cel"
+  }
+}
+
+// 3. Agent snaps a deterministic 1672x941 photo
+{
+  "tool": "capture_photo",
+  "arguments": {
+    "width": 1672,
+    "height": 941,
+    "out_path": "./renders/cut04-photo.png"
+  }
+}
+```

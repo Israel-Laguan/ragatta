@@ -1,0 +1,158 @@
+[
+  {
+    "id": "ENV-CLASSROOM-LOWPOLY",
+    "kind": "Environment",
+    "name": "Classroom proxy (floor + back wall)",
+    "sourceUri": "builtin:room",
+    "instancingMode": "InstancedStatic"
+  },
+  {
+    "id": "CHAR-STUDENT-A",
+    "kind": "Character",
+    "name": "Student A (male rig)",
+    "sourceUri": "../input/source/HumanModels.glb",
+    "sourceNode": "Man (Rig)",
+    "unitScale": 0.5,
+    "memoryEstimate": {
+      "geometryBytes": 6400000,
+      "textureBytes": 0,
+      "skinningBytes": 9728
+    },
+    "materialSlots": {
+      "Skin": "#D9B8A0"
+    },
+    "poses": {
+      "seated_sketching": {
+        "id": "seated_sketching",
+        "label": "Seated, sketching",
+        "rootOffset": [
+          0,
+          -0.85,
+          0
+        ],
+        "boneOverrides": {
+          "thigh.L": [
+            -90,
+            0,
+            0
+          ],
+          "thigh.R": [
+            -90,
+            0,
+            0
+          ],
+          "shin.L": [
+            90,
+            0,
+            0
+          ],
+          "shin.R": [
+            90,
+            0,
+            0
+          ],
+          "upper_arm.R": [
+            35,
+            0,
+            0
+          ],
+          "forearm.R": [
+            70,
+            0,
+            0
+          ],
+          "upper_arm.L": [
+            30,
+            0,
+            0
+          ],
+          "forearm.L": [
+            60,
+            0,
+            0
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": "CHAR-STUDENT-B",
+    "kind": "Character",
+    "name": "Student B (female rig)",
+    "sourceUri": "../input/source/HumanModels.glb",
+    "sourceNode": "Woman (Rig)",
+    "unitScale": 0.5,
+    "memoryEstimate": {
+      "geometryBytes": 6400000,
+      "textureBytes": 0,
+      "skinningBytes": 9728
+    },
+    "materialSlots": {
+      "Skin": "#E3C2AA"
+    },
+    "poses": {
+      "seated_chin_on_right_palm": {
+        "id": "seated_chin_on_right_palm",
+        "label": "Seated, chin on right palm",
+        "rootOffset": [
+          0,
+          -0.85,
+          0
+        ],
+        "boneOverrides": {
+          "thigh.L": [
+            -90,
+            0,
+            0
+          ],
+          "thigh.R": [
+            -90,
+            0,
+            0
+          ],
+          "shin.L": [
+            90,
+            0,
+            0
+          ],
+          "shin.R": [
+            90,
+            0,
+            0
+          ],
+          "upper_arm.R": [
+            70,
+            0,
+            0
+          ],
+          "forearm.R": [
+            100,
+            0,
+            0
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": "ENV-CLASSROOM-SKETCHFAB",
+    "kind": "Environment",
+    "name": "LowPoly Stylized Classroom (Sketchfab, Mumladze28, CC-BY)",
+    "sourceUri": "../input/sketchfab/LowPoly-Stylized-Classroom-35762c5a/scene.gltf",
+    "instancingMode": "InstancedStatic"
+  },
+  {
+    "id": "CHAR-SKETCHFAB-A",
+    "kind": "Character",
+    "name": "Game Ready low poly character tactical (Sketchfab, 1799danly, CC-BY)",
+    "sourceUri": "../input/sketchfab/Game-Ready-low-poly-character-tactical-342501b0/scene.gltf",
+    "instancingMode": "CloneSkinned"
+  },
+  {
+    "id": "CHAR-SKETCHFAB-B",
+    "kind": "Character",
+    "name": "Rigged T-Pose Human Male (Sketchfab, mikealger, CC-BY)",
+    "sourceUri": "../input/sketchfab/Rigged-T-Pose-Human-Male-w-50-Face-Blendshapes-cc7e4596/scene.gltf",
+    "instancingMode": "CloneSkinned"
+  }
+]
