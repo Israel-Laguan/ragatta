@@ -544,9 +544,11 @@
       "id": "T-030",
       "type": "task",
       "title": "Cut texture memory: Sketchfab character textures (4096px) and classroom use ~2-4 GB of RAM per capture; load images render-world only and/or cap texture size",
-      "status": "backlog",
+      "status": "review",
       "milestone": "M-002",
-      "notes": [],
+      "notes": [
+        "2026-11-29: Loaded glTF scenes with GltfLoaderSettings.load_materials = RENDER_WORLD (images keep no CPU copy after upload). Release, llvmpipe, 836x470, peak RSS in isolated processes: classroom only 1548 -> 1240 MB (pbr), 1497 -> 1180 (mask); classroom + tactical character 4450 -> 3124 (pbr), 4410 -> 3064 (mask). Time 5.5 -> 5.0 s. PNG SHA-256 unchanged on all four. Materials stay in the main world (gltf_apply still finds them). load_meshes = RENDER_WORLD gave no further gain (1242 / 3121 MB), not applied. Not done: mask/depth passes still load textures; override textures loaded via server.load keep CPU copies; llvmpipe keeps GPU memory in system RAM, so ~3.1 GB remains here and the real-GPU number is unmeasured. No size cap applied (would change pixels)."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     }
