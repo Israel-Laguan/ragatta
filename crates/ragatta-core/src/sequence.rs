@@ -6,8 +6,10 @@
 //! focal length and sensor height, and each placement's position, scale and Euler rotation. Visibility and pose switch from
 //! the start value to the end value at `t = 0.5`. A placement showing one of its asset's baked clips plays it: its `animTimeSec`
 //! becomes the requested time plus `frame / fps` of the scene.
+//! Timeline beats (`beat.rs`) are applied last, so they act on the interpolated frame.
 //! shortcut: linear easing and component-wise Euler lerp (no shortest-arc), upgrade when a cut needs ease-in/out or a >180 degree turn.
 
+use crate::beat::CutBeat;
 use crate::diff::ReconcileError;
 use crate::model::{AppState, CameraDef, CutDef, Placement, Transform3D};
 
@@ -74,6 +76,13 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
         let is_clip = p.pose_or_anim.as_ref().is_some_and(|id| library.get(&p.asset_id).is_some_and(|a| !a.poses.contains_key(id) && a.clips.contains(id)));
         if is_clip {
             p.anim_time_sec = Some(p.anim_time_sec.unwrap_or(0.0) + frame as f32 / fps);
+        }
+    }
+    // Beats last, in list order, so they act on the interpolated frame. Outside their frame range they do nothing.
+    let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::NoActiveScene)?;
+    for beat in &cut.beats {
+        if let CutBeat::Known(b) = beat {
+            b.apply(frame, fps, cut.deterministic_seed, &mut s.active_camera, &mut scene.lights, &mut scene.placements);
         }
     }
     Ok(s)

@@ -37,6 +37,19 @@ pub struct CutTool {
     pub anchor: Option<String>,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct UpsertBeatReq {
+    pub cut_id: String,
+    /// The beat object; see the tool description for the kinds.
+    pub beat: serde_json::Value,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct RemoveBeatReq {
+    pub cut_id: String,
+    pub beat_id: String,
+}
+
 fn out(r: ApiResult) -> Result<CallToolResult, ErrorData> {
     Ok(match r {
         Ok(v) => CallToolResult::success(vec![ContentBlock::text(v.to_string())]),
@@ -109,6 +122,25 @@ impl RagattaMcp {
     #[tool(description = "Persist the current Photo-Mode camera into a Cut's start or end anchor.")]
     async fn save_camera_to_cut(&self, Parameters(r): Parameters<CutTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.save_camera_to_cut(r.id, CutAnchorReq { anchor: r.anchor }))
+    }
+
+    #[tool(
+        description = "List a cut's timeline beats. Beats run over startFrame..=endFrame of the cut, on top of the start/end interpolation (cut_id)."
+    )]
+    async fn list_beats(&self, Parameters(r): Parameters<IdReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.list_beats(&r.id))
+    }
+
+    #[tool(
+        description = "Add or replace (same id) a beat on a cut. beat is one of {kind:'light',id,startFrame,endFrame,lightId,intensity:[from,to]?,colorHex:['#rrggbb','#rrggbb']?}, {kind:'camera_shake',id,startFrame,endFrame,amplitudeM,amplitudeRollDeg?,frequencyHz} (noise is seeded by the cut's deterministicSeed), {kind:'placement_path',id,startFrame,endFrame,placementId,waypoints:[[x,y,z],...],speedMetersPerSec} (holds at the last waypoint). Other kinds are stored but not rendered. Undoable."
+    )]
+    async fn upsert_beat(&self, Parameters(r): Parameters<UpsertBeatReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.upsert_beat(r.cut_id, r.beat))
+    }
+
+    #[tool(description = "Remove a beat from a cut by id (cut_id, beat_id). Undoable.")]
+    async fn remove_beat(&self, Parameters(r): Parameters<RemoveBeatReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.remove_beat(r.cut_id, r.beat_id))
     }
 
     #[tool(description = "Deterministically render a photo (width, height, pass: pbr|mask, out_path relative .png); returns {path,width,height,sha256}.")]

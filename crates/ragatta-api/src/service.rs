@@ -57,6 +57,8 @@ impl From<RuntimeError> for ApiError {
     }
 }
 
+mod beats;
+
 pub type ApiResult = Result<Value, ApiError>;
 
 #[derive(Debug, Deserialize, JsonSchema)]

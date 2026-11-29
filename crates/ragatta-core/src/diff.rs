@@ -1,5 +1,6 @@
 //! Typed `Diff`, `SideEffect` and the pure `reconcile()` (docs/architecture.md §3).
 
+use crate::beat::CutBeat;
 use crate::model::*;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -8,29 +9,85 @@ use thiserror::Error;
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum Diff {
     // Asset Studio
-    ImportAsset { asset: AssetDef },
-    UpsertPose { asset_id: AssetId, pose: NamedPose },
-    UpsertBoneTag { asset_id: AssetId, tag: BoneTag },
+    ImportAsset {
+        asset: AssetDef,
+    },
+    UpsertPose {
+        asset_id: AssetId,
+        pose: NamedPose,
+    },
+    UpsertBoneTag {
+        asset_id: AssetId,
+        tag: BoneTag,
+    },
 
     // Scene Compositor
-    LoadScene { scene: SceneDoc },
-    AddPlacement { scene_id: SceneId, placement: Placement },
-    RemovePlacement { scene_id: SceneId, placement_id: PlacementId },
-    UpdateTransform { scene_id: SceneId, placement_id: PlacementId, transform: Transform3D },
-    SetPose { scene_id: SceneId, placement_id: PlacementId, pose_or_anim: String, anim_time_sec: Option<f32> },
-    SetVisible { scene_id: SceneId, placement_id: PlacementId, visible: bool },
-    SetMaterialOverride { scene_id: SceneId, placement_id: PlacementId, slot: String, value: String },
+    LoadScene {
+        scene: SceneDoc,
+    },
+    AddPlacement {
+        scene_id: SceneId,
+        placement: Placement,
+    },
+    RemovePlacement {
+        scene_id: SceneId,
+        placement_id: PlacementId,
+    },
+    UpdateTransform {
+        scene_id: SceneId,
+        placement_id: PlacementId,
+        transform: Transform3D,
+    },
+    SetPose {
+        scene_id: SceneId,
+        placement_id: PlacementId,
+        pose_or_anim: String,
+        anim_time_sec: Option<f32>,
+    },
+    SetVisible {
+        scene_id: SceneId,
+        placement_id: PlacementId,
+        visible: bool,
+    },
+    SetMaterialOverride {
+        scene_id: SceneId,
+        placement_id: PlacementId,
+        slot: String,
+        value: String,
+    },
 
     // Photo-Mode camera & cuts
-    SetActiveCamera { camera: CameraDef },
-    SwitchCut { cut_id: CutId, anchor: CutAnchorMode, hard_cut: bool },
-    SaveCameraToCut { cut_id: CutId, anchor: CutAnchorMode },
-    SetRenderPass { pass: RenderPassMode },
+    SetActiveCamera {
+        camera: CameraDef,
+    },
+    SwitchCut {
+        cut_id: CutId,
+        anchor: CutAnchorMode,
+        hard_cut: bool,
+    },
+    SaveCameraToCut {
+        cut_id: CutId,
+        anchor: CutAnchorMode,
+    },
+    /// Add a timeline beat to a cut, or replace the one with the same id.
+    UpsertBeat {
+        cut_id: CutId,
+        beat: CutBeat,
+    },
+    RemoveBeat {
+        cut_id: CutId,
+        beat_id: String,
+    },
+    SetRenderPass {
+        pass: RenderPassMode,
+    },
 
     // History & recovery (Undo/Redo are resolved by `History`, not `reconcile`)
     Undo,
     Redo,
-    RestoreCheckpoint { snapshot: Box<AppState> },
+    RestoreCheckpoint {
+        snapshot: Box<AppState>,
+    },
 }
 
 /// Instructions for derived projections (Bevy runtime, UI). Never carries renderer handles.
@@ -152,6 +209,7 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
             for c in &scene.cuts {
                 validate_camera(&c.start.camera)?;
                 validate_camera(&c.end.camera)?;
+                c.beats.iter().try_for_each(|b| b.validate().map_err(ReconcileError::Invalid))?;
             }
             s.render_pass = scene.render_pass;
             s.active_cut_id = None;
@@ -220,6 +278,25 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
             match anchor {
                 CutAnchorMode::Start => cut.start.camera = camera,
                 CutAnchorMode::End => cut.end.camera = camera,
+            }
+            vec![]
+        }
+        Diff::UpsertBeat { cut_id, beat } => {
+            beat.validate().map_err(ReconcileError::Invalid)?;
+            let cut = active_cut_mut(&mut s, &cut_id)?;
+            let id = beat.id().map(str::to_owned);
+            match cut.beats.iter_mut().find(|b| b.id().map(str::to_owned) == id) {
+                Some(slot) => *slot = beat,
+                None => cut.beats.push(beat),
+            }
+            vec![]
+        }
+        Diff::RemoveBeat { cut_id, beat_id } => {
+            let cut = active_cut_mut(&mut s, &cut_id)?;
+            let before = cut.beats.len();
+            cut.beats.retain(|b| b.id() != Some(beat_id.as_str()));
+            if cut.beats.len() == before {
+                return Err(ReconcileError::Invalid(format!("cut `{cut_id}` has no beat `{beat_id}`")));
             }
             vec![]
         }

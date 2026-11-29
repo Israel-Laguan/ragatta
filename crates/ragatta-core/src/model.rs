@@ -311,9 +311,8 @@ pub struct CutDef {
     pub deterministic_seed: u64,
     pub start: CutAnchor,
     pub end: CutAnchor,
-    /// Phase 3 `CutBeat` tracks; kept opaque so manifests round-trip.
     #[serde(default)]
-    pub beats: Vec<serde_json::Value>,
+    pub beats: Vec<crate::beat::CutBeat>,
 }
 
 impl CutDef {
