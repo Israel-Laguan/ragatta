@@ -70,6 +70,16 @@ pub enum ReconcileError {
 
 pub type Reconciled = (AppState, Vec<SideEffect>);
 
+/// A `#` override must be a colour (`#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`); anything else is a texture file, checked at render time.
+fn validate_override(slot: &str, value: &str) -> Result<(), ReconcileError> {
+    let Some(hex) = value.strip_prefix('#') else { return Ok(()) };
+    if matches!(hex.len(), 3 | 4 | 6 | 8) && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(())
+    } else {
+        Err(ReconcileError::Invalid(format!("material slot `{slot}`: invalid colour `{value}`")))
+    }
+}
+
 fn validate_camera(c: &CameraDef) -> Result<(), ReconcileError> {
     let finite = c.pos.iter().chain(&c.target).chain([&c.roll_deg]).all(|v| v.is_finite());
     if !finite {
@@ -154,6 +164,7 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
                 return Err(ReconcileError::UnknownAsset(placement.asset_id));
             }
             validate_transform(&placement.transform)?;
+            placement.material_overrides.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
             let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::UnknownScene(scene_id))?;
             if scene.placements.contains_key(&placement.id) {
                 return Err(ReconcileError::DuplicatePlacement(placement.id));
@@ -183,6 +194,7 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
             vec![SideEffect::SyncPlacement { placement_id }]
         }
         Diff::SetMaterialOverride { scene_id, placement_id, slot, value } => {
+            validate_override(&slot, &value)?;
             placement_mut(&mut s, &scene_id, &placement_id)?.material_overrides.insert(slot, value);
             vec![SideEffect::SyncPlacement { placement_id }]
         }

@@ -376,3 +376,38 @@ fn mapped_pose_changes_the_mixamo_rig_render() {
     let r = photo_scene(&rest, &d.path().join("r.png"), &cam).unwrap();
     assert_ne!(a["sha256"], r["sha256"], "the mapped pose must change the render");
 }
+
+/// B-005: a literal `#` in a model path is part of the file name, not an asset label.
+#[test]
+fn hash_in_a_model_path_is_not_parsed_as_a_label() {
+    if skip_without_assets() {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let model = d.path().join("model#1.glb");
+    std::fs::copy(Path::new(ROOT).join("input/source/HumanModels.glb"), &model).unwrap();
+    let lib = serde_json::json!([{ "id": "CHAR-HASH", "kind": "Character", "name": "hash", "sourceUri": model, "sourceNode": "Man (Rig)", "unitScale": 0.5 }]);
+    let lib_path = d.path().join("library.json");
+    std::fs::write(&lib_path, lib.to_string()).unwrap();
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(Path::new(ROOT).join("docs/schemas/scene-manifest.example.json")).unwrap()).unwrap();
+    m["cuts"] = serde_json::json!([]);
+    m["placements"] =
+        serde_json::json!({ "c": { "id": "c", "assetId": "CHAR-HASH", "transform": { "pos": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } } });
+    let scene = d.path().join("scene.json");
+    std::fs::write(&scene, m.to_string()).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_ragatta-cli"))
+        .current_dir(ROOT)
+        .args(["photo", "--software", "--width", "160", "--height", "90", "--pos=0,1,3", "--target=0,0.8,0", "--pass", "pbr", "--library"])
+        .arg(&lib_path)
+        .arg("--scene")
+        .arg(&scene)
+        .arg("--out")
+        .arg(d.path().join("o.png"))
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    if stderr.contains("render engine unavailable") {
+        return;
+    }
+    assert!(o.status.success(), "model path with `#` failed: {stderr}");
+}

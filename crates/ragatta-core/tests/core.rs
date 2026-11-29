@@ -211,3 +211,20 @@ fn bone_map_accepts_plain_names_and_signed_entries() {
     assert_eq!((m["a"].node(), m["a"].sign()), ("node_a", [1.0; 3]));
     assert_eq!((m["b"].node(), m["b"].sign()), ("node_b", [-1.0, -1.0, 1.0]));
 }
+
+#[test]
+fn bad_colour_overrides_are_rejected_at_reconcile_time() {
+    let s = loaded();
+    let sid = s.active_scene_id.clone().unwrap();
+    let (s, _) = reconcile(&s, Diff::AddPlacement { scene_id: sid.clone(), placement: placement("pl_x", "CHAR-STUDENT-A") }).unwrap();
+    let set = |value: &str| Diff::SetMaterialOverride { scene_id: sid.clone(), placement_id: "pl_x".into(), slot: "Skin".into(), value: value.into() };
+    for good in ["#fff", "#A0B1C2", "#a0b1c2ff", "textures/wood.png"] {
+        assert!(reconcile(&s, set(good)).is_ok(), "{good}");
+    }
+    for bad in ["#", "#ggg", "#12345", "#zzzzzz"] {
+        assert!(matches!(reconcile(&s, set(bad)), Err(ReconcileError::Invalid(_))), "{bad}");
+    }
+    let mut p = placement("pl_y", "CHAR-STUDENT-A");
+    p.material_overrides.insert("Skin".into(), "#nope".into());
+    assert!(matches!(reconcile(&s, Diff::AddPlacement { scene_id: sid, placement: p }), Err(ReconcileError::Invalid(_))));
+}

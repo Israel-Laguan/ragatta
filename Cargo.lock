@@ -3609,6 +3609,7 @@ dependencies = [
  "image",
  "ragatta-capture",
  "ragatta-core",
+ "tempfile",
 ]
 
 [[package]]

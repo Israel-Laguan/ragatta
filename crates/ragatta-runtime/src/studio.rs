@@ -9,6 +9,7 @@ use bevy::{
     camera::RenderTarget,
     core_pipeline::tonemapping::Tonemapping,
     gltf::GltfMaterialName,
+    image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor},
     log::LogPlugin,
     prelude::*,
     render::{
@@ -249,7 +250,8 @@ impl Studio {
                     .with_settings(|s: &mut bevy::gltf::GltfLoaderSettings| {
                         s.load_materials = RenderAssetUsages::RENDER_WORLD;
                     })
-                    .load(GltfAssetLabel::Scene(0).from_asset(path.clone()));
+                    // A PathBuf is never parsed for `#label` syntax, so a `#` in the model path stays part of the file name.
+                    .load(bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Scene(0).to_string()));
                 self.resident.entry(path).or_insert_with(|| handle.clone().untyped());
                 let server = world.resource::<AssetServer>().clone();
                 let resident = &mut self.resident;
@@ -259,7 +261,22 @@ impl Studio {
                 } else {
                     slot_values(a.material_slots.iter().chain(p.material_overrides.iter()), |tex| {
                         // A PathBuf is never parsed for `#label` syntax. A failed handle is reloaded so a fixed file is retried.
-                        let load = || server.load::<Image>(std::path::PathBuf::from(tex)).untyped();
+                        // T-032: tile (UV > 1 wraps) with linear filtering, like glTF's own default; T-030: no CPU copy after upload.
+                        let load = || {
+                            let sampler = ImageSamplerDescriptor {
+                                address_mode_u: ImageAddressMode::Repeat,
+                                address_mode_v: ImageAddressMode::Repeat,
+                                ..ImageSamplerDescriptor::linear()
+                            };
+                            server
+                                .load_builder()
+                                .with_settings(move |s: &mut ImageLoaderSettings| {
+                                    s.sampler = ImageSampler::Descriptor(sampler.clone());
+                                    s.asset_usage = RenderAssetUsages::RENDER_WORLD;
+                                })
+                                .load::<Image>(std::path::PathBuf::from(tex))
+                                .untyped()
+                        };
                         let h = resident.entry(tex.to_string()).or_insert_with(load);
                         if matches!(server.load_state(&*h), LoadState::Failed(_)) {
                             *h = load();

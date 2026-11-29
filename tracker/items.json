@@ -472,7 +472,8 @@
       "status": "done",
       "milestone": "M-002",
       "notes": [
-        "2026-11-29: Baseline, release build, --software (llvmpipe), CUT-02, example manifest, wall time / max RSS per process (3 runs; run1 includes cold disk cache): pbr 1672x941: 1.74s, 0.91s, 0.93s / 436, 419, 418 MB. pbr 836x470: 0.76s, 0.71s, 0.73s / 380, 378, 377 MB. mask 1672x941: 0.88s, 0.65s, 0.66s / 381, 365, 365 MB. Warm whole-process time is 0.65-0.93s, below the ~2-3s startup assumed in T-024. Intel GPU not measured (task asked for --software only). Raw script: scratchpad bench.py."
+        "2026-11-29: Baseline, release build, --software (llvmpipe), CUT-02, example manifest, wall time / max RSS per process (3 runs; run1 includes cold disk cache): pbr 1672x941: 1.74s, 0.91s, 0.93s / 436, 419, 418 MB. pbr 836x470: 0.76s, 0.71s, 0.73s / 380, 378, 377 MB. mask 1672x941: 0.88s, 0.65s, 0.66s / 381, 365, 365 MB. Warm whole-process time is 0.65-0.93s, below the ~2-3s startup assumed in T-024. Intel GPU not measured (task asked for --software only). Raw script: scratchpad bench.py.",
+        "2026-11-29: 2026-11-29 addendum: Intel GPU measured (Intel Graphics LNL, Vulkan; release, CUT-02 of the example, which now uses the textured Sketchfab classroom, 3 runs). 1672x941 wall s / RSS: pbr 2.79 (cold) 1.49 1.35 / ~550 MB; mask 1.27-1.53; depth 1.17-1.66; cel 1.47-1.55. 836x470: pbr 1.16-1.19, mask 1.1-1.14, depth 1.13-1.19, cel 1.46-1.49. llvmpipe same scene: 1672x941 pbr 2.07-2.4 s / 1238 MB, mask 1.71-1.75 / 1175, depth 1.97-1.99 / 1359, cel 3.06-3.2 / 1480; 836x470 pbr 1.85-1.91, mask 1.7, depth 1.86-1.91, cel 2.76-2.95. Hashes are stable per adapter across 3 runs; Intel and llvmpipe differ for pbr, depth and cel but match for mask (flat colours). The earlier 0.91 s llvmpipe baseline predates the textured classroom."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -550,6 +551,54 @@
       "milestone": "M-002",
       "notes": [
         "2026-11-29: Loaded glTF scenes with GltfLoaderSettings.load_materials = RENDER_WORLD (images keep no CPU copy after upload). Release, llvmpipe, 836x470, peak RSS in isolated processes: classroom only 1548 -> 1240 MB (pbr), 1497 -> 1180 (mask); classroom + tactical character 4450 -> 3124 (pbr), 4410 -> 3064 (mask). Time 5.5 -> 5.0 s. PNG SHA-256 unchanged on all four. Materials stay in the main world (gltf_apply still finds them). load_meshes = RENDER_WORLD gave no further gain (1242 / 3121 MB), not applied. Not done: mask/depth passes still load textures; override textures loaded via server.load keep CPU copies; llvmpipe keeps GPU memory in system RAM, so ~3.1 GB remains here and the real-GPU number is unmeasured. No size cap applied (would change pixels)."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "B-005",
+      "type": "bug",
+      "title": "A '#' in a glTF sourceUri is parsed as an asset label (scene path goes through a string AssetPath)",
+      "status": "review",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: Scene path now goes through AssetPath::from_path_buf(..).with_label(Scene0), so a literal '#' stays in the file name. Smoke test copies HumanModels.glb to 'model#1.glb': fails before (\"Could not find an asset loader ... model#Scene0\"), passes after."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "B-006",
+      "type": "bug",
+      "title": "update_placement accepts any material override string; a bad #hex only fails at render time",
+      "status": "review",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: Core reconcile validates overrides: a value starting with '#' must be #rgb, #rgba, #rrggbb or #rrggbbaa, else ReconcileError::Invalid (SetMaterialOverride and AddPlacement). Anything else is a texture path, still checked at render time (a missing file is not detectable at edit time). Test bad_colour_overrides_are_rejected_at_reconcile_time."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-031",
+      "type": "task",
+      "title": "Test that a failed texture handle is reloaded once the file appears",
+      "status": "review",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: crates/ragatta-runtime/tests/texture_retry.rs: one warm engine, capture with a missing override texture fails (Asset error), the file is then created, the next capture succeeds. Mutation check: with the retry disabled the test fails with 'Path not found'; restored. Skips without the input models or a GPU adapter."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-032",
+      "type": "task",
+      "title": "Texture override sampler: repeat + linear instead of Bevy's default clamp sampler",
+      "status": "review",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: Override textures load with a repeat + linear sampler and RENDER_WORLD-only usage (no CPU copy). Existing texture tests pass. Not verified visually: no available model tiles a texture beyond UV 0..1."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
