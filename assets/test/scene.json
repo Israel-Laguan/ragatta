@@ -1,0 +1,132 @@
+{
+  "$comment": "Test fixture scene: two CC-BY Khronos sample figures, no external assets. Used by the render tests so CI exercises the renderer.",
+  "schemaVersion": 1,
+  "id": "test_fixture",
+  "name": "Test fixture",
+  "fps": 24,
+  "renderWidth": 1672,
+  "renderHeight": 941,
+  "renderPass": "pbr",
+  "placements": {
+    "pl_fig": {
+      "id": "pl_fig",
+      "assetId": "TEST-RIGGEDFIGURE",
+      "name": "pl_fig",
+      "transform": {
+        "pos": [
+          -0.7,
+          0,
+          0
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "poseOrAnim": "seated",
+      "visible": true,
+      "materialOverrides": {},
+      "activeTags": []
+    },
+    "pl_man": {
+      "id": "pl_man",
+      "assetId": "TEST-CESIUMMAN",
+      "name": "pl_man",
+      "transform": {
+        "pos": [
+          0.7,
+          0,
+          0
+        ],
+        "rot": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true,
+      "materialOverrides": {},
+      "activeTags": []
+    }
+  },
+  "lights": {
+    "sun_key": {
+      "id": "sun_key",
+      "kind": "directional",
+      "colorHex": "#EBF3FA",
+      "intensity": 2.4,
+      "pos": [
+        -14.0,
+        7.5,
+        1.5
+      ],
+      "target": [
+        -1.5,
+        0.8,
+        -1.6
+      ],
+      "castShadow": true
+    }
+  },
+  "cuts": [
+    {
+      "id": "CUT-01",
+      "order": 1,
+      "name": "Fixture",
+      "durationFrames": 24,
+      "deterministicSeed": 1,
+      "start": {
+        "camera": {
+          "id": "cam",
+          "name": "cam",
+          "pos": [
+            0,
+            1.0,
+            4.0
+          ],
+          "target": [
+            0,
+            0.8,
+            0
+          ],
+          "rollDeg": 0,
+          "focalLengthMm": 35,
+          "sensorHeightMm": 24
+        },
+        "placements": {}
+      },
+      "end": {
+        "camera": {
+          "id": "cam",
+          "name": "cam",
+          "pos": [
+            0,
+            1.0,
+            4.0
+          ],
+          "target": [
+            0,
+            0.8,
+            0
+          ],
+          "rollDeg": 0,
+          "focalLengthMm": 35,
+          "sensorHeightMm": 24
+        },
+        "placements": {}
+      },
+      "beats": []
+    }
+  ]
+}

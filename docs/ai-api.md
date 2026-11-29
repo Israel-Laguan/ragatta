@@ -17,7 +17,7 @@
 | MCP Tool Name | REST Endpoint | Purpose |
 | :--- | :--- | :--- |
 | `list_assets` | `GET /api/v1/assets` | List library glTF assets with `id`, `kind`, `poses`, `clips`, `material_slots`, `bone_tags`, and memory footprint. |
-| `import_asset` | `POST /api/v1/assets/import` | Import a `.glb` / `.gltf` file (including Three.js `GLTFExporter` outputs) into the library and extract skeleton/clips/materials. |
+| `import_asset` | `POST /api/v1/assets/import` | Import a `.glb` / `.gltf` file (including Three.js `GLTFExporter` outputs) into the library and extract skeleton/clips/materials. Poses, `boneMap` and `resetToBindPose` are authored in `assets/library.json` (or via `UpsertPose`), not through this call. |
 | `get_scene` | `GET /api/v1/scene` | Return current `SceneDoc` (`placements`, `lights`, `cuts`, `active_camera`, `render_pass`). |
 | `load_scene` | `POST /api/v1/scene/load` | Load a `scene.json` manifest into the compositor. |
 | `add_placement` | `POST /api/v1/placements` | Instantiate a library asset into the scene (`asset_id`, `transform`, `pose_or_anim`, `material_overrides`). |
@@ -26,7 +26,7 @@
 | `set_camera` | `PUT /api/v1/camera` | Move the Photo-Mode camera (`pos`, `target`, `focal_length_mm`, `roll_deg`, `render_pass`). |
 | `switch_cut` | `POST /api/v1/cuts/:id/activate` | Jump to a Cut's `start` or `end` anchor (or scrub to a specific frame). |
 | `save_camera_to_cut` | `POST /api/v1/cuts/:id/save-camera` | Persist the current Photo-Mode camera into a Cut's `start` or `end` anchor. |
-| `capture_photo` | `POST /api/v1/capture/photo` | Deterministically render and save a photo (`width`, `height`, `pass`: `pbr` \| `cel` \| `depth` \| `mask`, `out_path`); returns `{ path, width, height, sha256 }`. |
+| `capture_photo` | `POST /api/v1/capture/photo` | Deterministically render and save a photo (`width`, `height`, `pass`: `pbr` \| `cel` \| `depth` \| `mask`, `out_path`); returns `{ path, width, height, sha256 }`. `depth` writes a 16-bit grey PNG: value = 1 - distance/30 m (near white, far black, linear, distance along the view ray). `cel` is composed on the CPU from the pbr, depth and mask renders of the same frame: shadow pixels (luma < 0.30) are darkened to 60 %, and silhouettes and depth discontinuities get a dark outline. |
 | `export_contact_sheet` | `POST /api/v1/capture/contact-sheet` | Batch-render all Cuts (`start` & `end`) in the active scene into an HTML + PNG contact sheet. |
 | `get_resource_status` | `GET /api/v1/system/resources` | Return live Linux telemetry (`ram_used_mb`, `ram_available_mb`, `psi_memory_avg10`, `vram_used_mb`, `pressure_level`). |
 

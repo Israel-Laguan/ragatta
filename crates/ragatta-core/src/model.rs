@@ -77,6 +77,82 @@ pub enum AssetKind {
     Vehicle,
 }
 
+/// A rig's node for a canonical bone: a plain node name, or a name plus a per-axis sign and axis order for rigs whose local axes
+/// are flipped or permuted (e.g. a 180 degree bind rotation on the legs, or flexion about local Z). The rotation written for
+/// the node is `out[i] = canonical[axes[i]] * sign[i]`. Bind-pose differences beyond that (T-pose vs A-pose arms) need their own pose values.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum BoneTarget {
+    Node(String),
+    Mapped {
+        node: String,
+        #[serde(default = "unit_sign")]
+        sign: Vec3Arr,
+        #[serde(default = "identity_axes")]
+        axes: [usize; 3],
+    },
+}
+
+fn unit_sign() -> Vec3Arr {
+    [1.0; 3]
+}
+
+fn identity_axes() -> [usize; 3] {
+    [0, 1, 2]
+}
+
+impl BoneTarget {
+    pub fn node(&self) -> &str {
+        match self {
+            Self::Node(n) | Self::Mapped { node: n, .. } => n,
+        }
+    }
+    /// Maps a canonical Euler triple to this rig's local axes.
+    pub fn apply(&self, rot: Vec3Arr) -> Vec3Arr {
+        match self {
+            Self::Node(_) => rot,
+            // `validate_rigging` rejects non-permutations at import; the clamp only keeps a hand-built value from panicking.
+            Self::Mapped { sign, axes, .. } => std::array::from_fn(|i| rot[axes[i].min(2)] * sign[i]),
+        }
+    }
+}
+
+impl AssetDef {
+    /// Rejects rigging data that would silently misbehave: `axes` that are not a permutation of 0..3, two bones driving one node,
+    /// and poses whose bone names resolve to the same node (the later rotation would overwrite the earlier one).
+    pub fn validate_rigging(&self) -> Result<(), String> {
+        let mut targets: BTreeMap<&str, &str> = BTreeMap::new();
+        for (bone, t) in &self.bone_map {
+            if let BoneTarget::Mapped { axes, sign, .. } = t {
+                let mut a = *axes;
+                a.sort_unstable();
+                if a != [0, 1, 2] {
+                    return Err(format!("bone map `{bone}`: axes {axes:?} must be a permutation of [0, 1, 2]"));
+                }
+                if !sign.iter().all(|s| *s == -1.0 || *s == 1.0) {
+                    return Err(format!("bone map `{bone}`: sign {sign:?} must contain only -1 or 1"));
+                }
+            }
+            if t.node().is_empty() {
+                return Err(format!("bone map `{bone}`: empty node name"));
+            }
+            if let Some(other) = targets.insert(t.node(), bone) {
+                return Err(format!("bone map: `{other}` and `{bone}` both drive node `{}`", t.node()));
+            }
+        }
+        for pose in self.poses.values() {
+            let mut seen: BTreeMap<&str, &str> = BTreeMap::new();
+            for bone in pose.bone_overrides.keys() {
+                let node = self.bone_map.get(bone).map_or(bone.as_str(), BoneTarget::node);
+                if let Some(other) = seen.insert(node, bone) {
+                    return Err(format!("pose `{}`: bones `{other}` and `{bone}` resolve to the same node `{node}`", pose.id));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Credit owed to the author of a third-party asset (CC-BY and similar).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -111,6 +187,12 @@ pub struct AssetDef {
     pub material_slots: BTreeMap<String, String>,
     #[serde(default)]
     pub poses: BTreeMap<String, NamedPose>,
+    /// Canonical (Rigify-style) bone name -> this rig's node, so one pose table serves rigs that name joints differently.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bone_map: BTreeMap<String, BoneTarget>,
+    /// Start from the skin's bind pose instead of the joint nodes' stored transforms (for exports that leave an animation frame there).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reset_to_bind_pose: bool,
     #[serde(default)]
     pub clips: Vec<String>,
     #[serde(default)]

@@ -5,13 +5,22 @@ use std::process::Command;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
-/// The CC-BY test model is not committed (see .gitignore); render tests skip without it.
-fn skip_without_assets() -> bool {
-    let missing = !std::path::Path::new(ROOT).join("input/source/HumanModels.glb").exists();
-    if missing {
-        eprintln!("SKIP: input/source/HumanModels.glb is not present");
+const CLASSROOM: &str = "input/sketchfab/LowPoly-Stylized-Classroom-35762c5a/scene.gltf";
+
+const MIXAMO_B: &str = "input/sketchfab/Rigged-T-Pose-Human-Male-w-50-Face-Blendshapes-cc7e4596/scene.gltf";
+
+/// The CC-BY models are not committed (see .gitignore); a render test skips only when a model it actually renders is missing.
+fn skip_unless(models: &[&str]) -> bool {
+    let missing = models.iter().find(|p| !Path::new(ROOT).join(p).exists());
+    if let Some(p) = missing {
+        eprintln!("SKIP: {p} is not present");
     }
-    missing
+    missing.is_some()
+}
+
+/// Tests that render the example manifest need both its characters and its classroom.
+fn skip_without_assets() -> bool {
+    skip_unless(&["input/source/HumanModels.glb", CLASSROOM])
 }
 
 /// Runs a capture; `None` when no Vulkan adapter is available (test is skipped).
@@ -59,12 +68,12 @@ fn cli_captures_deterministic_photos() {
 }
 
 #[test]
-fn cli_rejects_unimplemented_pass_and_bad_camera() {
+fn cli_rejects_bad_camera_and_unknown_pass() {
     if skip_without_assets() {
         return;
     }
     let d = tempfile::tempdir().unwrap();
-    for (args, needle) in [(&["--pass", "cel"][..], "not implemented"), (&["--focal", "0"][..], "invalid camera")] {
+    for (args, needle) in [(&["--pass", "bogus"][..], "bogus"), (&["--focal", "0"][..], "invalid camera")] {
         let o = Command::new(env!("CARGO_BIN_EXE_ragatta-cli"))
             .current_dir(ROOT)
             .args(["photo", "--scene", "docs/schemas/scene-manifest.example.json", "--software"])
@@ -177,7 +186,7 @@ fn cuts_without_pass(scene: &str, out_dir: &Path) -> std::process::Output {
         .unwrap()
 }
 
-/// Same scene with `renderPass` set to pbr (the example's cel pass is not implemented yet).
+/// Same scene with `renderPass` set to pbr (faster than the example's cel pass, which renders three times).
 fn pbr_scene(dir: &Path, cut2_id: &str) -> String {
     let path = manifest_with_distinct_end(dir, cut2_id);
     let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -283,4 +292,196 @@ fn missing_texture_and_bad_colour_overrides_are_errors() {
         }
         assert!(!o.status.success() && stderr.contains(needle), "{value}: {stderr}");
     }
+}
+
+/// T-010: the Sketchfab classroom (unitScale 0.15) replaces the builtin proxy and renders deterministically.
+#[test]
+fn sketchfab_classroom_renders_instead_of_the_proxy() {
+    if skip_unless(&[CLASSROOM]) {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(Path::new(ROOT).join("docs/schemas/scene-manifest.example.json")).unwrap()).unwrap();
+    m["renderPass"] = "pbr".into();
+    m["cuts"] = serde_json::json!([]);
+    m["placements"] = serde_json::json!({ "pl_room": m["placements"]["pl_room"].clone() });
+    let mut scene = |asset: &str, name: &str| {
+        m["placements"]["pl_room"]["assetId"] = asset.into();
+        let p = d.path().join(name);
+        std::fs::write(&p, m.to_string()).unwrap();
+        p.to_str().unwrap().to_string()
+    };
+    let (sk, proxy) = (scene("ENV-CLASSROOM-SKETCHFAB", "sk.json"), scene("ENV-CLASSROOM-LOWPOLY", "proxy.json"));
+    let cam = ["--pos=0,1.6,3.0", "--target=0,1.2,-4.0", "--pass", "pbr"];
+    let Some(a) = photo_scene(&sk, &d.path().join("a.png"), &cam) else { return };
+    let b = photo_scene(&sk, &d.path().join("b.png"), &cam).unwrap();
+    assert_eq!(a["sha256"], b["sha256"], "cold renders of the classroom must match");
+    let p = photo_scene(&proxy, &d.path().join("p.png"), &cam).unwrap();
+    assert_ne!(a["sha256"], p["sha256"], "the classroom must not render as the proxy");
+    // At unitScale 1.0 the camera sits inside furniture; at 0.15 the floor is visible, so the frame is not one flat colour.
+    let img = image::open(d.path().join("a.png")).unwrap().to_rgb8();
+    let first = *img.get_pixel(0, 0);
+    assert!(img.pixels().filter(|px| **px != first).count() > img.pixels().count() / 2, "frame looks empty");
+}
+
+/// T-021: the bone map lets the canonical seated pose drive a Mixamo rig (CHAR-SKETCHFAB-B); posing changes the render.
+#[test]
+fn mapped_pose_changes_the_mixamo_rig_render() {
+    if skip_unless(&[MIXAMO_B]) {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(Path::new(ROOT).join("docs/schemas/scene-manifest.example.json")).unwrap()).unwrap();
+    m["cuts"] = serde_json::json!([]);
+    let mut scene = |pose: Option<&str>, name: &str| {
+        m["placements"] = serde_json::json!({ "c": { "id": "c", "assetId": "CHAR-SKETCHFAB-B", "transform": { "pos": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] }, "poseOrAnim": pose } });
+        let p = d.path().join(name);
+        std::fs::write(&p, m.to_string()).unwrap();
+        p.to_str().unwrap().to_string()
+    };
+    let (posed, rest) = (scene(Some("seated_sketching"), "p.json"), scene(None, "r.json"));
+    let cam = ["--pos=4,0.9,3", "--target=0,0.6,0", "--pass", "pbr"];
+    let Some(a) = photo_scene(&posed, &d.path().join("a.png"), &cam) else { return };
+    let b2 = photo_scene(&posed, &d.path().join("b.png"), &cam).unwrap();
+    assert_eq!(a["sha256"], b2["sha256"], "posed renders must be deterministic");
+    let r = photo_scene(&rest, &d.path().join("r.png"), &cam).unwrap();
+    assert_ne!(a["sha256"], r["sha256"], "the mapped pose must change the render");
+}
+
+// ---- Fixture tests: run on the committed assets/test models, so CI exercises the renderer (no gitignored input/ needed). ----
+
+const FIXTURE: [&str; 4] = ["--library", "assets/test/test-library.json", "--scene", "assets/test/scene.json"];
+
+/// Photo of the fixture scene; `None` when no Vulkan adapter is available.
+fn fixture_photo(out: &Path, extra: &[&str]) -> Option<serde_json::Value> {
+    let o = Command::new(env!("CARGO_BIN_EXE_ragatta-cli"))
+        .current_dir(ROOT)
+        .arg("photo")
+        .args(FIXTURE)
+        .args(["--software", "--width", "320", "--height", "180"])
+        .args(extra)
+        .arg("--out")
+        .arg(out)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    if stderr.contains("render engine unavailable") {
+        eprintln!("SKIP: no Vulkan adapter: {stderr}");
+        return None;
+    }
+    assert!(o.status.success(), "ragatta-cli failed: {stderr}");
+    Some(serde_json::from_slice(&o.stdout).unwrap())
+}
+
+/// F-002: the depth pass is a deterministic 16-bit grey PNG, near white and far (background) black.
+#[test]
+fn fixture_depth_pass_is_deterministic_16_bit_grey() {
+    let d = tempfile::tempdir().unwrap();
+    let Some(a) = fixture_photo(&d.path().join("a.png"), &["--pass", "depth"]) else { return };
+    let b = fixture_photo(&d.path().join("b.png"), &["--pass", "depth"]).unwrap();
+    assert_eq!((a["pass"].as_str(), &a["sha256"]), (Some("Depth"), &b["sha256"]), "cold depth renders must match");
+    let img = image::open(d.path().join("a.png")).unwrap();
+    assert!(matches!(img, image::DynamicImage::ImageLuma16(_)), "depth must be 16-bit grey, got {:?}", img.color());
+    let g = img.to_luma16();
+    let nearest = g.pixels().map(|p| p[0]).max().unwrap();
+    assert_eq!(g.get_pixel(0, 0)[0], 0, "background is the far plane");
+    assert!(nearest > 30_000, "a figure ~4 m away must be well above the far plane, got {nearest}");
+}
+
+/// F-001: the cel pass is deterministic, differs from pbr, and draws dark outline pixels.
+#[test]
+fn fixture_cel_pass_is_deterministic_and_outlined() {
+    let d = tempfile::tempdir().unwrap();
+    let Some(a) = fixture_photo(&d.path().join("a.png"), &["--pass", "cel"]) else { return };
+    let b = fixture_photo(&d.path().join("b.png"), &["--pass", "cel"]).unwrap();
+    assert_eq!((a["pass"].as_str(), &a["sha256"]), (Some("CelOutline"), &b["sha256"]), "cold cel renders must match");
+    let pbr = fixture_photo(&d.path().join("p.png"), &["--pass", "pbr"]).unwrap();
+    assert_ne!(a["sha256"], pbr["sha256"]);
+    let img = image::open(d.path().join("a.png")).unwrap().to_rgb8();
+    assert!(img.pixels().any(|p| p.0 == [20, 20, 24]), "no outline pixels");
+}
+
+/// T-021 on the fixtures: the bone-mapped seated pose changes the render, deterministically.
+#[test]
+fn fixture_mapped_pose_changes_the_render() {
+    let d = tempfile::tempdir().unwrap();
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(Path::new(ROOT).join("assets/test/scene.json")).unwrap()).unwrap();
+    m["placements"]["pl_fig"].as_object_mut().unwrap().remove("poseOrAnim");
+    let rest = d.path().join("rest.json");
+    std::fs::write(&rest, m.to_string()).unwrap();
+    let Some(posed) = fixture_photo(&d.path().join("a.png"), &["--pass", "pbr"]) else { return };
+    let again = fixture_photo(&d.path().join("b.png"), &["--pass", "pbr"]).unwrap();
+    assert_eq!(posed["sha256"], again["sha256"], "posed renders must be deterministic");
+    let o = Command::new(env!("CARGO_BIN_EXE_ragatta-cli"))
+        .current_dir(ROOT)
+        .args(["photo", "--library", "assets/test/test-library.json", "--software", "--width", "320", "--height", "180", "--pass", "pbr", "--scene"])
+        .arg(&rest)
+        .arg("--out")
+        .arg(d.path().join("r.png"))
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let r: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_ne!(posed["sha256"], r["sha256"], "the seated pose must change the render");
+}
+
+/// B-005: a literal `#` in a model path is part of the file name, not an asset label.
+#[test]
+fn fixture_model_path_with_a_hash_is_not_parsed_as_a_label() {
+    let d = tempfile::tempdir().unwrap();
+    let model = d.path().join("model#1.glb");
+    std::fs::copy(Path::new(ROOT).join("assets/test/RiggedFigure.glb"), &model).unwrap();
+    let lib = serde_json::json!([{ "id": "CHAR-HASH", "kind": "Character", "name": "hash", "sourceUri": model }]);
+    std::fs::write(d.path().join("library.json"), lib.to_string()).unwrap();
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(Path::new(ROOT).join("assets/test/scene.json")).unwrap()).unwrap();
+    m["placements"] =
+        serde_json::json!({ "c": { "id": "c", "assetId": "CHAR-HASH", "transform": { "pos": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } } });
+    std::fs::write(d.path().join("scene.json"), m.to_string()).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_ragatta-cli"))
+        .current_dir(ROOT)
+        .args(["photo", "--software", "--width", "160", "--height", "90", "--pass", "pbr", "--library"])
+        .arg(d.path().join("library.json"))
+        .arg("--scene")
+        .arg(d.path().join("scene.json"))
+        .arg("--out")
+        .arg(d.path().join("o.png"))
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    if stderr.contains("render engine unavailable") {
+        return;
+    }
+    assert!(o.status.success(), "model path with `#` failed: {stderr}");
+}
+
+/// F-002 accuracy: the encoded value is exactly `1 - distance / 30 m` (no fog-start offset). The builtin room's back wall
+/// front face is 4.45 m from a camera at z=0 looking straight at it, so the centre pixel is known without any external asset.
+#[test]
+fn depth_value_matches_the_documented_encoding() {
+    let d = tempfile::tempdir().unwrap();
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(Path::new(ROOT).join("assets/test/scene.json")).unwrap()).unwrap();
+    m["placements"] = serde_json::json!({ "room": { "id": "room", "assetId": "ENV-CLASSROOM-LOWPOLY", "transform": { "pos": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } } });
+    let scene = d.path().join("room.json");
+    std::fs::write(&scene, m.to_string()).unwrap();
+    let out = d.path().join("d.png");
+    let o = Command::new(env!("CARGO_BIN_EXE_ragatta-cli"))
+        .current_dir(ROOT)
+        .args(["photo", "--software", "--width", "160", "--height", "90", "--pass", "depth", "--pos=0,2,0", "--target=0,2,-4.5", "--scene"])
+        .arg(&scene)
+        .arg("--out")
+        .arg(&out)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    if stderr.contains("render engine unavailable") {
+        return;
+    }
+    assert!(o.status.success(), "{stderr}");
+    let v = image::open(&out).unwrap().to_luma16().get_pixel(80, 45)[0];
+    let expected = ((1.0 - 4.45 / 30.0) * 65535.0_f64).round() as i32;
+    assert!(
+        (i32::from(v) - expected).abs() <= 45,
+        "centre pixel {v}, expected {expected} (1 - 4.45/30); a fog start of 0.05 would give {}",
+        ((30.0 - 4.45) / 29.95 * 65535.0_f64).round()
+    );
 }

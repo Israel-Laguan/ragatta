@@ -9,6 +9,7 @@ use bevy::{
     camera::RenderTarget,
     core_pipeline::tonemapping::Tonemapping,
     gltf::GltfMaterialName,
+    image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor},
     log::LogPlugin,
     prelude::*,
     render::{
@@ -26,16 +27,23 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+mod bind;
+mod cel;
 mod gltf_apply;
 mod util;
 
 use gltf_apply::PendingGltf;
-use util::{hex_color, mask_color, slot_values};
+use util::{hex_color, mask_color, resolve_bones, slot_values};
 
 const MAX_LOAD_FRAMES: u32 = 2000;
 // S-004: the first two frames compile pipelines; one settle frame is byte-identical on every cut tested. 0 renders an empty frame.
 const SETTLE_FRAMES: u32 = 1;
+// A scene with no glTF placement skips the load wait, so its meshes reach the GPU one frame later: 1 settle frame renders only the background.
+const SETTLE_FRAMES_NO_GLTF: u32 = 2;
 const MAX_CAPTURE_FRAMES: u32 = 30;
+// Depth pass: 16-bit grey PNG, value = 1 - distance / DEPTH_FAR_M (near white, far black), linear. Ray distance from the eye, not view-space z.
+// shortcut: fixed 30 m range (~0.5 mm per level); make it per-scene if a scene is larger.
+const DEPTH_FAR_M: f32 = 30.0;
 
 /// Every entity spawned from `AppState`; despawned wholesale on the next capture.
 #[derive(Component)]
@@ -76,13 +84,33 @@ impl Studio {
         self.apps.main.world_mut()
     }
 
-    /// Deterministic capture: rebuild from state, wait for residency, apply poses, settle, read back.
+    /// Deterministic capture, written to `req.out_path`. CelOutline is composed from three renders of the same frame.
     pub fn seek_and_settle(&mut self, state: &AppState, req: &CaptureRequest) -> Result<CaptureResult, RuntimeError> {
-        if matches!(req.pass, RenderPassMode::CelOutline | RenderPassMode::Depth) {
-            return Err(RuntimeError::UnsupportedPass(req.pass));
+        let png = if req.pass == RenderPassMode::CelOutline { self.render_cel(state, req)? } else { self.render(state, req)? };
+        if let Some(dir) = req.out_path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir)?;
         }
+        std::fs::write(&req.out_path, &png)?;
+        Ok(CaptureResult { path: req.out_path.clone(), width: req.width, height: req.height, pass: req.pass, sha256: sha256_hex(&png) })
+    }
+
+    fn render_cel(&mut self, state: &AppState, req: &CaptureRequest) -> Result<Vec<u8>, RuntimeError> {
+        let mut pass = |p| -> Result<image::DynamicImage, RuntimeError> {
+            let png = self.render(state, &CaptureRequest { pass: p, ..req.clone() })?;
+            image::load_from_memory(&png).map_err(|e| RuntimeError::Encode(e.to_string()))
+        };
+        let (pbr, depth, mask) = (pass(RenderPassMode::PbrLit)?, pass(RenderPassMode::Depth)?, pass(RenderPassMode::SemanticMask)?);
+        let out = cel::compose(&pbr.to_rgb8(), &depth.to_luma16(), &mask.to_rgb8());
+        let mut buf = std::io::Cursor::new(Vec::new());
+        out.write_to(&mut buf, image::ImageFormat::Png).map_err(|e| RuntimeError::Encode(e.to_string()))?;
+        Ok(buf.into_inner())
+    }
+
+    /// One pass: rebuild from state, wait for residency, apply poses, settle, read back as PNG bytes.
+    fn render(&mut self, state: &AppState, req: &CaptureRequest) -> Result<Vec<u8>, RuntimeError> {
         let scene = state.active_scene().ok_or(RuntimeError::NoActiveScene)?;
-        let mask = req.pass == RenderPassMode::SemanticMask;
+        // Mask and depth are both flat unlit passes: no lights, no textures, black background, no tonemapping.
+        let mask = matches!(req.pass, RenderPassMode::SemanticMask | RenderPassMode::Depth);
         let target = self.rebuild(state, scene, req, mask)?;
 
         let mut frames = 0;
@@ -93,16 +121,25 @@ impl Studio {
             }
             self.update();
         }
-        for _ in 0..SETTLE_FRAMES {
+        for _ in 0..(if frames == 0 { SETTLE_FRAMES_NO_GLTF } else { SETTLE_FRAMES }) {
             self.update();
         }
 
         let captured: Captured = Arc::default();
         let slot = captured.clone();
+        let depth = req.pass == RenderPassMode::Depth;
         self.world().spawn(Screenshot::image(target)).observe(move |ev: On<ScreenshotCaptured>| {
             let png = ev.image.clone().try_into_dynamic().map_err(|e| e.to_string()).and_then(|img| {
                 let mut buf = std::io::Cursor::new(Vec::new());
-                img.to_rgb8().write_to(&mut buf, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+                if depth {
+                    let f = img.to_rgba32f();
+                    let grey = image::ImageBuffer::<image::Luma<u16>, _>::from_fn(f.width(), f.height(), |x, y| {
+                        image::Luma([(f.get_pixel(x, y)[0].clamp(0.0, 1.0) * 65535.0).round() as u16])
+                    });
+                    grey.write_to(&mut buf, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+                } else {
+                    img.to_rgb8().write_to(&mut buf, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+                }
                 Ok(buf.into_inner())
             });
             *slot.lock().unwrap() = Some(png);
@@ -110,12 +147,7 @@ impl Studio {
         for _ in 0..MAX_CAPTURE_FRAMES {
             self.update();
             if let Some(result) = captured.lock().unwrap().take() {
-                let png = result.map_err(RuntimeError::Encode)?;
-                if let Some(dir) = req.out_path.parent().filter(|d| !d.as_os_str().is_empty()) {
-                    std::fs::create_dir_all(dir)?;
-                }
-                std::fs::write(&req.out_path, &png)?;
-                return Ok(CaptureResult { path: req.out_path.clone(), width: req.width, height: req.height, pass: req.pass, sha256: sha256_hex(&png) });
+                return result.map_err(RuntimeError::Encode);
             }
         }
         Err(RuntimeError::Timeout("screenshot readback".into()))
@@ -130,7 +162,9 @@ impl Studio {
             }
         }
 
-        let mut image = Image::new_target_texture(req.width, req.height, TextureFormat::Rgba8UnormSrgb, None);
+        // Depth is data, not colour: a float target keeps the linear ramp unencoded (Bevy cannot read back Rgba8Unorm).
+        let format = if req.pass == RenderPassMode::Depth { TextureFormat::Rgba32Float } else { TextureFormat::Rgba8UnormSrgb };
+        let mut image = Image::new_target_texture(req.width, req.height, format, None);
         image.asset_usage = RenderAssetUsages::RENDER_WORLD;
         let target = world.resource_mut::<Assets<Image>>().add(image);
 
@@ -141,7 +175,7 @@ impl Studio {
         let cam = &state.active_camera;
         let mut tf = Transform::from_translation(Vec3::from(cam.pos)).looking_at(Vec3::from(cam.target), Vec3::Y);
         tf.rotate_local_z(-cam.roll_deg.to_radians());
-        world.spawn((
+        let mut camera = world.spawn((
             Camera3d::default(),
             RenderTarget::from(target.clone()),
             Projection::Perspective(PerspectiveProjection {
@@ -157,6 +191,9 @@ impl Studio {
             tf,
             Projected,
         ));
+        if req.pass == RenderPassMode::Depth {
+            camera.insert(DistanceFog { color: Color::BLACK, falloff: FogFalloff::Linear { start: 0.0, end: DEPTH_FAR_M }, ..default() });
+        }
 
         if !mask {
             for l in scene.lights.values() {
@@ -175,16 +212,17 @@ impl Studio {
         }
 
         for p in state.effective_placements().into_iter().filter(|p| p.visible) {
-            self.spawn_placement(state.library.get(&p.asset_id), &p, mask)?;
+            self.spawn_placement(state.library.get(&p.asset_id), &p, req.pass)?;
         }
         Ok(target)
     }
 
-    fn spawn_placement(&mut self, asset: Option<&AssetDef>, p: &Placement, mask: bool) -> Result<(), RuntimeError> {
+    fn spawn_placement(&mut self, asset: Option<&AssetDef>, p: &Placement, pass: RenderPassMode) -> Result<(), RuntimeError> {
         let t = &p.transform;
         let tf =
             Transform { translation: Vec3::from(t.pos), rotation: Quat::from_euler(EulerRot::XYZ, t.rot[0], t.rot[1], t.rot[2]), scale: Vec3::from(t.scale) };
-        let mask_c = mask.then(|| mask_color(&p.id));
+        let mask = matches!(pass, RenderPassMode::SemanticMask | RenderPassMode::Depth);
+        let mask_c = mask.then(|| if pass == RenderPassMode::Depth { Color::WHITE } else { mask_color(&p.id) });
         let world = self.apps.main.world_mut();
         let mut mat = |c: Color| {
             world.resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial {
@@ -208,7 +246,15 @@ impl Studio {
             }
             Some(a) if !a.source_uri.starts_with("builtin:") => {
                 let path = a.source_uri.trim_start_matches('/').to_string();
-                let handle: Handle<_> = world.resource::<AssetServer>().load(GltfAssetLabel::Scene(0).from_asset(path.clone()));
+                // T-030: glTF textures are kept render-world only (no CPU copy after upload): -300 MB on the classroom, -1.3 GB with a 4k character, same PNG bytes.
+                let handle: Handle<_> = world
+                    .resource::<AssetServer>()
+                    .load_builder()
+                    .with_settings(|s: &mut bevy::gltf::GltfLoaderSettings| {
+                        s.load_materials = RenderAssetUsages::RENDER_WORLD;
+                    })
+                    // A PathBuf is never parsed for `#label` syntax, so a `#` in the model path stays part of the file name.
+                    .load(bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Scene(0).to_string()));
                 self.resident.entry(path).or_insert_with(|| handle.clone().untyped());
                 let server = world.resource::<AssetServer>().clone();
                 let resident = &mut self.resident;
@@ -218,7 +264,22 @@ impl Studio {
                 } else {
                     slot_values(a.material_slots.iter().chain(p.material_overrides.iter()), |tex| {
                         // A PathBuf is never parsed for `#label` syntax. A failed handle is reloaded so a fixed file is retried.
-                        let load = || server.load::<Image>(std::path::PathBuf::from(tex)).untyped();
+                        // T-032: tile (UV > 1 wraps) with linear filtering, like glTF's own default; T-030: no CPU copy after upload.
+                        let load = || {
+                            let sampler = ImageSamplerDescriptor {
+                                address_mode_u: ImageAddressMode::Repeat,
+                                address_mode_v: ImageAddressMode::Repeat,
+                                ..ImageSamplerDescriptor::linear()
+                            };
+                            server
+                                .load_builder()
+                                .with_settings(move |s: &mut ImageLoaderSettings| {
+                                    s.sampler = ImageSampler::Descriptor(sampler.clone());
+                                    s.asset_usage = RenderAssetUsages::RENDER_WORLD;
+                                })
+                                .load::<Image>(std::path::PathBuf::from(tex))
+                                .untyped()
+                        };
                         let h = resident.entry(tex.to_string()).or_insert_with(load);
                         if matches!(server.load_state(&*h), LoadState::Failed(_)) {
                             *h = load();
@@ -227,14 +288,22 @@ impl Studio {
                     })?
                 };
                 let named = p.pose_or_anim.as_ref().and_then(|id| a.poses.get(id));
-                let pose = named.map(|np| np.bone_overrides.clone()).unwrap_or_default();
+                let pose = named.map(|np| resolve_bones(&np.bone_overrides, &a.bone_map)).unwrap_or_default();
                 let root_offset = named.map(|np| np.root_offset).unwrap_or_default();
                 let tf = Transform { scale: tf.scale * a.unit_scale, ..tf };
                 self.apps.main.world_mut().spawn((
                     tf,
                     Visibility::default(),
                     WorldAssetRoot(handle.clone()),
-                    PendingGltf { handle: handle.untyped(), source_node: a.source_node.clone(), pose, root_offset, colors, mask: mask_c },
+                    PendingGltf {
+                        handle: handle.untyped(),
+                        source_node: a.source_node.clone(),
+                        pose,
+                        root_offset,
+                        colors,
+                        mask: mask_c,
+                        bind_reset: a.reset_to_bind_pose,
+                    },
                     Projected,
                 ));
             }

@@ -12,6 +12,7 @@ pub(super) struct PendingGltf {
     pub(super) root_offset: Vec3Arr,
     pub(super) colors: BTreeMap<String, SlotValue>,
     pub(super) mask: Option<Color>,
+    pub(super) bind_reset: bool,
 }
 
 impl Studio {
@@ -49,7 +50,11 @@ impl Studio {
                 all_done = false;
                 continue;
             };
-            let PendingGltf { pose, root_offset, colors, mask, source_node, .. } = world.entity_mut(root).take::<PendingGltf>().expect("queried");
+            let PendingGltf { pose, root_offset, colors, mask, source_node, bind_reset, .. } = world.entity_mut(root).take::<PendingGltf>().expect("queried");
+            // Reset first: it rewrites every joint Transform, which would undo the node placement and root offset below if one is a joint.
+            if bind_reset {
+                super::bind::reset_to_bind_pose(world, &all);
+            }
 
             if source_node.is_some() {
                 let parent = world.get::<ChildOf>(node).map(|c| c.parent());

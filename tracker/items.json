@@ -143,10 +143,12 @@
     {
       "id": "F-001",
       "type": "feature",
-      "title": "CelOutline pass: two-tone cel shading and outline (custom WGSL)",
-      "status": "backlog",
+      "title": "CelOutline pass: two-tone cel shading and outline (CPU composition from the pbr, depth and mask renders; no custom WGSL)",
+      "status": "done",
       "milestone": "M-002",
-      "notes": [],
+      "notes": [
+        "2026-11-29: CelOutline composed on the CPU (studio/cel.rs) from pbr + depth + mask renders of the same frame; no custom WGSL. Shade: luma<0.30 darkened to 60%. Outline: id change or depth curvature >6% of distance, width scales with resolution. Cold-run SHA-256 identical on llvmpipe. Cost: 4 captures at 1672x941 on llvmpipe 4.6 s (pbr) vs 10.2 s (cel), release build, one warm run. Lighting is not separated from albedo, so the shade is a luma threshold on the lit result."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
@@ -154,9 +156,12 @@
       "id": "F-002",
       "type": "feature",
       "title": "Depth pass",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-002",
-      "notes": [],
+      "notes": [
+        "2026-11-29: Depth pass via DistanceFog (black, linear 0.05..30 m) on unlit white materials, no WGSL. Rgba32Float target, written as 16-bit grey PNG: 1 - ray distance/30 m (near white). Fixed 30 m range. Cold-run SHA-256 identical on llvmpipe. Cel pass still unsupported.",
+        "2026-11-29: Correction (PR review): the final fog start is 0.0 m (B-007), so the encoding is exactly 1 - ray distance / 30 m, not 0.05..30; and cel IS supported (F-001, composed from this depth pass). Ignore the 'start 0.05' and 'cel unsupported' statements above."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
@@ -174,7 +179,7 @@
       "id": "F-004",
       "type": "feature",
       "title": "export_contact_sheet: batch-render cuts to HTML + PNG",
-      "status": "review",
+      "status": "done",
       "milestone": "M-002",
       "notes": [
         "2026-11-29: cuts --sheet: contact-sheet.png (480px thumbs, start|end per cut) + contact-sheet.html. Cold runs on llvmpipe: identical SHA-256 for png and html (a3b50fc6..., 7b327250...). cuts run 3.0-3.1 s for 2 cuts x 2 anchors."
@@ -196,10 +201,11 @@
       "id": "T-008",
       "type": "task",
       "title": "Choose the pose source: baked clips or joint tables. HumanModels.glb has no clips.",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-002",
       "notes": [
-        "Poses are hand-tuned joint rotations in assets/library.json today."
+        "Poses are hand-tuned joint rotations in assets/library.json today.",
+        "2026-11-29: Decision (agreed 2026-11-29): joint tables stay the pose source; baked clips are an optional extra. Only CHAR-SKETCHFAB-A ships a clip (a Mixamo walk cycle), and its file rest state renders mangled (detached head), so that asset needs its clip, not a table. HumanModels and the T-pose male have no clips."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -208,10 +214,11 @@
       "id": "T-009",
       "type": "task",
       "title": "Material slot overrides for texture URIs (only #hex is applied now)",
-      "status": "review",
+      "status": "done",
       "milestone": "M-002",
       "notes": [
-        "2026-11-29: Slot values: '#hex' = colour, anything else = texture file (base colour, tint reset to white). Relative paths resolve against the CWD, absolute paths work too. Invalid colour or missing/undecodable texture is now an error (was silently ignored). Masks skip textures. studio.rs split: 333 -> 245 lines + studio/util.rs + studio/gltf_apply.rs. Refactor check: pbr and mask SHA-256 of the example scene identical before and after (llvmpipe). Not done: texture URIs inside AssetDef.material_slots are parsed the same way but untested; no sampler/UV-wrap options; only base colour."
+        "2026-11-29: Slot values: '#hex' = colour, anything else = texture file (base colour, tint reset to white). Relative paths resolve against the CWD, absolute paths work too. Invalid colour or missing/undecodable texture is now an error (was silently ignored). Masks skip textures. studio.rs split: 333 -> 245 lines + studio/util.rs + studio/gltf_apply.rs. Refactor check: pbr and mask SHA-256 of the example scene identical before and after (llvmpipe). Not done: texture URIs inside AssetDef.material_slots are parsed the same way but untested; no sampler/UV-wrap options; only base colour.",
+        "2026-11-29: PR #2 review fixes: textures load as PathBuf (literal '#' in names), failed texture handles are reloaded, contact sheet URLs percent-encoded. Merged via PR #2 (d626a0e)."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -220,9 +227,11 @@
       "id": "T-010",
       "type": "task",
       "title": "Replace the classroom floor/wall proxy with a real environment asset",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-002",
-      "notes": [],
+      "notes": [
+        "2026-11-29: Sketchfab classroom was already in the library but unscaled (1 unit ~0.15 m; camera ended up under a desk). Set unitScale 0.15 (estimate from desk ~0.84 m / ceiling ~2.9 m), example manifest now uses ENV-CLASSROOM-SKETCHFAB, builtin:room proxy kept. Added smoke test (skips without input/). Cold-run SHA-256 identical on llvmpipe. Example character placements were authored for the proxy and clip through desks."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
@@ -278,9 +287,13 @@
       "id": "T-014",
       "type": "task",
       "title": "Per-node spawn so crowds can be instanced (one scene spawn per placement today)",
-      "status": "backlog",
+      "status": "dropped",
       "milestone": "M-002",
-      "notes": [],
+      "notes": [
+        "2026-11-29: 2026-11-29 measurement, no code change (release, llvmpipe, 836x470, classroom + N copies of one character, pbr): CHAR-STUDENT-A 1/10/50 placements = 2.2/2.3/2.8 s, peak RSS 1581/1592/1650 MB; CHAR-SKETCHFAB-A (skinned, 4096px textures) 5.5/5.6/6.5 s, 4450/4500/4725 MB. So one scene spawn per placement costs ~12 ms and 1-5 MB each; identical static meshes already batch because material handles are shared. The cost is texture memory (tactical character ~1.3 GB decoded RGBA+mips, classroom ~0.5 GB), not spawn count. Per-node spawn would not fix that. Proposal: keep T-014 in backlog until a crowd > 50 is needed; track texture memory separately.",
+        "2026-11-29: 2026-11-29 second pass (built, measured, reverted). Tried: despawn the other models in the file instead of hiding them (per-placement entities only for the selected node). Output byte-identical (SHA-256 unchanged on 1/50/200 placements and the example cel cuts) but gain is ~2-3%: CHAR-STUDENT-A + classroom, llvmpipe, 836x470: 50 placements 2.62 -> 2.55 s, 200 placements 4.67 -> 4.58 s. Reverted: risk (a shared skeleton outside the node would break) outweighs 2%. Where the time goes (release, llvmpipe, 200 placements, ~12 ms each): independent of resolution (160x90: 4.4 s vs 2.05 s for 1), so CPU/render-world bound, not raster; capture phases measured in-process (rebuild 0.60 s, residency 1.33 s, settle 1.72 s vs 1.48 s for n=1) explain only 0.23 s, the rest is the screenshot frames; shadows account for ~60%: castShadow off drops 200 placements from 4.6 s to 3.15 s (1 placement 2.05 -> 1.85). Bevy cannot GPU-instance skinned meshes, and static meshes already batch, so per-node spawn/instancing would not move this. Recommendation: drop T-014; for crowds set castShadow false on the key light (scene data, no code) or consider fewer shadow cascades (S-004 rejected 2 cascades on the classroom: visible difference).",
+        "2026-11-29: Dropped 2026-11-29 on owner direction after the measurement above: per-node spawn/instancing does not address the crowd cost (shadows ~60%, Bevy cannot instance skinned meshes). Conclusions saved to project memory. Lever for crowds: castShadow false on the key light (scene data)."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
@@ -355,7 +368,7 @@
       "id": "T-019",
       "type": "task",
       "title": "Add AssetDef.attribution (author, license, source URL) and show it in NOTICE and the API",
-      "status": "review",
+      "status": "done",
       "milestone": "M-002",
       "notes": [
         "2026-11-29: Attribution JSON/TXT now written by the Sketchfab tool. Still needs AssetDef + NOTICE wiring.",
@@ -381,13 +394,15 @@
     {
       "id": "T-021",
       "type": "task",
-      "title": "Bone map or re-authored poses for the Mixamo rigs (Sketchfab characters use mixamorig: names, not Rigify)",
-      "status": "backlog",
+      "title": "Bone map for the Mixamo rigs and a seated pose for CHAR-SKETCHFAB-B (CHAR-SKETCHFAB-A tracked in T-035)",
+      "status": "done",
       "milestone": "M-002",
       "notes": [
         "Blocked on: decision whether to swap CHAR-STUDENT-A/B to the Sketchfab rigs.",
         "2026-11-29: Confirmed: the Sketchfab characters use mixamorig: names (with numeric suffixes that differ per file). Poses need a per-asset joint map. Not started.",
-        "2026-11-29: Unblocked: characters were added alongside HumanModels, not swapped. Still needs a joint map for the mixamorig: names."
+        "2026-11-29: Unblocked: characters were added alongside HumanModels, not swapped. Still needs a joint map for the mixamorig: names.",
+        "2026-11-29: AssetDef.boneMap: canonical Rigify-style bone -> rig node (plain name, or {node, sign:[x,y,z]}). Applied in resolve_bones at spawn; no map = names as written, so existing poses and renders are unchanged. Done for CHAR-SKETCHFAB-B (mixamorig_ names carry numeric suffixes, so exact node names are listed): legs need sign [-1,-1,1] (180 degree bind flip), seated_sketching renders correctly from side and front, cold-run SHA-256 identical. Limits found: a table is relative to the bind pose, so T-pose arms needed their own values (upper_arm +75 vs +35 on the A-pose Rigify rig; the sign trick only fixes flipped axes). CHAR-SKETCHFAB-A (tactical) not done: its rest state is already a mangled walk frame; it needs its clip.",
+        "2026-11-29: Addendum: boneMap entries can also carry axes (axis order) besides sign; resetToBindPose added. On CHAR-SKETCHFAB-A the reset turns the mangled walk-frame rest into an upright A-pose body (cloth artefact gone) but the head mesh still floats above the neck, so the flag is NOT set in assets/library.json; A still has no pose."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -461,7 +476,8 @@
       "status": "done",
       "milestone": "M-002",
       "notes": [
-        "2026-11-29: Baseline, release build, --software (llvmpipe), CUT-02, example manifest, wall time / max RSS per process (3 runs; run1 includes cold disk cache): pbr 1672x941: 1.74s, 0.91s, 0.93s / 436, 419, 418 MB. pbr 836x470: 0.76s, 0.71s, 0.73s / 380, 378, 377 MB. mask 1672x941: 0.88s, 0.65s, 0.66s / 381, 365, 365 MB. Warm whole-process time is 0.65-0.93s, below the ~2-3s startup assumed in T-024. Intel GPU not measured (task asked for --software only). Raw script: scratchpad bench.py."
+        "2026-11-29: Baseline, release build, --software (llvmpipe), CUT-02, example manifest, wall time / max RSS per process (3 runs; run1 includes cold disk cache): pbr 1672x941: 1.74s, 0.91s, 0.93s / 436, 419, 418 MB. pbr 836x470: 0.76s, 0.71s, 0.73s / 380, 378, 377 MB. mask 1672x941: 0.88s, 0.65s, 0.66s / 381, 365, 365 MB. Warm whole-process time is 0.65-0.93s, below the ~2-3s startup assumed in T-024. Intel GPU not measured (task asked for --software only). Raw script: scratchpad bench.py.",
+        "2026-11-29: 2026-11-29 addendum: Intel GPU measured (Intel Graphics LNL, Vulkan; release, CUT-02 of the example, which now uses the textured Sketchfab classroom, 3 runs). 1672x941 wall s / RSS: pbr 2.79 (cold) 1.49 1.35 / ~550 MB; mask 1.27-1.53; depth 1.17-1.66; cel 1.47-1.55. 836x470: pbr 1.16-1.19, mask 1.1-1.14, depth 1.13-1.19, cel 1.46-1.49. llvmpipe same scene: 1672x941 pbr 2.07-2.4 s / 1238 MB, mask 1.71-1.75 / 1175, depth 1.97-1.99 / 1359, cel 3.06-3.2 / 1480; 836x470 pbr 1.85-1.91, mask 1.7, depth 1.86-1.91, cel 2.76-2.95. Hashes are stable per adapter across 3 runs; Intel and llvmpipe differ for pbr, depth and cel but match for mask (flat colours). The earlier 0.91 s llvmpipe baseline predates the textured classroom."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -527,6 +543,124 @@
       "notes": [
         "2026-11-29: New crate ragatta-capture (no Bevy): CaptureRequest/Result, RuntimeError, blob, Capturer trait; runtime re-exports it and impls Capturer for CaptureEngine. ragatta-api is now lib + bin: Service takes impl Capturer; ragatta-runtime and clap are optional behind feature 'engine' (default on; bin and smoke test require it). 'cargo tree -p ragatta-api --no-default-features' has 0 bevy/wgpu crates (120 unique deps vs ~306 bevy/wgpu-matching lines with engine). Added 4 in-process API tests with a fake Capturer (no GPU, no glb). CI split: fast job (fmt, clippy, tests on Bevy-free crates, no Bevy compile), render job (paths-filter, always on main), coverage on main. CLI still depends on the runtime directly (follow-up: lib split for planning logic). Workflow not yet run on GitHub. fmt, clippy -D warnings (workspace and fast set), cargo test --workspace all pass.",
         "2026-11-29: Merged to main in PR #1 (merge commit e3b7e58, 2026-11-29)."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-030",
+      "type": "task",
+      "title": "Cut texture memory: Sketchfab character textures (4096px) and classroom use ~2-4 GB of RAM per capture; load images render-world only and/or cap texture size",
+      "status": "done",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: Loaded glTF scenes with GltfLoaderSettings.load_materials = RENDER_WORLD (images keep no CPU copy after upload). Release, llvmpipe, 836x470, peak RSS in isolated processes: classroom only 1548 -> 1240 MB (pbr), 1497 -> 1180 (mask); classroom + tactical character 4450 -> 3124 (pbr), 4410 -> 3064 (mask). Time 5.5 -> 5.0 s. PNG SHA-256 unchanged on all four. Materials stay in the main world (gltf_apply still finds them). load_meshes = RENDER_WORLD gave no further gain (1242 / 3121 MB), not applied. Not done: mask/depth passes still load textures; override textures loaded via server.load keep CPU copies; llvmpipe keeps GPU memory in system RAM, so ~3.1 GB remains here and the real-GPU number is unmeasured. No size cap applied (would change pixels)."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "B-005",
+      "type": "bug",
+      "title": "A '#' in a glTF sourceUri is parsed as an asset label (scene path goes through a string AssetPath)",
+      "status": "done",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: Scene path now goes through AssetPath::from_path_buf(..).with_label(Scene0), so a literal '#' stays in the file name. Smoke test copies HumanModels.glb to 'model#1.glb': fails before (\"Could not find an asset loader ... model#Scene0\"), passes after."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "B-006",
+      "type": "bug",
+      "title": "update_placement accepts any material override string; a bad #hex only fails at render time",
+      "status": "done",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: Core reconcile validates overrides: a value starting with '#' must be #rgb, #rgba, #rrggbb or #rrggbbaa, else ReconcileError::Invalid (SetMaterialOverride and AddPlacement). Anything else is a texture path, still checked at render time (a missing file is not detectable at edit time). Test bad_colour_overrides_are_rejected_at_reconcile_time."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-031",
+      "type": "task",
+      "title": "Test that a failed texture handle is reloaded once the file appears",
+      "status": "done",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: crates/ragatta-runtime/tests/texture_retry.rs: one warm engine, capture with a missing override texture fails (Asset error), the file is then created, the next capture succeeds. Mutation check: with the retry disabled the test fails with 'Path not found'; restored. Skips without the input models or a GPU adapter."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-032",
+      "type": "task",
+      "title": "Texture override sampler: repeat + linear instead of Bevy's default clamp sampler",
+      "status": "done",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: Override textures load with a repeat + linear sampler and RENDER_WORLD-only usage (no CPU copy). Existing texture tests pass. Not verified visually: no available model tiles a texture beyond UV 0..1."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-033",
+      "type": "task",
+      "title": "CI render coverage: commit Khronos sample models (CC-BY 4.0, pinned) as test fixtures with a Rigify boneMap, and run the new render tests on them",
+      "status": "done",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: Committed assets/test: RiggedFigure.glb (50 KB) and CesiumMan.glb (438 KB), Khronos glTF-Sample-Assets pinned at e124e8d8, CC BY 4.0 (Cesium), unmodified, SHA-256 and licence in assets/test/ATTRIBUTION.md; test-library.json (with attribution fields) and scene.json are ours. Fixture tests now render in CI without input/: depth, cel, bone-mapped pose, '#' model path, texture retry (runtime test). Verified by hiding input/ locally: all pass, 4 fixture smoke tests + retry actually render; older tests still SKIP (13 SKIP lines). New: AssetDef.resetToBindPose (opt-in, snaps joints to the IBM bind pose; unit-tested), BoneTarget gained axes (out[i] = canonical[axes[i]] * sign[i]). Limits: TEST-RIGGEDFIGURE seated pose looks right side-on, hips are twisted so the front view is asymmetric; TEST-CESIUMMAN axis mapping not tuned, no pose, used for textured renders. Both fixtures were already at bind pose (reset changed nothing for them). NOT run in CI yet: nothing is pushed. NOTICE untouched; the shipped assets/library.json untouched.",
+        "2026-11-29: Update: CI has now run on PR #3 (run 46306535859): Format, Lint + tests (no Bevy) and 'Renderer checks: clippy + tests with Bevy on llvmpipe' (1m20s) all passed, so the fixture render tests execute on the CI llvmpipe runner without input/. This supersedes 'NOT run in CI yet' above."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "B-007",
+      "type": "bug",
+      "title": "PR #3 review (CodeRabbit): bind-pose frame and non-joint parents, depth fog start vs documented encoding, EngineDied skip in retry test, example manifest prerequisites",
+      "status": "done",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: PR #3 CodeRabbit review, each finding checked against the code. (1) bind frame: valid. Bevy skins with joint_global * IBM and ignores the mesh node transform (bevy_pbr 0.20.1 skin.rs:410), so the frame is now the global of the skeleton root joint's parent, not the mesh node; the old mesh_global happened to equal it on the fixtures. Fixture pbr differs by 1 of 153600 pixels (float order), visually identical. (2) non-joint parent: valid. Globals are now computed from local Transforms with joints at their new globals (no stale GlobalTransform); root joints are found through all ancestors. 4 unit tests (stale parents, mesh offset, plain node between joints, armature frame). (3) depth fog: valid. bevy_pbr fog.wesl linear is (end-d)/(end-start), so start 0.05 gave 55907 where 1-4.45/30 is 55814; fog start is now 0.0. New smoke test measures the builtin room's back wall (4.45 m) against the documented encoding, tolerance 45 LSB; mutation with start 0.05 fails it. (4) EngineDied skip: valid. New RuntimeError::EngineUnavailable for a failed start (same 'render engine unavailable' text, so the other tests' skips are unchanged); EngineDied is now only 'render thread exited: ...'; the retry test skips only on EngineUnavailable. (5) example prerequisites: valid, kept the Sketchfab classroom (T-010 intent) and documented the gitignored models, the download command, and the self-contained assets/test fixture scene in README. Found while testing: a scene with no glTF placement rendered only the background (1 settle frame is not enough when there is no load wait), so the builtin room never drew in any test; such scenes now settle 2 frames (unchanged for glTF scenes). Pre-existing, now covered by the depth test."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-034",
+      "type": "task",
+      "title": "Re-compose docs/schemas/scene-manifest.example.json for the Sketchfab classroom: the two students were placed for the empty proxy and clip through desks",
+      "status": "backlog",
+      "milestone": "M-002",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-035",
+      "type": "task",
+      "title": "CHAR-SKETCHFAB-A (tactical): give it a pose (it ships a walk clip, joint tables do not fit its rest state) and fix the head that floats above the neck after resetToBindPose",
+      "status": "backlog",
+      "milestone": "M-002",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "B-008",
+      "type": "bug",
+      "title": "PR #3 review (cubic): rigging validation (axes permutation, colliding nodes), LoadScene colour overrides, per-root bind frames, reset before root offset, per-test model guards, cel width comment and thick-outline test, tracker accuracy",
+      "status": "done",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: cubic review, 15 findings checked. FIXED: model.rs axes/duplicate-node validation (AssetDef::validate_rigging, run on ImportAsset and UpsertPose, covers the resolve_bones collision case too); diff.rs LoadScene now validates colour overrides; bind.rs frame per root joint (shortcut: a rig parented under a joint of another skin resolves in skin order, documented); gltf_apply reset now runs before the node/root offset edits; smoke.rs per-test model guards (skip_unless); cel.rs thick-outline + border-clip test; F-001 retitled, T-021 retitled with A split into T-035, F-002 correction note, T-010 example clipping tracked as T-034, T-033 CI note. NOT CHANGED: cel.rs grow rounding: round() is intended, grow is a radius (3 px lines at 1672 px); ceil() would give 5 px lines and change every cel hash; the comment claiming '2 at 1672' was wrong and is corrected. service.rs import: poses, clips and tags are not importable either; boneMap/resetToBindPose follow the library.json authoring path, documented in ai-api.md. bind.rs 'pass &bind for the frame': applied, with the order limitation above (a full two-phase solve for nested skins is not needed by any asset).",
+        "2026-11-29: Second cubic pass (2 new findings, both valid): UpsertPose validates in place after the insert (reconcile already works on a cloned state that is dropped on Err), and validate_rigging now rejects bone-map signs other than -1 or 1 (test covers 0.5 and 2). The 2 'existing issues' it re-detected are the two findings left unchanged above (cel ceil(): round() is intended, comment corrected; import_asset: boneMap/resetToBindPose are library-authored like poses)."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"

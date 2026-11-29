@@ -202,3 +202,60 @@ fn policy_gate() {
     let import = Diff::ImportAsset { asset: big };
     assert!(matches!(ResourcePolicy::can_accept_diff(&s, &import, &tight), Err(ResourceBlockReason::RamHeadroom { .. })));
 }
+
+#[test]
+fn bone_map_accepts_plain_names_and_signed_entries() {
+    use ragatta_core::model::BoneTarget;
+    let m: std::collections::BTreeMap<String, BoneTarget> =
+        serde_json::from_value(serde_json::json!({ "a": "node_a", "b": { "node": "node_b", "sign": [-1, -1, 1] } })).unwrap();
+    assert_eq!((m["a"].node(), m["a"].apply([1.0, 2.0, 3.0])), ("node_a", [1.0, 2.0, 3.0]));
+    assert_eq!((m["b"].node(), m["b"].apply([1.0, 2.0, 3.0])), ("node_b", [-1.0, -2.0, 3.0]));
+}
+
+#[test]
+fn bad_colour_overrides_are_rejected_at_reconcile_time() {
+    let s = loaded();
+    let sid = s.active_scene_id.clone().unwrap();
+    let (s, _) = reconcile(&s, Diff::AddPlacement { scene_id: sid.clone(), placement: placement("pl_x", "CHAR-STUDENT-A") }).unwrap();
+    let set = |value: &str| Diff::SetMaterialOverride { scene_id: sid.clone(), placement_id: "pl_x".into(), slot: "Skin".into(), value: value.into() };
+    for good in ["#fff", "#A0B1C2", "#a0b1c2ff", "textures/wood.png"] {
+        assert!(reconcile(&s, set(good)).is_ok(), "{good}");
+    }
+    for bad in ["#", "#ggg", "#12345", "#zzzzzz"] {
+        assert!(matches!(reconcile(&s, set(bad)), Err(ReconcileError::Invalid(_))), "{bad}");
+    }
+    let mut p = placement("pl_y", "CHAR-STUDENT-A");
+    p.material_overrides.insert("Skin".into(), "#nope".into());
+    assert!(matches!(reconcile(&s, Diff::AddPlacement { scene_id: sid, placement: p }), Err(ReconcileError::Invalid(_))));
+}
+
+#[test]
+fn rigging_validation_rejects_bad_axes_and_colliding_nodes() {
+    let asset = |map: serde_json::Value, bones: &[&str]| -> AssetDef {
+        let overrides: serde_json::Map<String, serde_json::Value> = bones.iter().map(|b| (b.to_string(), serde_json::json!([1, 0, 0]))).collect();
+        serde_json::from_value(serde_json::json!({ "id": "a", "name": "a", "sourceUri": "x.glb", "boneMap": map,
+            "poses": { "p": { "id": "p", "label": "p", "boneOverrides": overrides } } }))
+        .unwrap()
+    };
+    let ok = asset(serde_json::json!({ "a": { "node": "n1", "axes": [1, 2, 0] }, "b": "n2" }), &["a", "b"]);
+    assert!(ok.validate_rigging().is_ok());
+    for (bad, what) in [
+        (asset(serde_json::json!({ "a": { "node": "n1", "axes": [0, 0, 2] } }), &["a"]), "axes"),
+        (asset(serde_json::json!({ "a": { "node": "n1", "axes": [0, 1, 3] } }), &["a"]), "axes"),
+        (asset(serde_json::json!({ "a": { "node": "n1", "sign": [1, 0.5, 1] } }), &["a"]), "sign"),
+        (asset(serde_json::json!({ "a": { "node": "n1", "sign": [2, 1, 1] } }), &["a"]), "sign"),
+        (asset(serde_json::json!({ "a": "n1", "b": "n1" }), &[]), "both drive node"),
+        (asset(serde_json::json!({ "a": "n1" }), &["a", "n1"]), "resolve to the same node"),
+    ] {
+        let e = bad.validate_rigging().unwrap_err();
+        assert!(e.contains(what), "{e}");
+        assert!(matches!(reconcile(&AppState::default(), Diff::ImportAsset { asset: bad }), Err(ReconcileError::Invalid(_))));
+    }
+}
+
+#[test]
+fn scene_manifests_with_a_bad_colour_override_are_rejected() {
+    let mut scene: SceneDoc = load_scene_file(&root().join("docs/schemas/scene-manifest.example.json")).unwrap();
+    scene.placements.get_mut("pl_observer").unwrap().material_overrides.insert("Skin".into(), "#nothex".into());
+    assert!(matches!(reconcile(&loaded(), Diff::LoadScene { scene }), Err(ReconcileError::Invalid(_))));
+}

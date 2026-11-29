@@ -109,10 +109,10 @@ fn rest_load_move_capture_deterministic() {
     let (_, c) = shot("c.png");
     assert_ne!(a["sha256"], c["sha256"]);
 
-    // Trust boundaries: confined output paths, validated camera, unimplemented pass, unknown ids.
+    // Trust boundaries: confined output paths, validated camera, unknown pass, unknown ids.
     assert_eq!(shot("../escape.png").0, 400);
     assert_eq!(http(&addr, "PUT", "/api/v1/camera", Some(json!({ "pos": [0,1,0], "target": [0,1,0] }))).0, 422);
-    assert_eq!(http(&addr, "POST", "/api/v1/capture/photo", Some(json!({ "pass": "cel" }))).0, 400);
+    assert_eq!(http(&addr, "POST", "/api/v1/capture/photo", Some(json!({ "pass": "bogus" }))).0, 400);
     assert_eq!(http(&addr, "DELETE", "/api/v1/placements/nope", None).0, 404);
     assert_eq!(http(&addr, "POST", "/api/v1/placements", Some(json!({ "id": "x" }))).0, 400);
 

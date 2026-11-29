@@ -1,0 +1,169 @@
+[
+  {
+    "id": "TEST-RIGGEDFIGURE",
+    "kind": "Character",
+    "name": "RiggedFigure",
+    "sourceUri": "RiggedFigure.glb",
+    "resetToBindPose": true,
+    "boneMap": {
+      "thigh.L": {
+        "node": "leg_joint_L_1",
+        "sign": [
+          -1,
+          1,
+          1
+        ],
+        "axes": [
+          0,
+          1,
+          2
+        ]
+      },
+      "thigh.R": {
+        "node": "leg_joint_R_1",
+        "sign": [
+          -1,
+          1,
+          1
+        ],
+        "axes": [
+          0,
+          1,
+          2
+        ]
+      },
+      "shin.L": {
+        "node": "leg_joint_L_2",
+        "sign": [
+          -1,
+          1,
+          1
+        ],
+        "axes": [
+          0,
+          1,
+          2
+        ]
+      },
+      "shin.R": {
+        "node": "leg_joint_R_2",
+        "sign": [
+          -1,
+          1,
+          1
+        ],
+        "axes": [
+          0,
+          1,
+          2
+        ]
+      },
+      "upper_arm.L": "arm_joint_L_1",
+      "upper_arm.R": {
+        "node": "arm_joint_R_1",
+        "sign": [
+          -1,
+          1,
+          1
+        ],
+        "axes": [
+          0,
+          1,
+          2
+        ]
+      },
+      "forearm.L": "arm_joint_L_2",
+      "forearm.R": {
+        "node": "arm_joint_R_2",
+        "sign": [
+          -1,
+          1,
+          1
+        ],
+        "axes": [
+          0,
+          1,
+          2
+        ]
+      }
+    },
+    "poses": {
+      "seated": {
+        "id": "seated",
+        "label": "Seated",
+        "rootOffset": [
+          0,
+          -0.5,
+          0
+        ],
+        "boneOverrides": {
+          "thigh.L": [
+            -90,
+            0,
+            0
+          ],
+          "thigh.R": [
+            -90,
+            0,
+            0
+          ],
+          "shin.L": [
+            90,
+            0,
+            0
+          ],
+          "shin.R": [
+            90,
+            0,
+            0
+          ],
+          "upper_arm.L": [
+            35,
+            0,
+            0
+          ],
+          "upper_arm.R": [
+            35,
+            0,
+            0
+          ],
+          "forearm.L": [
+            70,
+            0,
+            0
+          ],
+          "forearm.R": [
+            70,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "attribution": {
+      "author": "Cesium",
+      "license": "CC Attribution",
+      "sourceUrl": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/RiggedFigure"
+    },
+    "tags": [
+      "test-fixture"
+    ]
+  },
+  {
+    "id": "TEST-CESIUMMAN",
+    "kind": "Character",
+    "name": "CesiumMan",
+    "sourceUri": "CesiumMan.glb",
+    "resetToBindPose": true,
+    "boneMap": {},
+    "poses": {},
+    "attribution": {
+      "author": "Cesium",
+      "license": "CC Attribution",
+      "sourceUrl": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/CesiumMan"
+    },
+    "tags": [
+      "test-fixture"
+    ]
+  }
+]

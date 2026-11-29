@@ -154,6 +154,7 @@
       "sourceUrl": "https://sketchfab.com/3d-models/lowpoly-stylized-classroom-35762c5a787e40c8b1daae410c1429de"
     },
     "sourceUri": "../input/sketchfab/LowPoly-Stylized-Classroom-35762c5a/scene.gltf",
+    "unitScale": 0.15,
     "instancingMode": "InstancedStatic"
   },
   {
@@ -178,6 +179,97 @@
       "sourceUrl": "https://sketchfab.com/3d-models/rigged-t-pose-human-male-w-50-face-blendshapes-cc7e4596bcd145208a6992c757854c07"
     },
     "sourceUri": "../input/sketchfab/Rigged-T-Pose-Human-Male-w-50-Face-Blendshapes-cc7e4596/scene.gltf",
-    "instancingMode": "CloneSkinned"
+    "instancingMode": "CloneSkinned",
+    "boneMap": {
+      "thigh.L": {
+        "node": "mixamorig_LeftUpLeg_062",
+        "sign": [
+          -1,
+          -1,
+          1
+        ]
+      },
+      "thigh.R": {
+        "node": "mixamorig_RightUpLeg_058",
+        "sign": [
+          -1,
+          -1,
+          1
+        ]
+      },
+      "shin.L": {
+        "node": "mixamorig_LeftLeg_063",
+        "sign": [
+          -1,
+          -1,
+          1
+        ]
+      },
+      "shin.R": {
+        "node": "mixamorig_RightLeg_00",
+        "sign": [
+          -1,
+          -1,
+          1
+        ]
+      },
+      "upper_arm.L": "mixamorig_LeftArm_011",
+      "upper_arm.R": "mixamorig_RightArm_035",
+      "forearm.L": "mixamorig_LeftForeArm_012",
+      "forearm.R": "mixamorig_RightForeArm_036"
+    },
+    "poses": {
+      "seated_sketching": {
+        "id": "seated_sketching",
+        "label": "Seated, sketching",
+        "rootOffset": [
+          0,
+          -0.5,
+          0
+        ],
+        "boneOverrides": {
+          "thigh.L": [
+            -90,
+            0,
+            0
+          ],
+          "thigh.R": [
+            -90,
+            0,
+            0
+          ],
+          "shin.L": [
+            90,
+            0,
+            0
+          ],
+          "shin.R": [
+            90,
+            0,
+            0
+          ],
+          "upper_arm.L": [
+            75,
+            0,
+            0
+          ],
+          "upper_arm.R": [
+            75,
+            0,
+            0
+          ],
+          "forearm.L": [
+            -60,
+            0,
+            0
+          ],
+          "forearm.R": [
+            -60,
+            0,
+            0
+          ]
+        }
+      }
+    }
   }
 ]
