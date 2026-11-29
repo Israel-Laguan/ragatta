@@ -61,12 +61,12 @@ fn cli_captures_deterministic_photos() {
 }
 
 #[test]
-fn cli_rejects_unimplemented_pass_and_bad_camera() {
+fn cli_rejects_bad_camera_and_unknown_pass() {
     if skip_without_assets() {
         return;
     }
     let d = tempfile::tempdir().unwrap();
-    for (args, needle) in [(&["--pass", "cel"][..], "not implemented"), (&["--focal", "0"][..], "invalid camera")] {
+    for (args, needle) in [(&["--pass", "bogus"][..], "bogus"), (&["--focal", "0"][..], "invalid camera")] {
         let o = Command::new(env!("CARGO_BIN_EXE_ragatta-cli"))
             .current_dir(ROOT)
             .args(["photo", "--scene", "docs/schemas/scene-manifest.example.json", "--software"])
@@ -179,7 +179,7 @@ fn cuts_without_pass(scene: &str, out_dir: &Path) -> std::process::Output {
         .unwrap()
 }
 
-/// Same scene with `renderPass` set to pbr (the example's cel pass is not implemented yet).
+/// Same scene with `renderPass` set to pbr (faster than the example's cel pass, which renders three times).
 fn pbr_scene(dir: &Path, cut2_id: &str) -> String {
     let path = manifest_with_distinct_end(dir, cut2_id);
     let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -333,4 +333,21 @@ fn depth_pass_is_deterministic_16_bit_grey_with_near_brighter_than_far() {
     let g = img.to_luma16();
     let (near, far) = (g.get_pixel(160, 175)[0], g.get_pixel(160, 60)[0]);
     assert!(near > far, "floor in front ({near}) must be brighter than the back wall ({far})");
+}
+
+/// F-001: the cel pass is deterministic, differs from pbr, and draws dark outline pixels.
+#[test]
+fn cel_pass_is_deterministic_and_outlined() {
+    if skip_without_assets() {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let cam = ["--cut", "CUT-02", "--pass", "cel"];
+    let Some(a) = photo(&d.path().join("a.png"), &cam) else { return };
+    let b = photo(&d.path().join("b.png"), &cam).unwrap();
+    assert_eq!((a["pass"].as_str(), &a["sha256"]), (Some("CelOutline"), &b["sha256"]), "cold cel renders must match");
+    let pbr = photo(&d.path().join("p.png"), &["--cut", "CUT-02", "--pass", "pbr"]).unwrap();
+    assert_ne!(a["sha256"], pbr["sha256"]);
+    let img = image::open(d.path().join("a.png")).unwrap().to_rgb8();
+    assert!(img.pixels().any(|p| p.0 == [20, 20, 24]), "no outline pixels");
 }

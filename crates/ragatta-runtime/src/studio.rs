@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+mod cel;
 mod gltf_apply;
 mod util;
 
@@ -79,11 +80,30 @@ impl Studio {
         self.apps.main.world_mut()
     }
 
-    /// Deterministic capture: rebuild from state, wait for residency, apply poses, settle, read back.
+    /// Deterministic capture, written to `req.out_path`. CelOutline is composed from three renders of the same frame.
     pub fn seek_and_settle(&mut self, state: &AppState, req: &CaptureRequest) -> Result<CaptureResult, RuntimeError> {
-        if req.pass == RenderPassMode::CelOutline {
-            return Err(RuntimeError::UnsupportedPass(req.pass));
+        let png = if req.pass == RenderPassMode::CelOutline { self.render_cel(state, req)? } else { self.render(state, req)? };
+        if let Some(dir) = req.out_path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir)?;
         }
+        std::fs::write(&req.out_path, &png)?;
+        Ok(CaptureResult { path: req.out_path.clone(), width: req.width, height: req.height, pass: req.pass, sha256: sha256_hex(&png) })
+    }
+
+    fn render_cel(&mut self, state: &AppState, req: &CaptureRequest) -> Result<Vec<u8>, RuntimeError> {
+        let mut pass = |p| -> Result<image::DynamicImage, RuntimeError> {
+            let png = self.render(state, &CaptureRequest { pass: p, ..req.clone() })?;
+            image::load_from_memory(&png).map_err(|e| RuntimeError::Encode(e.to_string()))
+        };
+        let (pbr, depth, mask) = (pass(RenderPassMode::PbrLit)?, pass(RenderPassMode::Depth)?, pass(RenderPassMode::SemanticMask)?);
+        let out = cel::compose(&pbr.to_rgb8(), &depth.to_luma16(), &mask.to_rgb8());
+        let mut buf = std::io::Cursor::new(Vec::new());
+        out.write_to(&mut buf, image::ImageFormat::Png).map_err(|e| RuntimeError::Encode(e.to_string()))?;
+        Ok(buf.into_inner())
+    }
+
+    /// One pass: rebuild from state, wait for residency, apply poses, settle, read back as PNG bytes.
+    fn render(&mut self, state: &AppState, req: &CaptureRequest) -> Result<Vec<u8>, RuntimeError> {
         let scene = state.active_scene().ok_or(RuntimeError::NoActiveScene)?;
         // Mask and depth are both flat unlit passes: no lights, no textures, black background, no tonemapping.
         let mask = matches!(req.pass, RenderPassMode::SemanticMask | RenderPassMode::Depth);
@@ -123,12 +143,7 @@ impl Studio {
         for _ in 0..MAX_CAPTURE_FRAMES {
             self.update();
             if let Some(result) = captured.lock().unwrap().take() {
-                let png = result.map_err(RuntimeError::Encode)?;
-                if let Some(dir) = req.out_path.parent().filter(|d| !d.as_os_str().is_empty()) {
-                    std::fs::create_dir_all(dir)?;
-                }
-                std::fs::write(&req.out_path, &png)?;
-                return Ok(CaptureResult { path: req.out_path.clone(), width: req.width, height: req.height, pass: req.pass, sha256: sha256_hex(&png) });
+                return result.map_err(RuntimeError::Encode);
             }
         }
         Err(RuntimeError::Timeout("screenshot readback".into()))

@@ -144,9 +144,11 @@
       "id": "F-001",
       "type": "feature",
       "title": "CelOutline pass: two-tone cel shading and outline (custom WGSL)",
-      "status": "backlog",
+      "status": "review",
       "milestone": "M-002",
-      "notes": [],
+      "notes": [
+        "2026-11-29: CelOutline composed on the CPU (studio/cel.rs) from pbr + depth + mask renders of the same frame; no custom WGSL. Shade: luma<0.30 darkened to 60%. Outline: id change or depth curvature >6% of distance, width scales with resolution. Cold-run SHA-256 identical on llvmpipe. Cost: 4 captures at 1672x941 on llvmpipe 4.6 s (pbr) vs 10.2 s (cel), release build, one warm run. Lighting is not separated from albedo, so the shade is a luma threshold on the lit result."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
