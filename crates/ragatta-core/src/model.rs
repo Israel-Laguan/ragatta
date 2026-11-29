@@ -77,6 +77,29 @@ pub enum AssetKind {
     Vehicle,
 }
 
+/// A rig's node for a canonical bone: a plain node name, or a name plus a per-axis sign for rigs whose local axes are flipped
+/// (e.g. a 180 degree bind rotation on the legs). Bind-pose differences beyond sign (T-pose vs A-pose arms) need their own pose values.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum BoneTarget {
+    Node(String),
+    Signed { node: String, sign: Vec3Arr },
+}
+
+impl BoneTarget {
+    pub fn node(&self) -> &str {
+        match self {
+            Self::Node(n) | Self::Signed { node: n, .. } => n,
+        }
+    }
+    pub fn sign(&self) -> Vec3Arr {
+        match self {
+            Self::Node(_) => [1.0; 3],
+            Self::Signed { sign, .. } => *sign,
+        }
+    }
+}
+
 /// Credit owed to the author of a third-party asset (CC-BY and similar).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -111,6 +134,9 @@ pub struct AssetDef {
     pub material_slots: BTreeMap<String, String>,
     #[serde(default)]
     pub poses: BTreeMap<String, NamedPose>,
+    /// Canonical (Rigify-style) bone name -> this rig's node, so one pose table serves rigs that name joints differently.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bone_map: BTreeMap<String, BoneTarget>,
     #[serde(default)]
     pub clips: Vec<String>,
     #[serde(default)]

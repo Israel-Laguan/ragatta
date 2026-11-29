@@ -200,10 +200,11 @@
       "id": "T-008",
       "type": "task",
       "title": "Choose the pose source: baked clips or joint tables. HumanModels.glb has no clips.",
-      "status": "backlog",
+      "status": "review",
       "milestone": "M-002",
       "notes": [
-        "Poses are hand-tuned joint rotations in assets/library.json today."
+        "Poses are hand-tuned joint rotations in assets/library.json today.",
+        "2026-11-29: Decision (agreed 2026-11-29): joint tables stay the pose source; baked clips are an optional extra. Only CHAR-SKETCHFAB-A ships a clip (a Mixamo walk cycle), and its file rest state renders mangled (detached head), so that asset needs its clip, not a table. HumanModels and the T-pose male have no clips."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -391,12 +392,13 @@
       "id": "T-021",
       "type": "task",
       "title": "Bone map or re-authored poses for the Mixamo rigs (Sketchfab characters use mixamorig: names, not Rigify)",
-      "status": "backlog",
+      "status": "review",
       "milestone": "M-002",
       "notes": [
         "Blocked on: decision whether to swap CHAR-STUDENT-A/B to the Sketchfab rigs.",
         "2026-11-29: Confirmed: the Sketchfab characters use mixamorig: names (with numeric suffixes that differ per file). Poses need a per-asset joint map. Not started.",
-        "2026-11-29: Unblocked: characters were added alongside HumanModels, not swapped. Still needs a joint map for the mixamorig: names."
+        "2026-11-29: Unblocked: characters were added alongside HumanModels, not swapped. Still needs a joint map for the mixamorig: names.",
+        "2026-11-29: AssetDef.boneMap: canonical Rigify-style bone -> rig node (plain name, or {node, sign:[x,y,z]}). Applied in resolve_bones at spawn; no map = names as written, so existing poses and renders are unchanged. Done for CHAR-SKETCHFAB-B (mixamorig_ names carry numeric suffixes, so exact node names are listed): legs need sign [-1,-1,1] (180 degree bind flip), seated_sketching renders correctly from side and front, cold-run SHA-256 identical. Limits found: a table is relative to the bind pose, so T-pose arms needed their own values (upper_arm +75 vs +35 on the A-pose Rigify rig; the sign trick only fixes flipped axes). CHAR-SKETCHFAB-A (tactical) not done: its rest state is already a mangled walk frame; it needs its clip."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"

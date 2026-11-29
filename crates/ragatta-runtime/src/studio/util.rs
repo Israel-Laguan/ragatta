@@ -3,7 +3,7 @@
 use crate::RuntimeError;
 use crate::blob::sha256_hex;
 use bevy::prelude::*;
-use ragatta_core::Vec3Arr;
+use ragatta_core::{BoneTarget, Vec3Arr};
 use std::collections::BTreeMap;
 
 /// What a material slot is set to: a `#hex` colour, or a texture file used as base colour.
@@ -46,6 +46,16 @@ pub(super) fn mask_color(id: &str) -> Color {
     let h = sha256_hex(id.as_bytes());
     let b = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap_or(0) | 0x40;
     Color::srgb_u8(b(0), b(2), b(4))
+}
+
+/// Renames pose joints (and applies per-axis signs) through the asset's bone map; names without an entry are used as written.
+pub(super) fn resolve_bones(pose: &BTreeMap<String, Vec3Arr>, map: &BTreeMap<String, BoneTarget>) -> BTreeMap<String, Vec3Arr> {
+    pose.iter()
+        .map(|(bone, rot)| match map.get(bone) {
+            Some(t) => (t.node().to_string(), std::array::from_fn(|i| rot[i] * t.sign()[i])),
+            None => (bone.clone(), *rot),
+        })
+        .collect()
 }
 
 pub(super) fn euler_deg(r: Vec3Arr) -> Quat {
@@ -98,5 +108,20 @@ mod tests {
         let cwd = std::env::current_dir().unwrap().to_string_lossy().trim_start_matches('/').to_string();
         assert_eq!(texture_asset_path("a/b.png"), format!("{cwd}/a/b.png"));
         assert_eq!(texture_asset_path("/a/b.png"), "a/b.png");
+    }
+
+    #[test]
+    fn resolve_bones_renames_mapped_joints_and_keeps_the_rest() {
+        let pose =
+            BTreeMap::from([("thigh.L".to_string(), [-90.0, 0.0, 0.0]), ("shin.L".to_string(), [90.0, 10.0, 20.0]), ("spine".to_string(), [5.0, 0.0, 0.0])]);
+        let map = BTreeMap::from([
+            ("thigh.L".to_string(), BoneTarget::Node("mixamorig:LeftUpLeg_055".into())),
+            ("shin.L".to_string(), BoneTarget::Signed { node: "rig:Shin".into(), sign: [-1.0, -1.0, 1.0] }),
+        ]);
+        let out = resolve_bones(&pose, &map);
+        assert_eq!(out.get("mixamorig:LeftUpLeg_055"), Some(&[-90.0, 0.0, 0.0]));
+        assert_eq!(out.get("spine"), Some(&[5.0, 0.0, 0.0]));
+        assert_eq!(out.get("rig:Shin"), Some(&[-90.0, -10.0, 20.0]));
+        assert_eq!(out.len(), 3);
     }
 }

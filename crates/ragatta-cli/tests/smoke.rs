@@ -351,3 +351,28 @@ fn cel_pass_is_deterministic_and_outlined() {
     let img = image::open(d.path().join("a.png")).unwrap().to_rgb8();
     assert!(img.pixels().any(|p| p.0 == [20, 20, 24]), "no outline pixels");
 }
+
+/// T-021: the bone map lets the canonical seated pose drive a Mixamo rig (CHAR-SKETCHFAB-B); posing changes the render.
+#[test]
+fn mapped_pose_changes_the_mixamo_rig_render() {
+    let b = "input/sketchfab/Rigged-T-Pose-Human-Male-w-50-Face-Blendshapes-cc7e4596/scene.gltf";
+    if skip_without_assets() || !Path::new(ROOT).join(b).exists() {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(Path::new(ROOT).join("docs/schemas/scene-manifest.example.json")).unwrap()).unwrap();
+    m["cuts"] = serde_json::json!([]);
+    let mut scene = |pose: Option<&str>, name: &str| {
+        m["placements"] = serde_json::json!({ "c": { "id": "c", "assetId": "CHAR-SKETCHFAB-B", "transform": { "pos": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] }, "poseOrAnim": pose } });
+        let p = d.path().join(name);
+        std::fs::write(&p, m.to_string()).unwrap();
+        p.to_str().unwrap().to_string()
+    };
+    let (posed, rest) = (scene(Some("seated_sketching"), "p.json"), scene(None, "r.json"));
+    let cam = ["--pos=4,0.9,3", "--target=0,0.6,0", "--pass", "pbr"];
+    let Some(a) = photo_scene(&posed, &d.path().join("a.png"), &cam) else { return };
+    let b2 = photo_scene(&posed, &d.path().join("b.png"), &cam).unwrap();
+    assert_eq!(a["sha256"], b2["sha256"], "posed renders must be deterministic");
+    let r = photo_scene(&rest, &d.path().join("r.png"), &cam).unwrap();
+    assert_ne!(a["sha256"], r["sha256"], "the mapped pose must change the render");
+}

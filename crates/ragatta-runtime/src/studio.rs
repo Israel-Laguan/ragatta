@@ -31,7 +31,7 @@ mod gltf_apply;
 mod util;
 
 use gltf_apply::PendingGltf;
-use util::{hex_color, mask_color, slot_values};
+use util::{hex_color, mask_color, resolve_bones, slot_values};
 
 const MAX_LOAD_FRAMES: u32 = 2000;
 // S-004: the first two frames compile pipelines; one settle frame is byte-identical on every cut tested. 0 renders an empty frame.
@@ -268,7 +268,7 @@ impl Studio {
                     })?
                 };
                 let named = p.pose_or_anim.as_ref().and_then(|id| a.poses.get(id));
-                let pose = named.map(|np| np.bone_overrides.clone()).unwrap_or_default();
+                let pose = named.map(|np| resolve_bones(&np.bone_overrides, &a.bone_map)).unwrap_or_default();
                 let root_offset = named.map(|np| np.root_offset).unwrap_or_default();
                 let tf = Transform { scale: tf.scale * a.unit_scale, ..tf };
                 self.apps.main.world_mut().spawn((
