@@ -10,7 +10,7 @@
   "placements": {
     "pl_room": {
       "id": "pl_room",
-      "assetId": "ENV-CLASSROOM-LOWPOLY",
+      "assetId": "ENV-CLASSROOM-SKETCHFAB",
       "name": "Classroom Set",
       "transform": { "pos": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] },
       "visible": true,

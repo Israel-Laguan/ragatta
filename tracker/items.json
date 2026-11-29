@@ -221,9 +221,11 @@
       "id": "T-010",
       "type": "task",
       "title": "Replace the classroom floor/wall proxy with a real environment asset",
-      "status": "backlog",
+      "status": "review",
       "milestone": "M-002",
-      "notes": [],
+      "notes": [
+        "2026-11-29: Sketchfab classroom was already in the library but unscaled (1 unit ~0.15 m; camera ended up under a desk). Set unitScale 0.15 (estimate from desk ~0.84 m / ceiling ~2.9 m), example manifest now uses ENV-CLASSROOM-SKETCHFAB, builtin:room proxy kept. Added smoke test (skips without input/). Cold-run SHA-256 identical on llvmpipe. Example character placements were authored for the proxy and clip through desks."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },

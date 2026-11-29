@@ -5,13 +5,15 @@ use std::process::Command;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
-/// The CC-BY test model is not committed (see .gitignore); render tests skip without it.
+const CLASSROOM: &str = "input/sketchfab/LowPoly-Stylized-Classroom-35762c5a/scene.gltf";
+
+/// The CC-BY models are not committed (see .gitignore); render tests skip without them.
 fn skip_without_assets() -> bool {
-    let missing = !std::path::Path::new(ROOT).join("input/source/HumanModels.glb").exists();
-    if missing {
-        eprintln!("SKIP: input/source/HumanModels.glb is not present");
+    let missing = ["input/source/HumanModels.glb", CLASSROOM].into_iter().find(|p| !Path::new(ROOT).join(p).exists());
+    if let Some(p) = missing {
+        eprintln!("SKIP: {p} is not present");
     }
-    missing
+    missing.is_some()
 }
 
 /// Runs a capture; `None` when no Vulkan adapter is available (test is skipped).
@@ -283,4 +285,34 @@ fn missing_texture_and_bad_colour_overrides_are_errors() {
         }
         assert!(!o.status.success() && stderr.contains(needle), "{value}: {stderr}");
     }
+}
+
+/// T-010: the Sketchfab classroom (unitScale 0.15) replaces the builtin proxy and renders deterministically.
+#[test]
+fn sketchfab_classroom_renders_instead_of_the_proxy() {
+    if skip_without_assets() {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(Path::new(ROOT).join("docs/schemas/scene-manifest.example.json")).unwrap()).unwrap();
+    m["renderPass"] = "pbr".into();
+    m["cuts"] = serde_json::json!([]);
+    m["placements"] = serde_json::json!({ "pl_room": m["placements"]["pl_room"].clone() });
+    let mut scene = |asset: &str, name: &str| {
+        m["placements"]["pl_room"]["assetId"] = asset.into();
+        let p = d.path().join(name);
+        std::fs::write(&p, m.to_string()).unwrap();
+        p.to_str().unwrap().to_string()
+    };
+    let (sk, proxy) = (scene("ENV-CLASSROOM-SKETCHFAB", "sk.json"), scene("ENV-CLASSROOM-LOWPOLY", "proxy.json"));
+    let cam = ["--pos=0,1.6,3.0", "--target=0,1.2,-4.0", "--pass", "pbr"];
+    let Some(a) = photo_scene(&sk, &d.path().join("a.png"), &cam) else { return };
+    let b = photo_scene(&sk, &d.path().join("b.png"), &cam).unwrap();
+    assert_eq!(a["sha256"], b["sha256"], "cold renders of the classroom must match");
+    let p = photo_scene(&proxy, &d.path().join("p.png"), &cam).unwrap();
+    assert_ne!(a["sha256"], p["sha256"], "the classroom must not render as the proxy");
+    // At unitScale 1.0 the camera sits inside furniture; at 0.15 the floor is visible, so the frame is not one flat colour.
+    let img = image::open(d.path().join("a.png")).unwrap().to_rgb8();
+    let first = *img.get_pixel(0, 0);
+    assert!(img.pixels().filter(|px| **px != first).count() > img.pixels().count() / 2, "frame looks empty");
 }

@@ -154,6 +154,7 @@
       "sourceUrl": "https://sketchfab.com/3d-models/lowpoly-stylized-classroom-35762c5a787e40c8b1daae410c1429de"
     },
     "sourceUri": "../input/sketchfab/LowPoly-Stylized-Classroom-35762c5a/scene.gltf",
+    "unitScale": 0.15,
     "instancingMode": "InstancedStatic"
   },
   {
