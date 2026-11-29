@@ -82,13 +82,23 @@ Suggested PR slicing (one PR each, tracker updated inside the same PR, per the d
 5. D1, and E1 + E2, in any order, alongside the above.
 6. F items you select, last.
 
-## 5. Decisions needed from you
+## 5. Decisions (confirmed by the owner, 2026-11-29)
 
-1. Confirm the order swap (M-004 before M-003) and that T-034 moves with T-035 into M-004. I moved both on the tracker; undo is one command each.
-2. F-005: OK to retitle to "MCP over streamable HTTP"?
-3. Sequence output: PNG sequence only (my default), or also an ffmpeg video step?
-4. Particles: OK with the C0 decision rule (hanabi only if deterministic and cheap, else CPU-seeded)?
-5. Which F candidates, if any, belong in M4.
+1. Order: M-004 (functionality) before M-003 (desktop app). T-034 and T-035 moved into M-004.
+2. F-005 is now "MCP over streamable HTTP" (loopback by default, explicit flag plus token for anything else).
+3. Sequence output is a PNG sequence only; no ffmpeg step.
+4. Particles follow the C0 rule: `bevy_hanabi` only if byte-identical across 3 cold runs and under about +20% clean build, else CPU-seeded instanced quads.
+5. Polish (section F): nothing committed except T-034. Pick more later, with evidence.
+
+### Tracker mapping
+
+| Plan | Item | Plan | Item |
+|---|---|---|---|
+| A1 | T-036 | C0 | S-005 |
+| A2 (includes T-035) | F-007 | C1 | F-009 |
+| A3 | F-008 | D1 | F-005 |
+| B1 | T-037 | E1 | B-003 |
+| B2 | T-038 | E2 | T-011 |
 
 ## 6. Risks to watch
 

@@ -192,10 +192,12 @@
     {
       "id": "F-005",
       "type": "feature",
-      "title": "MCP over SSE transport",
+      "title": "D1 MCP over streamable HTTP (rmcp transport-streamable-http-server) on the existing axum server, loopback by default, stdio kept",
       "status": "backlog",
       "milestone": "M-004",
-      "notes": [],
+      "notes": [
+        "2026-11-29: 2026-11-29: Was 'MCP over SSE'. rmcp 3.12 has no server-side SSE feature; streamable HTTP is the transport the MCP spec uses now. Any non-loopback bind needs an explicit flag plus a token. See docs/plan-m4.md."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
@@ -240,7 +242,7 @@
     {
       "id": "T-011",
       "type": "task",
-      "title": "Read GPU memory through VK_EXT_memory_budget (Intel iGPU reports no DRM VRAM)",
+      "title": "E2 Read GPU memory through VK_EXT_memory_budget (Intel iGPU reports no DRM VRAM), feed ResourceSnapshot, clean fallback on llvmpipe",
       "status": "backlog",
       "milestone": "M-004",
       "notes": [],
@@ -250,7 +252,7 @@
     {
       "id": "B-003",
       "type": "bug",
-      "title": "PSI is unavailable on this kernel, so the pressure ladder uses RAM only",
+      "title": "E1 PSI is unavailable on this kernel: check /proc/pressure and the kernel config (CONFIG_PSI, psi=1) first; outcome is a documented setting or RAM-only as the supported mode",
       "status": "backlog",
       "milestone": "M-004",
       "notes": [
@@ -651,7 +653,9 @@
       "title": "CHAR-SKETCHFAB-A (tactical): give it a pose (it ships a walk clip, joint tables do not fit its rest state) and fix the head that floats above the neck after resetToBindPose",
       "status": "backlog",
       "milestone": "M-004",
-      "notes": [],
+      "notes": [
+        "2026-11-29: Folded into F-007 (clip playback): the walk clip is the test case. The floating head after resetToBindPose is part of this item."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
@@ -664,6 +668,84 @@
       "notes": [
         "2026-11-29: cubic review, 15 findings checked. FIXED: model.rs axes/duplicate-node validation (AssetDef::validate_rigging, run on ImportAsset and UpsertPose, covers the resolve_bones collision case too); diff.rs LoadScene now validates colour overrides; bind.rs frame per root joint (shortcut: a rig parented under a joint of another skin resolves in skin order, documented); gltf_apply reset now runs before the node/root offset edits; smoke.rs per-test model guards (skip_unless); cel.rs thick-outline + border-clip test; F-001 retitled, T-021 retitled with A split into T-035, F-002 correction note, T-010 example clipping tracked as T-034, T-033 CI note. NOT CHANGED: cel.rs grow rounding: round() is intended, grow is a radius (3 px lines at 1672 px); ceil() would give 5 px lines and change every cel hash; the comment claiming '2 at 1672' was wrong and is corrected. service.rs import: poses, clips and tags are not importable either; boneMap/resetToBindPose follow the library.json authoring path, documented in ai-api.md. bind.rs 'pass &bind for the frame': applied, with the order limitation above (a full two-phase solve for nested skins is not needed by any asset).",
         "2026-11-29: Second cubic pass (2 new findings, both valid): UpsertPose validates in place after the insert (reconcile already works on a cloned state that is dropped on Err), and validate_rigging now rejects bone-map signs other than -1 or 1 (test covers 0.5 and 2). The 2 'existing issues' it re-detected are the two findings left unchanged above (cel ceil(): round() is intended, comment corrected; import_asset: boneMap/resetToBindPose are library-authored like poses)."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-036",
+      "type": "task",
+      "title": "A1 state_at(cut, frame): pure interpolation of camera and placement transforms between the cut anchors over durationFrames (ragatta-core, no GPU)",
+      "status": "backlog",
+      "milestone": "M-004",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "F-007",
+      "type": "feature",
+      "title": "A2 Clip playback: sample a baked clip at anim_time_sec deterministically (bevy_animation, seek not wall clock); includes T-035",
+      "status": "backlog",
+      "milestone": "M-004",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "F-008",
+      "type": "feature",
+      "title": "A3 ragatta-cli sequence and REST/MCP render_sequence: PNG frame sequences over the warm engine, per-frame bus progress",
+      "status": "backlog",
+      "milestone": "M-004",
+      "notes": [
+        "2026-11-29: Output is a PNG sequence only (owner decision 2026-11-29); no ffmpeg step. Depends on T-036 and F-007."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-037",
+      "type": "task",
+      "title": "B1 Typed CutBeat in ragatta-core (light, camera_shake, placement_path, particles); unknown kinds still round-trip",
+      "status": "backlog",
+      "milestone": "M-004",
+      "notes": [
+        "2026-11-29: Depends on T-036."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-038",
+      "type": "task",
+      "title": "B2 Evaluate beats inside state_at; undoable Diffs and API tools to list, upsert and delete beats",
+      "status": "backlog",
+      "milestone": "M-004",
+      "notes": [
+        "2026-11-29: Depends on T-037."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "S-005",
+      "type": "spike",
+      "title": "C0 Particle spike: is a seeded bevy_hanabi 0.20 system byte-identical across 3 cold runs on llvmpipe and Intel, and what does it add to build time and dependencies? Rule: hanabi only if identical and under about +20% clean build, else CPU-seeded instanced quads",
+      "status": "backlog",
+      "milestone": "M-004",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "F-009",
+      "type": "feature",
+      "title": "C1 Particle beat on the backend C0 chooses, plus an example",
+      "status": "backlog",
+      "milestone": "M-004",
+      "notes": [
+        "2026-11-29: Depends on S-005 and T-038."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
