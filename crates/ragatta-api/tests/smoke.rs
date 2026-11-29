@@ -1,7 +1,7 @@
 //! End-to-end over REST and MCP stdio: load the example manifest, move the Photo-Mode camera,
 //! capture twice, and require byte-identical PNGs (llvmpipe).
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
@@ -37,7 +37,12 @@ fn spawn(out_dir: &std::path::Path, mode: &[&str]) -> Server {
 fn http(addr: &str, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
     let mut s = TcpStream::connect(addr).unwrap();
     let body = body.map(|b| b.to_string()).unwrap_or_default();
-    write!(s, "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+    write!(
+        s,
+        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
     let mut resp = String::new();
     s.read_to_string(&mut resp).unwrap();
     let status = resp[9..12].parse().unwrap();
@@ -99,8 +104,13 @@ fn rest_load_move_capture_deterministic() {
     assert_eq!(http(&addr, "DELETE", "/api/v1/placements/nope", None).0, 404);
     assert_eq!(http(&addr, "POST", "/api/v1/placements", Some(json!({ "id": "x" }))).0, 400);
 
-    let (st, v) = http(&addr, "POST", "/api/v1/assets/import", Some(json!({
-        "path": "input/source/HumanModels.glb", "id": "CHAR-IMPORTED", "kind": "Character", "source_node": "Man (Rig)", "unit_scale": 0.5 })));
+    let (st, v) = http(
+        &addr,
+        "POST",
+        "/api/v1/assets/import",
+        Some(json!({
+        "path": "input/source/HumanModels.glb", "id": "CHAR-IMPORTED", "kind": "Character", "source_node": "Man (Rig)", "unit_scale": 0.5 })),
+    );
     assert_eq!(st, 200, "{v}");
     assert_eq!(v["asset"]["contentHash"].as_str().unwrap().len(), 64);
     assert_eq!(v["asset"]["instancingMode"], "CloneSkinned");
@@ -137,8 +147,20 @@ fn mcp_stdio_lists_tools_and_captures() {
     send(json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }));
     let tools = recv(2);
     let names: Vec<&str> = tools["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    for t in ["list_assets", "import_asset", "get_scene", "load_scene", "add_placement", "update_placement", "remove_placement",
-              "set_camera", "switch_cut", "save_camera_to_cut", "capture_photo", "get_resource_status"] {
+    for t in [
+        "list_assets",
+        "import_asset",
+        "get_scene",
+        "load_scene",
+        "add_placement",
+        "update_placement",
+        "remove_placement",
+        "set_camera",
+        "switch_cut",
+        "save_camera_to_cut",
+        "capture_photo",
+        "get_resource_status",
+    ] {
         assert!(names.contains(&t), "missing tool {t}: {names:?}");
     }
     let call = |id: u64, name: &str, args: Value| json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": name, "arguments": args } });

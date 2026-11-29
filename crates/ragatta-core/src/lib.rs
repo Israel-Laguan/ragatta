@@ -5,7 +5,7 @@ pub mod history;
 pub mod model;
 pub mod policy;
 
-pub use diff::{reconcile, Diff, ReconcileError, SideEffect};
+pub use diff::{Diff, ReconcileError, SideEffect, reconcile};
 pub use history::History;
 pub use model::*;
 pub use policy::{PressureLevel, ResourceBlockReason, ResourcePolicy, ResourceSnapshot};

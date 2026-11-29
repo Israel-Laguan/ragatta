@@ -15,10 +15,7 @@ use std::time::Duration;
 
 /// `(MemTotal, MemAvailable)` in kB.
 pub fn parse_meminfo(text: &str) -> Option<(u64, u64)> {
-    let field = |name: &str| {
-        text.lines()
-            .find_map(|l| l.strip_prefix(name)?.trim().strip_suffix("kB")?.trim().parse::<u64>().ok())
-    };
+    let field = |name: &str| text.lines().find_map(|l| l.strip_prefix(name)?.trim().strip_suffix("kB")?.trim().parse::<u64>().ok());
     Some((field("MemTotal:")?, field("MemAvailable:")?))
 }
 
@@ -31,10 +28,7 @@ pub fn parse_statm_rss(text: &str) -> Option<u64> {
 /// `(some avg10, full avg10)` from a `/proc/pressure/<res>` file. `cpu` may lack a `full` line.
 pub fn parse_psi(text: &str) -> (f32, f32) {
     let avg10 = |kind: &str| {
-        text.lines()
-            .find(|l| l.starts_with(kind))
-            .and_then(|l| l.split_whitespace().find_map(|kv| kv.strip_prefix("avg10=")?.parse().ok()))
-            .unwrap_or(0.0)
+        text.lines().find(|l| l.starts_with(kind)).and_then(|l| l.split_whitespace().find_map(|kv| kv.strip_prefix("avg10=")?.parse().ok())).unwrap_or(0.0)
     };
     (avg10("some"), avg10("full"))
 }

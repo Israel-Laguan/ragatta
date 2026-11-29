@@ -12,10 +12,10 @@ use bevy::{
     log::LogPlugin,
     prelude::*,
     render::{
+        RenderPlugin,
         render_resource::{PollType, TextureFormat},
         renderer::RenderDevice,
         view::screenshot::{Screenshot, ScreenshotCaptured},
-        RenderPlugin,
     },
     time::TimeUpdateStrategy,
     window::ExitCondition,
@@ -101,13 +101,7 @@ impl Studio {
 
     fn update(&mut self) {
         self.apps.update();
-        let _ = self
-            .apps
-            .main
-            .world()
-            .resource::<RenderDevice>()
-            .wgpu_device()
-            .poll(PollType::Wait { submission_index: None, timeout: None });
+        let _ = self.apps.main.world().resource::<RenderDevice>().wgpu_device().poll(PollType::Wait { submission_index: None, timeout: None });
     }
 
     fn world(&mut self) -> &mut World {
@@ -138,16 +132,11 @@ impl Studio {
         let captured: Captured = Arc::default();
         let slot = captured.clone();
         self.world().spawn(Screenshot::image(target)).observe(move |ev: On<ScreenshotCaptured>| {
-            let png = ev
-                .image
-                .clone()
-                .try_into_dynamic()
-                .map_err(|e| e.to_string())
-                .and_then(|img| {
-                    let mut buf = std::io::Cursor::new(Vec::new());
-                    img.to_rgb8().write_to(&mut buf, image::ImageFormat::Png).map_err(|e| e.to_string())?;
-                    Ok(buf.into_inner())
-                });
+            let png = ev.image.clone().try_into_dynamic().map_err(|e| e.to_string()).and_then(|img| {
+                let mut buf = std::io::Cursor::new(Vec::new());
+                img.to_rgb8().write_to(&mut buf, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+                Ok(buf.into_inner())
+            });
             *slot.lock().unwrap() = Some(png);
         });
         for _ in 0..MAX_CAPTURE_FRAMES {
@@ -158,13 +147,7 @@ impl Studio {
                     std::fs::create_dir_all(dir)?;
                 }
                 std::fs::write(&req.out_path, &png)?;
-                return Ok(CaptureResult {
-                    path: req.out_path.clone(),
-                    width: req.width,
-                    height: req.height,
-                    pass: req.pass,
-                    sha256: sha256_hex(&png),
-                });
+                return Ok(CaptureResult { path: req.out_path.clone(), width: req.width, height: req.height, pass: req.pass, sha256: sha256_hex(&png) });
             }
         }
         Err(RuntimeError::Timeout("screenshot readback".into()))
@@ -214,7 +197,11 @@ impl Studio {
                 if l.kind == "point" {
                     world.spawn((PointLight { color, intensity: l.intensity * 100_000.0, shadow_maps_enabled: l.cast_shadow, ..default() }, tf, Projected));
                 } else {
-                    world.spawn((DirectionalLight { color, illuminance: l.intensity * 4_000.0, shadow_maps_enabled: l.cast_shadow, ..default() }, tf, Projected));
+                    world.spawn((
+                        DirectionalLight { color, illuminance: l.intensity * 4_000.0, shadow_maps_enabled: l.cast_shadow, ..default() },
+                        tf,
+                        Projected,
+                    ));
                 }
             }
         }
@@ -227,11 +214,8 @@ impl Studio {
 
     fn spawn_placement(&mut self, asset: Option<&AssetDef>, p: &Placement, mask: bool) {
         let t = &p.transform;
-        let tf = Transform {
-            translation: Vec3::from(t.pos),
-            rotation: Quat::from_euler(EulerRot::XYZ, t.rot[0], t.rot[1], t.rot[2]),
-            scale: Vec3::from(t.scale),
-        };
+        let tf =
+            Transform { translation: Vec3::from(t.pos), rotation: Quat::from_euler(EulerRot::XYZ, t.rot[0], t.rot[1], t.rot[2]), scale: Vec3::from(t.scale) };
         let mask_c = mask.then(|| mask_color(&p.id));
         let world = self.apps.main.world_mut();
         let mut mat = |c: Color| {
@@ -258,8 +242,7 @@ impl Studio {
                 let path = a.source_uri.trim_start_matches('/').to_string();
                 let handle: Handle<_> = world.resource::<AssetServer>().load(GltfAssetLabel::Scene(0).from_asset(path.clone()));
                 self.resident.entry(path).or_insert_with(|| handle.clone().untyped());
-                let mut colors: BTreeMap<String, Color> =
-                    a.material_slots.iter().filter_map(|(k, v)| Some((k.clone(), hex_color(v)?))).collect();
+                let mut colors: BTreeMap<String, Color> = a.material_slots.iter().filter_map(|(k, v)| Some((k.clone(), hex_color(v)?))).collect();
                 // shortcut: only `#hex` overrides are applied; texture-URI overrides land with Phase 2 material slots.
                 colors.extend(p.material_overrides.iter().filter_map(|(k, v)| Some((k.clone(), hex_color(v)?))));
                 let named = p.pose_or_anim.as_ref().and_then(|id| a.poses.get(id));
@@ -309,7 +292,8 @@ impl Studio {
 
             if source_node.is_some() {
                 let parent = world.get::<ChildOf>(node).map(|c| c.parent());
-                let siblings: Vec<Entity> = parent.and_then(|pa| world.get::<Children>(pa)).map(|c| c.iter().filter(|&e| e != node).collect()).unwrap_or_default();
+                let siblings: Vec<Entity> =
+                    parent.and_then(|pa| world.get::<Children>(pa)).map(|c| c.iter().filter(|&e| e != node).collect()).unwrap_or_default();
                 for s in siblings {
                     world.entity_mut(s).insert(Visibility::Hidden);
                 }

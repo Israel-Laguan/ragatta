@@ -7,7 +7,7 @@ mod studio;
 use ragatta_core::{AppState, RenderPassMode};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 
 pub use bevy;
@@ -67,7 +67,10 @@ impl CaptureEngine {
             .spawn(move || {
                 // No GPU adapter makes Bevy panic during init; report it to every caller instead.
                 let mut studio = std::panic::catch_unwind(|| studio::Studio::new(fps)).map_err(|e| {
-                    e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_else(|| "render init panicked".into())
+                    e.downcast_ref::<String>()
+                        .cloned()
+                        .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
+                        .unwrap_or_else(|| "render init panicked".into())
                 });
                 while let Ok(Some((state, req, reply))) = rx.recv() {
                     let result = match &mut studio {

@@ -3,7 +3,7 @@
 //! undo/redo on an empty stack is a no-op. Snapshots replace inverse ops because `AppState`
 //! is small (heavy geometry lives in the content-addressed cache).
 
-use crate::diff::{reconcile, Diff, Reconciled, ReconcileError, SideEffect};
+use crate::diff::{Diff, ReconcileError, Reconciled, SideEffect, reconcile};
 use crate::model::AppState;
 
 const MAX_DEPTH: usize = 256;

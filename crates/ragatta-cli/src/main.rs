@@ -2,7 +2,7 @@
 //! Every mutation goes through `History`/`reconcile()`, exactly like the GUI and the AI API.
 
 use clap::{Parser, Subcommand};
-use ragatta_core::{load_library_file, load_scene_file, AppState, CutAnchorMode, Diff, History, RenderPassMode};
+use ragatta_core::{AppState, CutAnchorMode, Diff, History, RenderPassMode, load_library_file, load_scene_file};
 use ragatta_runtime::{CaptureEngine, CaptureRequest};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -153,7 +153,19 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
                     for pass in &passes {
                         let tag = pass.as_deref().unwrap_or("default");
                         let out = out_dir.join(format!("{}-{anchor}-{tag}.png", cut.id));
-                        let mut argv: Vec<std::ffi::OsString> = vec!["photo".into(), "--library".into(), library.clone().into(), "--scene".into(), scene.clone().into(), "--cut".into(), cut.id.to_string().into(), "--anchor".into(), anchor.into(), "--out".into(), out.into()];
+                        let mut argv: Vec<std::ffi::OsString> = vec![
+                            "photo".into(),
+                            "--library".into(),
+                            library.clone().into(),
+                            "--scene".into(),
+                            scene.clone().into(),
+                            "--cut".into(),
+                            cut.id.to_string().into(),
+                            "--anchor".into(),
+                            anchor.into(),
+                            "--out".into(),
+                            out.into(),
+                        ];
                         for (flag, v) in [("--width", width), ("--height", height)] {
                             if let Some(v) = v {
                                 argv.extend([flag.into(), v.to_string().into()]);

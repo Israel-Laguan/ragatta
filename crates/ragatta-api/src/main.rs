@@ -6,7 +6,7 @@ mod rest;
 mod service;
 
 use clap::Parser;
-use ragatta_core::{load_library_file, Diff};
+use ragatta_core::{Diff, load_library_file};
 use rmcp::ServiceExt;
 use service::{LoadSceneReq, Service};
 use std::path::PathBuf;

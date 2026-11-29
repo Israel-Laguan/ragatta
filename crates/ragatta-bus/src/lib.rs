@@ -84,12 +84,10 @@ impl DiffBus {
     pub fn dispatch(&self, diff: Diff, snapshot: &ResourceSnapshot) -> Result<Vec<SideEffect>, DispatchError> {
         let op = op_name(&diff);
         let mut g = self.inner.lock().unwrap();
-        let result = ResourcePolicy::can_accept_diff(&g.0, &diff, snapshot)
-            .map_err(DispatchError::Blocked)
-            .and_then(|()| {
-                let (state, history) = &mut *g;
-                history.apply(state, diff).map_err(DispatchError::Rejected)
-            });
+        let result = ResourcePolicy::can_accept_diff(&g.0, &diff, snapshot).map_err(DispatchError::Blocked).and_then(|()| {
+            let (state, history) = &mut *g;
+            history.apply(state, diff).map_err(DispatchError::Rejected)
+        });
         let event = match result {
             Ok((next, effects)) => {
                 g.0 = next;

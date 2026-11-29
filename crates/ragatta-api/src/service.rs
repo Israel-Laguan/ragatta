@@ -3,11 +3,11 @@
 
 use ragatta_bus::{DiffBus, DispatchError};
 use ragatta_core::*;
-use ragatta_runtime::{blob::BlobStore, CaptureEngine, CaptureRequest, RuntimeError};
+use ragatta_runtime::{CaptureEngine, CaptureRequest, RuntimeError, blob::BlobStore};
 use ragatta_sysmon::Monitor;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
@@ -32,7 +32,9 @@ impl From<DispatchError> for ApiError {
             DispatchError::Blocked(reason) => Self::new(503, "resourceBlocked", reason),
             DispatchError::Rejected(r) => {
                 let status = match r {
-                    ReconcileError::UnknownAsset(_) | ReconcileError::UnknownScene(_) | ReconcileError::UnknownPlacement(_) | ReconcileError::UnknownCut(_) => 404,
+                    ReconcileError::UnknownAsset(_) | ReconcileError::UnknownScene(_) | ReconcileError::UnknownPlacement(_) | ReconcileError::UnknownCut(_) => {
+                        404
+                    }
                     ReconcileError::DuplicatePlacement(_) => 409,
                     _ => 422,
                 };
@@ -199,10 +201,13 @@ impl Service {
         };
         let hex = |c: [f32; 4]| format!("#{:02X}{:02X}{:02X}", (c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8);
         let joints: u64 = doc.skins().map(|s| s.joints().count() as u64).sum();
-        let images: u64 = doc.images().filter_map(|i| match i.source() {
-            gltf::image::Source::View { view, .. } => Some(view.length() as u64),
-            _ => None,
-        }).sum();
+        let images: u64 = doc
+            .images()
+            .filter_map(|i| match i.source() {
+                gltf::image::Source::View { view, .. } => Some(view.length() as u64),
+                _ => None,
+            })
+            .sum();
         let asset = AssetDef {
             id: r.id.unwrap_or_else(|| format!("ASSET-{}", &hash[..12])),
             kind: r.kind.as_deref().map(|k| parse_enum("kind", k)).transpose()?.unwrap_or_default(),

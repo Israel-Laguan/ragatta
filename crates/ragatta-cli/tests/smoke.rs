@@ -49,10 +49,7 @@ fn cli_captures_deterministic_photos() {
 #[test]
 fn cli_rejects_unimplemented_pass_and_bad_camera() {
     let d = tempfile::tempdir().unwrap();
-    for (args, needle) in [
-        (&["--pass", "cel"][..], "not implemented"),
-        (&["--focal", "0"][..], "invalid camera"),
-    ] {
+    for (args, needle) in [(&["--pass", "cel"][..], "not implemented"), (&["--focal", "0"][..], "invalid camera")] {
         let o = Command::new(env!("CARGO_BIN_EXE_ragatta-cli"))
             .current_dir(ROOT)
             .args(["photo", "--scene", "docs/schemas/scene-manifest.example.json", "--software"])

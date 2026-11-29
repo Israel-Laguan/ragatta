@@ -88,18 +88,10 @@ fn validate_camera(c: &CameraDef) -> Result<(), ReconcileError> {
 }
 
 fn validate_transform(t: &Transform3D) -> Result<(), ReconcileError> {
-    if t.pos.iter().chain(&t.rot).chain(&t.scale).all(|v| v.is_finite()) {
-        Ok(())
-    } else {
-        Err(ReconcileError::Invalid("non-finite transform".into()))
-    }
+    if t.pos.iter().chain(&t.rot).chain(&t.scale).all(|v| v.is_finite()) { Ok(()) } else { Err(ReconcileError::Invalid("non-finite transform".into())) }
 }
 
-fn placement_mut<'a>(
-    s: &'a mut AppState,
-    scene_id: &str,
-    placement_id: &str,
-) -> Result<&'a mut Placement, ReconcileError> {
+fn placement_mut<'a>(s: &'a mut AppState, scene_id: &str, placement_id: &str) -> Result<&'a mut Placement, ReconcileError> {
     s.scenes
         .get_mut(scene_id)
         .ok_or_else(|| ReconcileError::UnknownScene(scene_id.into()))?
@@ -166,19 +158,13 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
             if scene.placements.contains_key(&placement.id) {
                 return Err(ReconcileError::DuplicatePlacement(placement.id));
             }
-            let fx = vec![
-                SideEffect::LoadAsset { asset_id: placement.asset_id.clone() },
-                SideEffect::SyncPlacement { placement_id: placement.id.clone() },
-            ];
+            let fx = vec![SideEffect::LoadAsset { asset_id: placement.asset_id.clone() }, SideEffect::SyncPlacement { placement_id: placement.id.clone() }];
             scene.placements.insert(placement.id.clone(), placement);
             fx
         }
         Diff::RemovePlacement { scene_id, placement_id } => {
             let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::UnknownScene(scene_id))?;
-            scene
-                .placements
-                .remove(&placement_id)
-                .ok_or_else(|| ReconcileError::UnknownPlacement(placement_id.clone()))?;
+            scene.placements.remove(&placement_id).ok_or_else(|| ReconcileError::UnknownPlacement(placement_id.clone()))?;
             vec![SideEffect::DespawnPlacement { placement_id }]
         }
         Diff::UpdateTransform { scene_id, placement_id, transform } => {
