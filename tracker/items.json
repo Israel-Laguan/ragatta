@@ -651,11 +651,12 @@
       "id": "T-035",
       "type": "task",
       "title": "CHAR-SKETCHFAB-A (tactical): give it a pose (it ships a walk clip, joint tables do not fit its rest state) and fix the head that floats above the neck after resetToBindPose",
-      "status": "review",
+      "status": "done",
       "milestone": "M-004",
       "notes": [
         "2026-11-29: Folded into F-007 (clip playback): the walk clip is the test case. The floating head after resetToBindPose is part of this item.",
-        "2026-11-29: Clip part works: CHAR-SKETCHFAB-A's walk clip ('Armature|Armature|mixamo.com|Layer0', 2.78 s) plays at the requested time (3 times rendered, three different leg poses). Verified with a scratch library copy outside the repo. NOT applied: adding clips to assets/library.json for CHAR-SKETCHFAB-A needs the owner's OK (one-line change, an edit of the shipped library). The floating head and the flying cloth are NOT fixed: the mesh data itself puts the head at y 185-220 cm while the jumpsuit ends at 162 cm, the clip does not change it, so it is a model/skinning property that needs a reference viewer to settle; tracked as a separate bug."
+        "2026-11-29: Clip part works: CHAR-SKETCHFAB-A's walk clip ('Armature|Armature|mixamo.com|Layer0', 2.78 s) plays at the requested time (3 times rendered, three different leg poses). Verified with a scratch library copy outside the repo. NOT applied: adding clips to assets/library.json for CHAR-SKETCHFAB-A needs the owner's OK (one-line change, an edit of the shipped library). The floating head and the flying cloth are NOT fixed: the mesh data itself puts the head at y 185-220 cm while the jumpsuit ends at 162 cm, the clip does not change it, so it is a model/skinning property that needs a reference viewer to settle; tracked as a separate bug.",
+        "2026-11-29: Library edit applied (approved): CHAR-SKETCHFAB-A clips = [Armature|Armature|mixamo.com|Layer0]. Head/cloth issue tracked in B-009."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
