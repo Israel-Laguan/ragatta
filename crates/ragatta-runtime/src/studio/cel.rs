@@ -39,7 +39,7 @@ pub(super) fn compose(pbr: &RgbImage, depth: &Depth16, mask: &RgbImage) -> RgbIm
     let (w, h) = pbr.dimensions();
     assert!(depth.dimensions() == (w, h) && mask.dimensions() == (w, h), "cel inputs must share one size");
     let mut out = RgbImage::from_fn(w, h, |x, y| shade(*pbr.get_pixel(x, y)));
-    // Line width follows the resolution: 0 extra pixels below ~750 px, 1 at 1000, 2 at 1672.
+    // Line width follows the resolution: `grow` is a radius, so lines are 1 px below ~750 px, 3 px up to ~1750 px, 5 px beyond.
     let grow = (w.max(h) as f32 / 1000.0 - 0.25).round().max(0.0) as i64;
     let edges: Vec<(u32, u32)> = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&(x, y)| is_edge(depth, mask, x, y)).collect();
     for (x, y) in edges {
@@ -100,5 +100,19 @@ mod tests {
     fn shade_darkens_only_dark_pixels() {
         assert_eq!(shade(Rgb([100, 50, 50])), Rgb([60, 30, 30]));
         assert_eq!(shade(GREY), GREY);
+    }
+
+    #[test]
+    fn outline_grows_with_resolution_and_is_clipped_at_the_border() {
+        // 1000 px wide: radius 1, so a 3 px line around the step, none further out.
+        let (w, h) = (1000, 6);
+        let d = Depth16::from_fn(w, h, |x, _| Luma([level(if x < 500 { 3.0 } else { 9.0 })]));
+        let out = compose(&RgbImage::from_pixel(w, h, GREY), &d, &RgbImage::from_pixel(w, h, Rgb([0, 0, 0])));
+        assert!([498, 499, 500, 501].iter().all(|&x| *out.get_pixel(x, 3) == OUTLINE), "line must be 3+ px wide");
+        assert!([495, 496, 503, 504].iter().all(|&x| *out.get_pixel(x, 3) == GREY), "line must not spread further");
+        // An edge on the image border is clipped, not a panic or a wrap-around.
+        let m = RgbImage::from_fn(w, h, |x, _| if x == 0 { Rgb([255, 0, 0]) } else { Rgb([0, 0, 0]) });
+        let out = compose(&RgbImage::from_pixel(w, h, GREY), &Depth16::from_pixel(w, h, Luma([level(5.0)])), &m);
+        assert_eq!((*out.get_pixel(0, 0), *out.get_pixel(1, 5), *out.get_pixel(w - 1, 3)), (OUTLINE, OUTLINE, GREY));
     }
 }

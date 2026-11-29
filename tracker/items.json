@@ -143,7 +143,7 @@
     {
       "id": "F-001",
       "type": "feature",
-      "title": "CelOutline pass: two-tone cel shading and outline (custom WGSL)",
+      "title": "CelOutline pass: two-tone cel shading and outline (CPU composition from the pbr, depth and mask renders; no custom WGSL)",
       "status": "done",
       "milestone": "M-002",
       "notes": [
@@ -159,7 +159,8 @@
       "status": "done",
       "milestone": "M-002",
       "notes": [
-        "2026-11-29: Depth pass via DistanceFog (black, linear 0.05..30 m) on unlit white materials, no WGSL. Rgba32Float target, written as 16-bit grey PNG: 1 - ray distance/30 m (near white). Fixed 30 m range. Cold-run SHA-256 identical on llvmpipe. Cel pass still unsupported."
+        "2026-11-29: Depth pass via DistanceFog (black, linear 0.05..30 m) on unlit white materials, no WGSL. Rgba32Float target, written as 16-bit grey PNG: 1 - ray distance/30 m (near white). Fixed 30 m range. Cold-run SHA-256 identical on llvmpipe. Cel pass still unsupported.",
+        "2026-11-29: Correction (PR review): the final fog start is 0.0 m (B-007), so the encoding is exactly 1 - ray distance / 30 m, not 0.05..30; and cel IS supported (F-001, composed from this depth pass). Ignore the 'start 0.05' and 'cel unsupported' statements above."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -393,7 +394,7 @@
     {
       "id": "T-021",
       "type": "task",
-      "title": "Bone map or re-authored poses for the Mixamo rigs (Sketchfab characters use mixamorig: names, not Rigify)",
+      "title": "Bone map for the Mixamo rigs and a seated pose for CHAR-SKETCHFAB-B (CHAR-SKETCHFAB-A tracked in T-035)",
       "status": "done",
       "milestone": "M-002",
       "notes": [
@@ -613,7 +614,8 @@
       "status": "done",
       "milestone": "M-002",
       "notes": [
-        "2026-11-29: Committed assets/test: RiggedFigure.glb (50 KB) and CesiumMan.glb (438 KB), Khronos glTF-Sample-Assets pinned at e124e8d8, CC BY 4.0 (Cesium), unmodified, SHA-256 and licence in assets/test/ATTRIBUTION.md; test-library.json (with attribution fields) and scene.json are ours. Fixture tests now render in CI without input/: depth, cel, bone-mapped pose, '#' model path, texture retry (runtime test). Verified by hiding input/ locally: all pass, 4 fixture smoke tests + retry actually render; older tests still SKIP (13 SKIP lines). New: AssetDef.resetToBindPose (opt-in, snaps joints to the IBM bind pose; unit-tested), BoneTarget gained axes (out[i] = canonical[axes[i]] * sign[i]). Limits: TEST-RIGGEDFIGURE seated pose looks right side-on, hips are twisted so the front view is asymmetric; TEST-CESIUMMAN axis mapping not tuned, no pose, used for textured renders. Both fixtures were already at bind pose (reset changed nothing for them). NOT run in CI yet: nothing is pushed. NOTICE untouched; the shipped assets/library.json untouched."
+        "2026-11-29: Committed assets/test: RiggedFigure.glb (50 KB) and CesiumMan.glb (438 KB), Khronos glTF-Sample-Assets pinned at e124e8d8, CC BY 4.0 (Cesium), unmodified, SHA-256 and licence in assets/test/ATTRIBUTION.md; test-library.json (with attribution fields) and scene.json are ours. Fixture tests now render in CI without input/: depth, cel, bone-mapped pose, '#' model path, texture retry (runtime test). Verified by hiding input/ locally: all pass, 4 fixture smoke tests + retry actually render; older tests still SKIP (13 SKIP lines). New: AssetDef.resetToBindPose (opt-in, snaps joints to the IBM bind pose; unit-tested), BoneTarget gained axes (out[i] = canonical[axes[i]] * sign[i]). Limits: TEST-RIGGEDFIGURE seated pose looks right side-on, hips are twisted so the front view is asymmetric; TEST-CESIUMMAN axis mapping not tuned, no pose, used for textured renders. Both fixtures were already at bind pose (reset changed nothing for them). NOT run in CI yet: nothing is pushed. NOTICE untouched; the shipped assets/library.json untouched.",
+        "2026-11-29: Update: CI has now run on PR #3 (run 46306535859): Format, Lint + tests (no Bevy) and 'Renderer checks: clippy + tests with Bevy on llvmpipe' (1m20s) all passed, so the fixture render tests execute on the CI llvmpipe runner without input/. This supersedes 'NOT run in CI yet' above."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -626,6 +628,38 @@
       "milestone": "M-002",
       "notes": [
         "2026-11-29: PR #3 CodeRabbit review, each finding checked against the code. (1) bind frame: valid. Bevy skins with joint_global * IBM and ignores the mesh node transform (bevy_pbr 0.20.1 skin.rs:410), so the frame is now the global of the skeleton root joint's parent, not the mesh node; the old mesh_global happened to equal it on the fixtures. Fixture pbr differs by 1 of 153600 pixels (float order), visually identical. (2) non-joint parent: valid. Globals are now computed from local Transforms with joints at their new globals (no stale GlobalTransform); root joints are found through all ancestors. 4 unit tests (stale parents, mesh offset, plain node between joints, armature frame). (3) depth fog: valid. bevy_pbr fog.wesl linear is (end-d)/(end-start), so start 0.05 gave 55907 where 1-4.45/30 is 55814; fog start is now 0.0. New smoke test measures the builtin room's back wall (4.45 m) against the documented encoding, tolerance 45 LSB; mutation with start 0.05 fails it. (4) EngineDied skip: valid. New RuntimeError::EngineUnavailable for a failed start (same 'render engine unavailable' text, so the other tests' skips are unchanged); EngineDied is now only 'render thread exited: ...'; the retry test skips only on EngineUnavailable. (5) example prerequisites: valid, kept the Sketchfab classroom (T-010 intent) and documented the gitignored models, the download command, and the self-contained assets/test fixture scene in README. Found while testing: a scene with no glTF placement rendered only the background (1 settle frame is not enough when there is no load wait), so the builtin room never drew in any test; such scenes now settle 2 frames (unchanged for glTF scenes). Pre-existing, now covered by the depth test."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-034",
+      "type": "task",
+      "title": "Re-compose docs/schemas/scene-manifest.example.json for the Sketchfab classroom: the two students were placed for the empty proxy and clip through desks",
+      "status": "backlog",
+      "milestone": "M-002",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-035",
+      "type": "task",
+      "title": "CHAR-SKETCHFAB-A (tactical): give it a pose (it ships a walk clip, joint tables do not fit its rest state) and fix the head that floats above the neck after resetToBindPose",
+      "status": "backlog",
+      "milestone": "M-002",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "B-008",
+      "type": "bug",
+      "title": "PR #3 review (cubic): rigging validation (axes permutation, colliding nodes), LoadScene colour overrides, per-root bind frames, reset before root offset, per-test model guards, cel width comment and thick-outline test, tracker accuracy",
+      "status": "done",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: cubic review, 15 findings checked. FIXED: model.rs axes/duplicate-node validation (AssetDef::validate_rigging, run on ImportAsset and UpsertPose, covers the resolve_bones collision case too); diff.rs LoadScene now validates colour overrides; bind.rs frame per root joint (shortcut: a rig parented under a joint of another skin resolves in skin order, documented); gltf_apply reset now runs before the node/root offset edits; smoke.rs per-test model guards (skip_unless); cel.rs thick-outline + border-clip test; F-001 retitled, T-021 retitled with A split into T-035, F-002 correction note, T-010 example clipping tracked as T-034, T-033 CI note. NOT CHANGED: cel.rs grow rounding: round() is intended, grow is a radius (3 px lines at 1672 px); ceil() would give 5 px lines and change every cel hash; the comment claiming '2 at 1672' was wrong and is corrected. service.rs import: poses, clips and tags are not importable either; boneMap/resetToBindPose follow the library.json authoring path, documented in ai-api.md. bind.rs 'pass &bind for the frame': applied, with the order limitation above (a full two-phase solve for nested skins is not needed by any asset)."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"

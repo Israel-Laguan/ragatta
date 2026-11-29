@@ -126,13 +126,17 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
     let mut s = state.clone();
     let fx = match diff {
         Diff::ImportAsset { asset } => {
+            asset.validate_rigging().map_err(ReconcileError::Invalid)?;
             let fx = vec![SideEffect::LoadAsset { asset_id: asset.id.clone() }];
             s.library.insert(asset.id.clone(), asset);
             fx
         }
         Diff::UpsertPose { asset_id, pose } => {
             let a = s.library.get_mut(&asset_id).ok_or(ReconcileError::UnknownAsset(asset_id))?;
-            a.poses.insert(pose.id.clone(), pose);
+            let mut candidate = a.clone();
+            candidate.poses.insert(pose.id.clone(), pose);
+            candidate.validate_rigging().map_err(ReconcileError::Invalid)?;
+            *a = candidate;
             vec![SideEffect::RebuildProjection]
         }
         Diff::UpsertBoneTag { asset_id, tag } => {
@@ -144,6 +148,7 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
         Diff::LoadScene { scene } => {
             for p in scene.placements.values() {
                 validate_transform(&p.transform)?;
+                p.material_overrides.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
             }
             for c in &scene.cuts {
                 validate_camera(&c.start.camera)?;

@@ -17,7 +17,7 @@
 | MCP Tool Name | REST Endpoint | Purpose |
 | :--- | :--- | :--- |
 | `list_assets` | `GET /api/v1/assets` | List library glTF assets with `id`, `kind`, `poses`, `clips`, `material_slots`, `bone_tags`, and memory footprint. |
-| `import_asset` | `POST /api/v1/assets/import` | Import a `.glb` / `.gltf` file (including Three.js `GLTFExporter` outputs) into the library and extract skeleton/clips/materials. |
+| `import_asset` | `POST /api/v1/assets/import` | Import a `.glb` / `.gltf` file (including Three.js `GLTFExporter` outputs) into the library and extract skeleton/clips/materials. Poses, `boneMap` and `resetToBindPose` are authored in `assets/library.json` (or via `UpsertPose`), not through this call. |
 | `get_scene` | `GET /api/v1/scene` | Return current `SceneDoc` (`placements`, `lights`, `cuts`, `active_camera`, `render_pass`). |
 | `load_scene` | `POST /api/v1/scene/load` | Load a `scene.json` manifest into the compositor. |
 | `add_placement` | `POST /api/v1/placements` | Instantiate a library asset into the scene (`asset_id`, `transform`, `pose_or_anim`, `material_overrides`). |

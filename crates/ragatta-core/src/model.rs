@@ -111,8 +111,42 @@ impl BoneTarget {
     pub fn apply(&self, rot: Vec3Arr) -> Vec3Arr {
         match self {
             Self::Node(_) => rot,
+            // `validate_rigging` rejects non-permutations at import; the clamp only keeps a hand-built value from panicking.
             Self::Mapped { sign, axes, .. } => std::array::from_fn(|i| rot[axes[i].min(2)] * sign[i]),
         }
+    }
+}
+
+impl AssetDef {
+    /// Rejects rigging data that would silently misbehave: `axes` that are not a permutation of 0..3, two bones driving one node,
+    /// and poses whose bone names resolve to the same node (the later rotation would overwrite the earlier one).
+    pub fn validate_rigging(&self) -> Result<(), String> {
+        let mut targets: BTreeMap<&str, &str> = BTreeMap::new();
+        for (bone, t) in &self.bone_map {
+            if let BoneTarget::Mapped { axes, .. } = t {
+                let mut a = *axes;
+                a.sort_unstable();
+                if a != [0, 1, 2] {
+                    return Err(format!("bone map `{bone}`: axes {axes:?} must be a permutation of [0, 1, 2]"));
+                }
+            }
+            if t.node().is_empty() {
+                return Err(format!("bone map `{bone}`: empty node name"));
+            }
+            if let Some(other) = targets.insert(t.node(), bone) {
+                return Err(format!("bone map: `{other}` and `{bone}` both drive node `{}`", t.node()));
+            }
+        }
+        for pose in self.poses.values() {
+            let mut seen: BTreeMap<&str, &str> = BTreeMap::new();
+            for bone in pose.bone_overrides.keys() {
+                let node = self.bone_map.get(bone).map_or(bone.as_str(), BoneTarget::node);
+                if let Some(other) = seen.insert(node, bone) {
+                    return Err(format!("pose `{}`: bones `{other}` and `{bone}` resolve to the same node `{node}`", pose.id));
+                }
+            }
+        }
+        Ok(())
     }
 }
 

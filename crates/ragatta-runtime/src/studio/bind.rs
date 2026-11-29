@@ -18,21 +18,27 @@ fn global(world: &World, bind: &HashMap<Entity, Mat4>, e: Entity) -> Mat4 {
 /// Sets every joint's local transform so the skeleton matches the inverse bind matrices of the skinned meshes under `entities`.
 /// Bevy skins with `joint_global * IBM` and ignores the mesh node's own transform, so at bind `joint_global = frame * inverse(IBM)`,
 /// where `frame` is the space the IBMs are written in: the parent of the skeleton's root joint. The mesh node plays no part.
+/// Each root joint gets its own frame. shortcut: a skeleton whose root hangs under a joint of another skin is resolved in skin
+/// order, so list the parent skin first; that layout (a prop rig attached to a character) has not been needed yet.
 pub(super) fn reset_to_bind_pose(world: &mut World, entities: &[Entity]) {
     let skins: Vec<SkinnedMesh> = entities.iter().filter_map(|&e| world.get::<SkinnedMesh>(e).cloned()).collect();
     let mut bind: HashMap<Entity, Mat4> = HashMap::new();
     for skin in &skins {
         let Some(ibms) = world.resource::<Assets<SkinnedMeshInverseBindposes>>().get(&skin.inverse_bindposes) else { continue };
         let joints: HashSet<Entity> = skin.joints.iter().copied().collect();
-        // A root joint has no joint above it (a plain node may sit between joints, so look at every ancestor, not only the parent).
-        let is_root = |j: Entity| {
-            !std::iter::successors(world.get::<ChildOf>(j).map(|c| c.parent()), |&e| world.get::<ChildOf>(e).map(|c| c.parent())).any(|e| joints.contains(&e))
+        // The root of a joint is its topmost joint ancestor (a plain node may sit between joints, so walk every ancestor).
+        let root_of = |j: Entity| {
+            let ancestors = std::iter::successors(world.get::<ChildOf>(j).map(|c| c.parent()), |&e| world.get::<ChildOf>(e).map(|c| c.parent()));
+            ancestors.filter(|e| joints.contains(e)).last().unwrap_or(j)
         };
-        let root_parent = skin.joints.iter().copied().find(|&j| is_root(j)).and_then(|j| world.get::<ChildOf>(j).map(|c| c.parent()));
-        let frame = root_parent.map_or(Mat4::IDENTITY, |p| global(world, &HashMap::new(), p));
-        for (joint, ibm) in skin.joints.iter().zip(ibms.iter()) {
-            bind.insert(*joint, frame * ibm.inverse());
+        let mut frames: HashMap<Entity, Mat4> = HashMap::new();
+        let mut new_binds = Vec::new();
+        for (&joint, ibm) in skin.joints.iter().zip(ibms.iter()) {
+            let root = root_of(joint);
+            let frame = *frames.entry(root).or_insert_with(|| world.get::<ChildOf>(root).map_or(Mat4::IDENTITY, |c| global(world, &bind, c.parent())));
+            new_binds.push((joint, frame * ibm.inverse()));
         }
+        bind.extend(new_binds);
     }
     let locals: Vec<(Entity, Transform)> = bind
         .iter()
@@ -115,5 +121,19 @@ mod tests {
         reset_to_bind_pose(&mut w, &[mesh, root]);
         // IBMs are written in the armature's space, so the joint's local transform there is the IBM inverse itself.
         at(&w, root, Vec3::Y);
+    }
+
+    #[test]
+    fn each_root_joint_uses_its_own_parent_frame() {
+        let mut w = world();
+        let left = w.spawn((Transform::from_xyz(10.0, 0.0, 0.0), GlobalTransform::default())).id();
+        let right = w.spawn((Transform::from_xyz(-10.0, 0.0, 0.0), GlobalTransform::default())).id();
+        let a = w.spawn((STALE, GlobalTransform::default(), ChildOf(left))).id();
+        let b = w.spawn((STALE, GlobalTransform::default(), ChildOf(right))).id();
+        let mesh = skin(&mut w, Vec3::ZERO, vec![a, b], &[1.0, 1.0]);
+        reset_to_bind_pose(&mut w, &[mesh, a, b]);
+        // Both IBMs put the joint at y=1 in the space of its own root's parent, so both locals are +y regardless of the 20 m between parents.
+        at(&w, a, Vec3::Y);
+        at(&w, b, Vec3::Y);
     }
 }

@@ -51,6 +51,10 @@ impl Studio {
                 continue;
             };
             let PendingGltf { pose, root_offset, colors, mask, source_node, bind_reset, .. } = world.entity_mut(root).take::<PendingGltf>().expect("queried");
+            // Reset first: it rewrites every joint Transform, which would undo the node placement and root offset below if one is a joint.
+            if bind_reset {
+                super::bind::reset_to_bind_pose(world, &all);
+            }
 
             if source_node.is_some() {
                 let parent = world.get::<ChildOf>(node).map(|c| c.parent());
@@ -67,9 +71,6 @@ impl Studio {
             }
             if let Some(mut t) = world.get_mut::<Transform>(node) {
                 t.translation += Vec3::from(root_offset);
-            }
-            if bind_reset {
-                super::bind::reset_to_bind_pose(world, &all);
             }
             for &e in &all {
                 let joint = world.get::<Name>(e).and_then(|n| pose.get(n.as_str())).copied();

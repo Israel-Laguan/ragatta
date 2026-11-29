@@ -7,13 +7,20 @@ const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 const CLASSROOM: &str = "input/sketchfab/LowPoly-Stylized-Classroom-35762c5a/scene.gltf";
 
-/// The CC-BY models are not committed (see .gitignore); render tests skip without them.
-fn skip_without_assets() -> bool {
-    let missing = ["input/source/HumanModels.glb", CLASSROOM].into_iter().find(|p| !Path::new(ROOT).join(p).exists());
+const MIXAMO_B: &str = "input/sketchfab/Rigged-T-Pose-Human-Male-w-50-Face-Blendshapes-cc7e4596/scene.gltf";
+
+/// The CC-BY models are not committed (see .gitignore); a render test skips only when a model it actually renders is missing.
+fn skip_unless(models: &[&str]) -> bool {
+    let missing = models.iter().find(|p| !Path::new(ROOT).join(p).exists());
     if let Some(p) = missing {
         eprintln!("SKIP: {p} is not present");
     }
     missing.is_some()
+}
+
+/// Tests that render the example manifest need both its characters and its classroom.
+fn skip_without_assets() -> bool {
+    skip_unless(&["input/source/HumanModels.glb", CLASSROOM])
 }
 
 /// Runs a capture; `None` when no Vulkan adapter is available (test is skipped).
@@ -290,7 +297,7 @@ fn missing_texture_and_bad_colour_overrides_are_errors() {
 /// T-010: the Sketchfab classroom (unitScale 0.15) replaces the builtin proxy and renders deterministically.
 #[test]
 fn sketchfab_classroom_renders_instead_of_the_proxy() {
-    if skip_without_assets() {
+    if skip_unless(&[CLASSROOM]) {
         return;
     }
     let d = tempfile::tempdir().unwrap();
@@ -320,8 +327,7 @@ fn sketchfab_classroom_renders_instead_of_the_proxy() {
 /// T-021: the bone map lets the canonical seated pose drive a Mixamo rig (CHAR-SKETCHFAB-B); posing changes the render.
 #[test]
 fn mapped_pose_changes_the_mixamo_rig_render() {
-    let b = "input/sketchfab/Rigged-T-Pose-Human-Male-w-50-Face-Blendshapes-cc7e4596/scene.gltf";
-    if skip_without_assets() || !Path::new(ROOT).join(b).exists() {
+    if skip_unless(&[MIXAMO_B]) {
         return;
     }
     let d = tempfile::tempdir().unwrap();
