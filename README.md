@@ -23,7 +23,7 @@ cargo run -p ragatta-api -- --rest 127.0.0.1:7878 --scene docs/schemas/scene-man
 cargo run -p ragatta-api -- --mcp-stdio --scene docs/schemas/scene-manifest.example.json            # MCP
 ```
 
-The library lives in `assets/library.json`. Render passes implemented so far are `pbr` and `mask`. `cel` and `depth` return a structured "not implemented" error.
+The library lives in `assets/library.json`. Render passes: `pbr`, `mask`, `depth` (16-bit grey PNG, near white, linear over 30 m) and `cel` (two-tone shade + outline, composed on the CPU from the pbr, depth and mask renders, so about 2x the cost of one pass).
 
 All cuts in one process (warm renderer): `ragatta-cli cuts --scene <manifest> --pass pbr --pass mask --out-dir renders/all --software`; arbitrary job lists: `ragatta-cli batch jobs.txt`.
 

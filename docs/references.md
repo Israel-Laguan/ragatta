@@ -20,7 +20,7 @@ This catalog summarizes the open-source repositories, native Rust crates, and as
 | Layer | Crates | Role in Ragatta |
 | :--- | :--- | :--- |
 | **Core State & Schemas** | `serde`, `serde_json`, `sha2`, `thiserror` | `AppState`, `Diff`, `reconcile()`, `scene.json` manifests, content-addressed asset IDs. |
-| **3D Runtime (Vulkan / `wgpu`)** | `bevy` (`bevy_gltf`, `bevy_animation`, `bevy_pbr`, `bevy_picking`, `bevy_render`), `wgpu` | Native Linux Vulkan rendering, glTF/GLB rigged meshes, baked animations & textures, Photo-Mode camera FOV, custom WGSL Cel/Depth/Mask passes, offscreen PNG capture. |
+| **3D Runtime (Vulkan / `wgpu`)** | `bevy` (`bevy_gltf`, `bevy_animation`, `bevy_pbr`, `bevy_picking`, `bevy_render`), `wgpu` | Native Linux Vulkan rendering, glTF/GLB rigged meshes, baked animations & textures, Photo-Mode camera FOV, Cel/Depth/Mask passes (depth via distance fog, cel composed on the CPU; no custom WGSL yet), offscreen PNG capture. |
 | **Gizmos & Camera** | `transform-gizmo-bevy`, `bevy_panorbit_camera` | Interactive 3D placement gizmos & free-fly/orbit Photo-Mode camera controls. |
 | **AI Control Plane** | `rmcp` (or lightweight JSON-RPC stdio/SSE MCP), `axum`, `tokio` | Exposes `ragatta-bus` & `CaptureEngine` to AI agents via MCP and local HTTP REST. |
 | **Primary Linux UI** | `bevy_egui` + `egui_dock` | Zero-copy native Vulkan UI (Asset Studio, Scene Compositor, Pose Viewer, Cut Timeline, Resource HUD). |
