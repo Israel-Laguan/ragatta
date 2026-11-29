@@ -59,7 +59,9 @@ impl RagattaMcp {
 
 #[tool_router]
 impl RagattaMcp {
-    #[tool(description = "List library glTF assets with id, kind, poses, clips, material_slots, bone_tags and memory footprint.")]
+    #[tool(
+        description = "List library glTF assets with id, kind, poses, clips, material_slots, bone_tags, memory footprint and attribution (author, license, source_url) when the asset has one."
+    )]
     async fn list_assets(&self) -> Result<CallToolResult, ErrorData> {
         out(self.svc.list_assets())
     }

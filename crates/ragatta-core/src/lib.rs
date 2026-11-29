@@ -29,6 +29,18 @@ pub fn load_scene_file(path: &std::path::Path) -> Result<SceneDoc, LoadError> {
     read_json(path)
 }
 
+/// One "Third-party assets" line per distinct source URL, for NOTICE; assets without attribution are skipped.
+pub fn attribution_notice(assets: &[AssetDef]) -> String {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = String::new();
+    for a in assets.iter().filter_map(|a| a.attribution.as_ref()) {
+        if seen.insert(&a.source_url) {
+            out += &format!("  - {}, {}, {}\n", a.author, a.license, a.source_url);
+        }
+    }
+    out
+}
+
 /// Load a library file: a JSON array of `AssetDef`. Relative `sourceUri`s resolve against the file's directory.
 pub fn load_library_file(path: &std::path::Path) -> Result<Vec<AssetDef>, LoadError> {
     let mut assets: Vec<AssetDef> = read_json(path)?;
@@ -40,4 +52,37 @@ pub fn load_library_file(path: &std::path::Path) -> Result<Vec<AssetDef>, LoadEr
         }
     }
     Ok(assets)
+}
+
+#[cfg(test)]
+mod attribution_tests {
+    use super::*;
+
+    fn asset(id: &str, attribution: Option<Attribution>) -> AssetDef {
+        serde_json::from_value(serde_json::json!({ "id": id, "name": id, "sourceUri": "builtin:room" }))
+            .map(|mut a: AssetDef| {
+                a.attribution = attribution;
+                a
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn notice_dedups_by_url_and_skips_unattributed() {
+        let at = |u: &str| Some(Attribution { author: "Ann".into(), license: "CC Attribution".into(), source_url: u.into() });
+        let out = attribution_notice(&[asset("a", at("https://x/1")), asset("b", at("https://x/1")), asset("c", None), asset("d", at("https://x/2"))]);
+        assert_eq!(out, "  - Ann, CC Attribution, https://x/1\n  - Ann, CC Attribution, https://x/2\n");
+    }
+
+    #[test]
+    fn attribution_is_optional_on_the_wire() {
+        let a = asset("a", None);
+        assert!(serde_json::to_value(&a).unwrap().get("attribution").is_none());
+        let b: AssetDef = serde_json::from_value(serde_json::json!({
+            "id": "b", "name": "b", "sourceUri": "x.glb",
+            "attribution": { "author": "A", "license": "L", "sourceUrl": "U" }
+        }))
+        .unwrap();
+        assert_eq!(b.attribution.unwrap().source_url, "U");
+    }
 }

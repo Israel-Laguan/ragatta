@@ -235,6 +235,7 @@ impl Service {
             poses: BTreeMap::new(),
             clips: doc.animations().filter_map(|a| a.name().map(str::to_owned)).collect(),
             bone_tags: vec![],
+            attribution: None,
             tags: doc.scenes().flat_map(|s| s.nodes().filter_map(|n| n.name().map(str::to_owned)).collect::<Vec<_>>()).collect(),
         };
         self.dispatch(Diff::ImportAsset { asset: asset.clone() })?;

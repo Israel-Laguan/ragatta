@@ -118,7 +118,7 @@ fn manifest_with_distinct_end(dir: &Path, cut2_id: &str) -> String {
 fn cuts(scene: &str, out_dir: &Path) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_ragatta-cli"))
         .current_dir(ROOT)
-        .args(["cuts", "--scene", scene, "--software", "--pass", "pbr", "--width", "320", "--height", "180", "--out-dir"])
+        .args(["cuts", "--scene", scene, "--software", "--pass", "pbr", "--width", "320", "--height", "180", "--sheet", "--out-dir"])
         .arg(out_dir)
         .output()
         .unwrap()
@@ -142,6 +142,10 @@ fn cuts_renders_every_cut_anchor_in_one_run() {
     for f in ["CUT-01-start-pbr.png", "CUT-01-end-pbr.png", "CUT-02-start-pbr.png", "CUT-02-end-pbr.png"] {
         assert!(d.path().join(f).exists(), "{f}");
     }
+    let sheet = image::open(d.path().join("contact-sheet.png")).unwrap();
+    assert_eq!((sheet.width(), sheet.height()), (2 * 480 + 24, 2 * 270 + 3 * 8), "2 cuts x 2 anchors of 480x270 thumbnails");
+    let html = std::fs::read_to_string(d.path().join("contact-sheet.html")).unwrap();
+    assert!(html.contains("CUT-02-end-pbr.png"));
     // r order: CUT-01 start, CUT-01 end, CUT-02 start, CUT-02 end.
     for (i, anchor) in [(2, "start"), (3, "end")] {
         let cold = photo_scene(&scene, &d.path().join("s.png"), &["--cut", "CUT-02", "--anchor", anchor, "--pass", "pbr"]).unwrap();
@@ -210,4 +214,73 @@ fn cuts_rejects_duplicate_cut_ids_before_rendering() {
     assert!(!o.status.success());
     assert!(String::from_utf8_lossy(&o.stderr).contains("more than one cut"));
     assert!(std::fs::read_dir(&out).unwrap().next().is_none(), "no output may be written");
+}
+
+/// Example manifest with `Skin` set to `value` on both characters (absolute or relative texture path, or `#hex`).
+fn manifest_with_skin(dir: &Path, name: &str, value: &str) -> String {
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{ROOT}/docs/schemas/scene-manifest.example.json")).unwrap()).unwrap();
+    for pl in ["pl_observer", "pl_subject"] {
+        m["placements"][pl]["materialOverrides"] = serde_json::json!({ "Skin": value });
+    }
+    let p = dir.join(name);
+    std::fs::write(&p, m.to_string()).unwrap();
+    p.display().to_string()
+}
+
+#[test]
+fn texture_material_override_changes_the_render_deterministically() {
+    if skip_without_assets() {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let tex = d.path().join("skin.png");
+    image::RgbImage::from_fn(8, 8, |x, y| if (x + y) % 2 == 0 { image::Rgb([20, 200, 40]) } else { image::Rgb([240, 240, 20]) }).save(&tex).unwrap();
+    let hex = manifest_with_skin(d.path(), "hex.json", "#D9B8A0");
+    let textured = manifest_with_skin(d.path(), "tex.json", &tex.display().to_string());
+    let args = ["--cut", "CUT-02", "--pass", "pbr"];
+    let Some(base) = photo_scene(&hex, &d.path().join("h.png"), &args) else { return };
+    let a = photo_scene(&textured, &d.path().join("a.png"), &args).unwrap();
+    let b = photo_scene(&textured, &d.path().join("b.png"), &args).unwrap();
+    assert_eq!(a["sha256"], b["sha256"], "textured render must be byte-identical across cold runs");
+    assert_ne!(a["sha256"], base["sha256"], "a texture override must change the render");
+
+    // `#` in a file name is literal, not asset-label syntax (a trailing `#` used to panic the render thread).
+    let hash_tex = d.path().join("skin#v2.png");
+    std::fs::copy(&tex, &hash_tex).unwrap();
+    let hashed = manifest_with_skin(d.path(), "hash.json", &hash_tex.display().to_string());
+    let h = photo_scene(&hashed, &d.path().join("hash.png"), &args).unwrap();
+    assert_eq!(h["sha256"], a["sha256"], "skin#v2.png must load like skin.png");
+
+    // Relative paths resolve against the CLI's working directory (ROOT).
+    let rel_tex = manifest_with_skin(d.path(), "rel.json", &pathdiff(&tex));
+    let c = photo_scene(&rel_tex, &d.path().join("c.png"), &args).unwrap();
+    assert_eq!(c["sha256"], a["sha256"], "relative and absolute texture paths must render the same");
+}
+
+/// `tex` relative to ROOT, e.g. `../../../tmp/x/skin.png`.
+fn pathdiff(tex: &Path) -> String {
+    let up = Path::new(ROOT).canonicalize().unwrap().components().count() - 1;
+    format!("{}{}", "../".repeat(up), tex.strip_prefix("/").unwrap().display())
+}
+
+#[test]
+fn missing_texture_and_bad_colour_overrides_are_errors() {
+    if skip_without_assets() {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    for (value, needle) in [("/no/such/texture.png", "texture.png"), ("#nothex", "invalid colour")] {
+        let scene = manifest_with_skin(d.path(), "bad.json", value);
+        let o = Command::new(env!("CARGO_BIN_EXE_ragatta-cli"))
+            .current_dir(ROOT)
+            .args(["photo", "--scene", &scene, "--software", "--width", "320", "--height", "180", "--cut", "CUT-02", "--pass", "pbr", "--out"])
+            .arg(d.path().join("bad.png"))
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&o.stderr);
+        if stderr.contains("render engine unavailable") {
+            return eprintln!("SKIP: no Vulkan adapter");
+        }
+        assert!(!o.status.success() && stderr.contains(needle), "{value}: {stderr}");
+    }
 }

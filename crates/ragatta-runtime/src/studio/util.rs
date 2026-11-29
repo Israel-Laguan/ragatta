@@ -1,0 +1,102 @@
+//! Pure helpers for `Studio`: colours, rotations, hierarchy walks and material-slot values.
+
+use crate::RuntimeError;
+use crate::blob::sha256_hex;
+use bevy::prelude::*;
+use ragatta_core::Vec3Arr;
+use std::collections::BTreeMap;
+
+/// What a material slot is set to: a `#hex` colour, or a texture file used as base colour.
+#[derive(Clone)]
+pub(super) enum SlotValue {
+    Color(Color),
+    Texture(Handle<Image>),
+}
+
+/// Asset-server path for a texture file: relative paths resolve against the current directory,
+/// absolute paths are kept (the asset root is `/`, so the leading `/` is dropped).
+pub(super) fn texture_asset_path(value: &str) -> String {
+    let abs = std::path::absolute(value).unwrap_or_else(|_| value.into());
+    abs.to_string_lossy().trim_start_matches('/').to_string()
+}
+
+/// Parses slot -> value strings; later entries win. A `#` value must be a valid colour, anything else is a texture file.
+pub(super) fn slot_values<'a>(
+    slots: impl Iterator<Item = (&'a String, &'a String)>,
+    mut texture: impl FnMut(&str) -> Handle<Image>,
+) -> Result<BTreeMap<String, SlotValue>, RuntimeError> {
+    slots
+        .map(|(slot, v)| {
+            let value = if v.starts_with('#') {
+                SlotValue::Color(hex_color(v).ok_or_else(|| RuntimeError::Asset(format!("material slot `{slot}`: invalid colour `{v}`")))?)
+            } else {
+                SlotValue::Texture(texture(&texture_asset_path(v)))
+            };
+            Ok((slot.clone(), value))
+        })
+        .collect()
+}
+
+pub(super) fn hex_color(s: &str) -> Option<Color> {
+    Srgba::hex(s.trim_start_matches('#')).ok().map(Color::Srgba)
+}
+
+/// Stable per-placement colour for the semantic mask pass.
+pub(super) fn mask_color(id: &str) -> Color {
+    let h = sha256_hex(id.as_bytes());
+    let b = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap_or(0) | 0x40;
+    Color::srgb_u8(b(0), b(2), b(4))
+}
+
+pub(super) fn euler_deg(r: Vec3Arr) -> Quat {
+    Quat::from_euler(EulerRot::XYZ, r[0].to_radians(), r[1].to_radians(), r[2].to_radians())
+}
+
+pub(super) fn descendants(world: &World, root: Entity) -> Vec<Entity> {
+    let mut out = Vec::new();
+    let mut stack = vec![root];
+    while let Some(e) = stack.pop() {
+        if let Some(children) = world.get::<Children>(e) {
+            stack.extend(children.iter());
+        }
+        out.push(e);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn colours_and_textures_are_told_apart_and_later_wins() {
+        let base = map(&[("Skin", "#D9B8A0"), ("Hair", "#000000")]);
+        let over = map(&[("Skin", "/tmp/skin.png")]);
+        let mut loaded = vec![];
+        let v = slot_values(base.iter().chain(over.iter()), |p| {
+            loaded.push(p.to_string());
+            Handle::default()
+        })
+        .unwrap();
+        assert!(matches!(v["Hair"], SlotValue::Color(_)));
+        assert!(matches!(v["Skin"], SlotValue::Texture(_)));
+        assert_eq!(loaded, ["tmp/skin.png"]);
+    }
+
+    #[test]
+    fn invalid_colour_is_an_error_not_ignored() {
+        let bad = map(&[("Skin", "#nothex")]);
+        assert!(slot_values(bad.iter(), |_| Handle::default()).is_err());
+    }
+
+    #[test]
+    fn relative_texture_paths_resolve_against_cwd() {
+        let cwd = std::env::current_dir().unwrap().to_string_lossy().trim_start_matches('/').to_string();
+        assert_eq!(texture_asset_path("a/b.png"), format!("{cwd}/a/b.png"));
+        assert_eq!(texture_asset_path("/a/b.png"), "a/b.png");
+    }
+}

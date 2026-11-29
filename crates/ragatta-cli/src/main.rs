@@ -1,6 +1,8 @@
 //! `ragatta-cli photo`: load a library + scene manifest, frame the Photo-Mode camera, capture a PNG.
 //! Every mutation goes through `History`/`reconcile()`, exactly like the GUI and the AI API.
 
+mod sheet;
+
 use clap::{Parser, Subcommand};
 use ragatta_core::{AppState, CutAnchorMode, Diff, History, RenderPassMode, load_library_file, load_scene_file};
 use ragatta_runtime::{CaptureEngine, CaptureRequest};
@@ -23,6 +25,11 @@ enum Cmd {
         /// Force Mesa llvmpipe (Lavapipe) for byte-identical output across machines.
         #[arg(long)]
         software: bool,
+    },
+    /// Print the NOTICE "Third-party assets" credit lines generated from the library's attribution fields.
+    Notice {
+        #[arg(long, default_value = "assets/library.json")]
+        library: PathBuf,
     },
     /// Capture many photos in one process: one `photo` argument line per line of the jobs file,
     /// sharing a single warm renderer (no per-photo Bevy startup).
@@ -51,6 +58,9 @@ enum Cmd {
         height: Option<u32>,
         #[arg(long)]
         software: bool,
+        /// Also write `contact-sheet.png` + `contact-sheet.html` (first --pass, every cut, start | end).
+        #[arg(long)]
+        sheet: bool,
     },
 }
 
@@ -146,13 +156,21 @@ fn prepare(a: PhotoArgs) -> Result<(AppState, CaptureRequest, u32), String> {
 
 fn run(cli: Cli) -> Result<serde_json::Value, String> {
     let is_batch = !matches!(cli.cmd, Cmd::Photo { .. });
+    if let Cmd::Notice { library } = &cli.cmd {
+        let assets = load_library_file(library).map_err(|e| e.to_string())?;
+        return Ok(serde_json::Value::String(ragatta_core::attribution_notice(&assets)));
+    }
+    let mut sheet_job = None;
     let (software, jobs) = match cli.cmd {
         Cmd::Photo { args, software } => (software, vec![args]),
-        Cmd::Cuts { library, scene, passes, out_dir, width, height, software } => {
+        Cmd::Cuts { library, scene, passes, out_dir, width, height, software, sheet } => {
             let doc = load_scene_file(&scene).map_err(|e| e.to_string())?;
             std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
             // No --pass: use the scene's own pass, named like an explicit one (never a "default" file name).
             let passes = if passes.is_empty() { vec![pass_tag(doc.render_pass).to_string()] } else { passes };
+            if sheet {
+                sheet_job = Some((out_dir.clone(), doc.cuts.iter().map(|c| c.id.clone()).collect::<Vec<_>>(), passes[0].clone()));
+            }
             let mut parsed = Vec::new();
             let mut seen = std::collections::HashSet::new();
             for cut in &doc.cuts {
@@ -193,6 +211,7 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
             }
             (software, parsed)
         }
+        Cmd::Notice { .. } => unreachable!("handled above"),
         Cmd::Batch { jobs, software } => {
             let text = std::fs::read_to_string(&jobs).map_err(|e| format!("{}: {e}", jobs.display()))?;
             let mut parsed = Vec::new();
@@ -222,12 +241,19 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
     for r in results {
         out.push(serde_json::to_value(r.map_err(|e| e.to_string())?).map_err(|e| e.to_string())?);
     }
+    if let Some((dir, ids, pass)) = sheet_job {
+        sheet::write(&dir, &ids, &pass)?;
+    }
     // `photo` keeps its single-object output; `batch` prints an array.
     Ok(if !is_batch { out.remove(0) } else { serde_json::Value::Array(out) })
 }
 
 fn main() -> ExitCode {
     match run(Cli::parse()) {
+        Ok(serde_json::Value::String(text)) => {
+            print!("{text}");
+            ExitCode::SUCCESS
+        }
         Ok(v) => {
             println!("{v}");
             ExitCode::SUCCESS

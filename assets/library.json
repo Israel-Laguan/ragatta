@@ -10,6 +10,11 @@
     "id": "CHAR-STUDENT-A",
     "kind": "Character",
     "name": "Student A (male rig)",
+    "attribution": {
+      "author": "lzyassoul",
+      "license": "CC Attribution",
+      "sourceUrl": "https://sketchfab.com/3d-models/human-models-set-malefemale-rigged-7311fcfdc03e4234900eeced42a1e669"
+    },
     "sourceUri": "../input/source/HumanModels.glb",
     "sourceNode": "Man (Rig)",
     "unitScale": 0.5,
@@ -79,6 +84,11 @@
     "id": "CHAR-STUDENT-B",
     "kind": "Character",
     "name": "Student B (female rig)",
+    "attribution": {
+      "author": "lzyassoul",
+      "license": "CC Attribution",
+      "sourceUrl": "https://sketchfab.com/3d-models/human-models-set-malefemale-rigged-7311fcfdc03e4234900eeced42a1e669"
+    },
     "sourceUri": "../input/source/HumanModels.glb",
     "sourceNode": "Woman (Rig)",
     "unitScale": 0.5,
@@ -138,6 +148,11 @@
     "id": "ENV-CLASSROOM-SKETCHFAB",
     "kind": "Environment",
     "name": "LowPoly Stylized Classroom (Sketchfab, Mumladze28, CC-BY)",
+    "attribution": {
+      "author": "Mumladze28",
+      "license": "CC Attribution",
+      "sourceUrl": "https://sketchfab.com/3d-models/lowpoly-stylized-classroom-35762c5a787e40c8b1daae410c1429de"
+    },
     "sourceUri": "../input/sketchfab/LowPoly-Stylized-Classroom-35762c5a/scene.gltf",
     "instancingMode": "InstancedStatic"
   },
@@ -145,6 +160,11 @@
     "id": "CHAR-SKETCHFAB-A",
     "kind": "Character",
     "name": "Game Ready low poly character tactical (Sketchfab, 1799danly, CC-BY)",
+    "attribution": {
+      "author": "DanlyVostok",
+      "license": "CC Attribution",
+      "sourceUrl": "https://sketchfab.com/3d-models/game-ready-low-poly-character-tactical-342501b0c84843a3a418319c31ea26fa"
+    },
     "sourceUri": "../input/sketchfab/Game-Ready-low-poly-character-tactical-342501b0/scene.gltf",
     "instancingMode": "CloneSkinned"
   },
@@ -152,6 +172,11 @@
     "id": "CHAR-SKETCHFAB-B",
     "kind": "Character",
     "name": "Rigged T-Pose Human Male (Sketchfab, mikealger, CC-BY)",
+    "attribution": {
+      "author": "Mike Alger",
+      "license": "CC Attribution",
+      "sourceUrl": "https://sketchfab.com/3d-models/rigged-t-pose-human-male-w-50-face-blendshapes-cc7e4596bcd145208a6992c757854c07"
+    },
     "sourceUri": "../input/sketchfab/Rigged-T-Pose-Human-Male-w-50-Face-Blendshapes-cc7e4596/scene.gltf",
     "instancingMode": "CloneSkinned"
   }

@@ -3584,6 +3584,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "cucumber",
+ "image",
  "ragatta-core",
  "ragatta-runtime",
  "serde_json",
