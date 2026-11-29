@@ -11,6 +11,18 @@ fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
+/// Percent-encode one file name as a relative URL (`./` keeps it from being read as a scheme; `#`, `?` stay literal).
+fn url_file(s: &str) -> String {
+    let mut out = String::from("./");
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
 /// Rows = cuts in order, columns = start, end; images are `<id>-<anchor>-<pass>.png` in `dir`.
 pub fn write(dir: &Path, cut_ids: &[String], pass: &str) -> Result<(), String> {
     let mut thumbs: Vec<[RgbaImage; 2]> = Vec::new();
@@ -44,7 +56,7 @@ pub fn write(dir: &Path, cut_ids: &[String], pass: &str) -> Result<(), String> {
         let e = esc(id);
         html += &format!("<tr><td colspan=2><b>{e}</b></td></tr>\n<tr>");
         for anchor in ["start", "end"] {
-            let f = format!("{e}-{anchor}-{}.png", esc(pass));
+            let f = esc(&url_file(&format!("{id}-{anchor}-{pass}.png")));
             html += &format!("<td><a href=\"{f}\"><img src=\"{f}\" alt=\"{e} {anchor}\"></a><br>{anchor}</td>");
         }
         html += "</tr>\n";
@@ -70,7 +82,8 @@ mod tests {
         let sheet = image::open(dir.path().join("contact-sheet.png")).unwrap();
         assert_eq!((sheet.width(), sheet.height()), (2 * 480 + 24, 2 * 270 + 3 * 8));
         let html = std::fs::read_to_string(dir.path().join("contact-sheet.html")).unwrap();
-        assert!(html.contains("a&amp;b-start-pbr.png") && !html.contains("a&b-"));
+        assert!(html.contains("./a%26b-start-pbr.png") && html.contains("<b>a&amp;b</b>") && !html.contains("a&b-"));
+        assert_eq!(url_file("javascript:x#?.png"), "./javascript%3Ax%23%3F.png");
     }
 
     #[test]

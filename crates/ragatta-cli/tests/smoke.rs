@@ -244,6 +244,13 @@ fn texture_material_override_changes_the_render_deterministically() {
     assert_eq!(a["sha256"], b["sha256"], "textured render must be byte-identical across cold runs");
     assert_ne!(a["sha256"], base["sha256"], "a texture override must change the render");
 
+    // `#` in a file name is literal, not asset-label syntax (a trailing `#` used to panic the render thread).
+    let hash_tex = d.path().join("skin#v2.png");
+    std::fs::copy(&tex, &hash_tex).unwrap();
+    let hashed = manifest_with_skin(d.path(), "hash.json", &hash_tex.display().to_string());
+    let h = photo_scene(&hashed, &d.path().join("hash.png"), &args).unwrap();
+    assert_eq!(h["sha256"], a["sha256"], "skin#v2.png must load like skin.png");
+
     // Relative paths resolve against the CLI's working directory (ROOT).
     let rel_tex = manifest_with_skin(d.path(), "rel.json", &pathdiff(&tex));
     let c = photo_scene(&rel_tex, &d.path().join("c.png"), &args).unwrap();

@@ -217,7 +217,13 @@ impl Studio {
                     BTreeMap::new()
                 } else {
                     slot_values(a.material_slots.iter().chain(p.material_overrides.iter()), |tex| {
-                        resident.entry(tex.to_string()).or_insert_with(|| server.load::<Image>(tex.to_string()).untyped()).clone().typed()
+                        // A PathBuf is never parsed for `#label` syntax. A failed handle is reloaded so a fixed file is retried.
+                        let load = || server.load::<Image>(std::path::PathBuf::from(tex)).untyped();
+                        let h = resident.entry(tex.to_string()).or_insert_with(load);
+                        if matches!(server.load_state(&*h), LoadState::Failed(_)) {
+                            *h = load();
+                        }
+                        h.clone().typed()
                     })?
                 };
                 let named = p.pose_or_anim.as_ref().and_then(|id| a.poses.get(id));
