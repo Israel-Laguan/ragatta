@@ -208,9 +208,11 @@
       "id": "T-009",
       "type": "task",
       "title": "Material slot overrides for texture URIs (only #hex is applied now)",
-      "status": "backlog",
+      "status": "review",
       "milestone": "M-002",
-      "notes": [],
+      "notes": [
+        "2026-11-29: Slot values: '#hex' = colour, anything else = texture file (base colour, tint reset to white). Relative paths resolve against the CWD, absolute paths work too. Invalid colour or missing/undecodable texture is now an error (was silently ignored). Masks skip textures. studio.rs split: 333 -> 245 lines + studio/util.rs + studio/gltf_apply.rs. Refactor check: pbr and mask SHA-256 of the example scene identical before and after (llvmpipe). Not done: texture URIs inside AssetDef.material_slots are parsed the same way but untested; no sampler/UV-wrap options; only base colour."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },

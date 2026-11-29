@@ -26,6 +26,12 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+mod gltf_apply;
+mod util;
+
+use gltf_apply::PendingGltf;
+use util::{hex_color, mask_color, slot_values};
+
 const MAX_LOAD_FRAMES: u32 = 2000;
 // S-004: the first two frames compile pipelines; one settle frame is byte-identical on every cut tested. 0 renders an empty frame.
 const SETTLE_FRAMES: u32 = 1;
@@ -35,50 +41,12 @@ const MAX_CAPTURE_FRAMES: u32 = 30;
 #[derive(Component)]
 struct Projected;
 
-/// A glTF placement whose node-selection / pose / materials still need applying after spawn.
-#[derive(Component)]
-struct PendingGltf {
-    handle: UntypedHandle,
-    source_node: Option<String>,
-    pose: BTreeMap<String, Vec3Arr>,
-    root_offset: Vec3Arr,
-    colors: BTreeMap<String, Color>,
-    mask: Option<Color>,
-}
-
 type Captured = Arc<Mutex<Option<Result<Vec<u8>, String>>>>;
 
 pub struct Studio {
     apps: SubApps,
     /// Residency cache: one handle per source file keeps it loaded across captures.
     resident: HashMap<String, UntypedHandle>,
-}
-
-fn hex_color(s: &str) -> Option<Color> {
-    Srgba::hex(s.trim_start_matches('#')).ok().map(Color::Srgba)
-}
-
-/// Stable per-placement colour for the semantic mask pass.
-fn mask_color(id: &str) -> Color {
-    let h = sha256_hex(id.as_bytes());
-    let b = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap_or(0) | 0x40;
-    Color::srgb_u8(b(0), b(2), b(4))
-}
-
-fn euler_deg(r: Vec3Arr) -> Quat {
-    Quat::from_euler(EulerRot::XYZ, r[0].to_radians(), r[1].to_radians(), r[2].to_radians())
-}
-
-fn descendants(world: &World, root: Entity) -> Vec<Entity> {
-    let mut out = Vec::new();
-    let mut stack = vec![root];
-    while let Some(e) = stack.pop() {
-        if let Some(children) = world.get::<Children>(e) {
-            stack.extend(children.iter());
-        }
-        out.push(e);
-    }
-    out
 }
 
 impl Studio {
@@ -115,7 +83,7 @@ impl Studio {
         }
         let scene = state.active_scene().ok_or(RuntimeError::NoActiveScene)?;
         let mask = req.pass == RenderPassMode::SemanticMask;
-        let target = self.rebuild(state, scene, req, mask);
+        let target = self.rebuild(state, scene, req, mask)?;
 
         let mut frames = 0;
         while !self.apply_ready_gltfs()? {
@@ -153,7 +121,7 @@ impl Studio {
         Err(RuntimeError::Timeout("screenshot readback".into()))
     }
 
-    fn rebuild(&mut self, state: &AppState, scene: &SceneDoc, req: &CaptureRequest, mask: bool) -> Handle<Image> {
+    fn rebuild(&mut self, state: &AppState, scene: &SceneDoc, req: &CaptureRequest, mask: bool) -> Result<Handle<Image>, RuntimeError> {
         let world = self.world();
         let old: Vec<Entity> = world.query_filtered::<Entity, With<Projected>>().iter(world).collect();
         for e in old {
@@ -207,12 +175,12 @@ impl Studio {
         }
 
         for p in state.effective_placements().into_iter().filter(|p| p.visible) {
-            self.spawn_placement(state.library.get(&p.asset_id), &p, mask);
+            self.spawn_placement(state.library.get(&p.asset_id), &p, mask)?;
         }
-        target
+        Ok(target)
     }
 
-    fn spawn_placement(&mut self, asset: Option<&AssetDef>, p: &Placement, mask: bool) {
+    fn spawn_placement(&mut self, asset: Option<&AssetDef>, p: &Placement, mask: bool) -> Result<(), RuntimeError> {
         let t = &p.transform;
         let tf =
             Transform { translation: Vec3::from(t.pos), rotation: Quat::from_euler(EulerRot::XYZ, t.rot[0], t.rot[1], t.rot[2]), scale: Vec3::from(t.scale) };
@@ -242,9 +210,16 @@ impl Studio {
                 let path = a.source_uri.trim_start_matches('/').to_string();
                 let handle: Handle<_> = world.resource::<AssetServer>().load(GltfAssetLabel::Scene(0).from_asset(path.clone()));
                 self.resident.entry(path).or_insert_with(|| handle.clone().untyped());
-                let mut colors: BTreeMap<String, Color> = a.material_slots.iter().filter_map(|(k, v)| Some((k.clone(), hex_color(v)?))).collect();
-                // shortcut: only `#hex` overrides are applied; texture-URI overrides land with Phase 2 material slots.
-                colors.extend(p.material_overrides.iter().filter_map(|(k, v)| Some((k.clone(), hex_color(v)?))));
+                let server = world.resource::<AssetServer>().clone();
+                let resident = &mut self.resident;
+                // Masks are flat colours: skip slot parsing and texture loads.
+                let colors = if mask {
+                    BTreeMap::new()
+                } else {
+                    slot_values(a.material_slots.iter().chain(p.material_overrides.iter()), |tex| {
+                        resident.entry(tex.to_string()).or_insert_with(|| server.load::<Image>(tex.to_string()).untyped()).clone().typed()
+                    })?
+                };
                 let named = p.pose_or_anim.as_ref().and_then(|id| a.poses.get(id));
                 let pose = named.map(|np| np.bone_overrides.clone()).unwrap_or_default();
                 let root_offset = named.map(|np| np.root_offset).unwrap_or_default();
@@ -265,69 +240,6 @@ impl Studio {
                 });
             }
         }
-    }
-
-    /// Applies node selection, pose and materials to glTF placements whose scene has spawned.
-    /// Returns true once none are pending.
-    fn apply_ready_gltfs(&mut self) -> Result<bool, RuntimeError> {
-        let world = self.world();
-        let pending: Vec<Entity> = world.query_filtered::<Entity, With<PendingGltf>>().iter(world).collect();
-        let mut all_done = true;
-        for root in pending {
-            let p = world.get::<PendingGltf>(root).expect("queried");
-            if let LoadState::Failed(err) = world.resource::<AssetServer>().load_state(&p.handle) {
-                return Err(RuntimeError::Asset(err.to_string()));
-            }
-            let all = descendants(world, root);
-            let named = |w: &World, name: &str| all.iter().copied().find(|&e| w.get::<Name>(e).is_some_and(|n| n.as_str() == name));
-            let node = match &p.source_node {
-                Some(n) => named(world, n),
-                None => (all.len() > 1).then_some(root),
-            };
-            let Some(node) = node else {
-                all_done = false;
-                continue;
-            };
-            let PendingGltf { pose, root_offset, colors, mask, source_node, .. } = world.entity_mut(root).take::<PendingGltf>().expect("queried");
-
-            if source_node.is_some() {
-                let parent = world.get::<ChildOf>(node).map(|c| c.parent());
-                let siblings: Vec<Entity> =
-                    parent.and_then(|pa| world.get::<Children>(pa)).map(|c| c.iter().filter(|&e| e != node).collect()).unwrap_or_default();
-                for s in siblings {
-                    world.entity_mut(s).insert(Visibility::Hidden);
-                }
-                // The placement transform positions the model; keep its authored height/scale.
-                if let Some(mut t) = world.get_mut::<Transform>(node) {
-                    t.translation.x = 0.0;
-                    t.translation.z = 0.0;
-                }
-            }
-            if let Some(mut t) = world.get_mut::<Transform>(node) {
-                t.translation += Vec3::from(root_offset);
-            }
-            for &e in &all {
-                let joint = world.get::<Name>(e).and_then(|n| pose.get(n.as_str())).copied();
-                if let (Some(r), Some(mut t)) = (joint, world.get_mut::<Transform>(e)) {
-                    t.rotation *= euler_deg(r);
-                }
-                let slot = world.get::<GltfMaterialName>(e).map(|m| m.0.clone());
-                let current = world.get::<MeshMaterial3d<StandardMaterial>>(e).map(|m| m.0.clone());
-                let Some(current) = current else { continue };
-                let color = mask.or_else(|| slot.and_then(|s| colors.get(&s).copied()));
-                if let Some(color) = color {
-                    let mut mats = world.resource_mut::<Assets<StandardMaterial>>();
-                    let mut m = mats.get(&current).cloned().unwrap_or_default();
-                    m.base_color = color;
-                    m.unlit = mask.is_some();
-                    if mask.is_some() {
-                        m.base_color_texture = None;
-                    }
-                    let h = mats.add(m);
-                    world.entity_mut(e).insert(MeshMaterial3d(h));
-                }
-            }
-        }
-        Ok(all_done)
+        Ok(())
     }
 }
