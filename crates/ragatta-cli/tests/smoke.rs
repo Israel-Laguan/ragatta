@@ -5,6 +5,15 @@ use std::process::Command;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
+/// The CC-BY test model is not committed (see .gitignore); render tests skip without it.
+fn skip_without_assets() -> bool {
+    let missing = !std::path::Path::new(ROOT).join("input/source/HumanModels.glb").exists();
+    if missing {
+        eprintln!("SKIP: input/source/HumanModels.glb is not present");
+    }
+    missing
+}
+
 /// Runs a capture; `None` when no Vulkan adapter is available (test is skipped).
 fn photo(out: &Path, extra: &[&str]) -> Option<serde_json::Value> {
     photo_scene("docs/schemas/scene-manifest.example.json", out, extra)
@@ -30,6 +39,9 @@ fn photo_scene(scene: &str, out: &Path, extra: &[&str]) -> Option<serde_json::Va
 
 #[test]
 fn cli_captures_deterministic_photos() {
+    if skip_without_assets() {
+        return;
+    }
     let d = tempfile::tempdir().unwrap();
     let cam = ["--cut", "CUT-02", "--pos=-2.0,1.3,2.5", "--focal", "85", "--pass", "pbr"];
     let Some(a) = photo(&d.path().join("a.png"), &cam) else { return };
@@ -48,6 +60,9 @@ fn cli_captures_deterministic_photos() {
 
 #[test]
 fn cli_rejects_unimplemented_pass_and_bad_camera() {
+    if skip_without_assets() {
+        return;
+    }
     let d = tempfile::tempdir().unwrap();
     for (args, needle) in [(&["--pass", "cel"][..], "not implemented"), (&["--focal", "0"][..], "invalid camera")] {
         let o = Command::new(env!("CARGO_BIN_EXE_ragatta-cli"))
@@ -69,6 +84,9 @@ fn cli_rejects_unimplemented_pass_and_bad_camera() {
 
 #[test]
 fn batch_matches_single_photos() {
+    if skip_without_assets() {
+        return;
+    }
     let d = tempfile::tempdir().unwrap();
     let scene = "--scene docs/schemas/scene-manifest.example.json --width 320 --height 180 --cut CUT-02";
     let (a, b) = (d.path().join("a.png"), d.path().join("b.png"));
@@ -108,6 +126,9 @@ fn cuts(scene: &str, out_dir: &Path) -> std::process::Output {
 
 #[test]
 fn cuts_renders_every_cut_anchor_in_one_run() {
+    if skip_without_assets() {
+        return;
+    }
     let d = tempfile::tempdir().unwrap();
     let scene = manifest_with_distinct_end(d.path(), "CUT-02");
     let o = cuts(&scene, d.path());
@@ -131,6 +152,9 @@ fn cuts_renders_every_cut_anchor_in_one_run() {
 
 #[test]
 fn cuts_rejects_cut_id_that_escapes_out_dir() {
+    if skip_without_assets() {
+        return;
+    }
     let d = tempfile::tempdir().unwrap();
     let scene = manifest_with_distinct_end(d.path(), "../escaped");
     let out = d.path().join("out");

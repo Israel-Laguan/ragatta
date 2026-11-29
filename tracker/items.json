@@ -502,7 +502,8 @@
       "status": "review",
       "milestone": "M-002",
       "notes": [
-        "2026-11-29: Added .github/workflows/ci.yml (lint: fmt+clippy -D warnings; test: cargo test --workspace on llvmpipe via mesa-vulkan-drivers; coverage: cargo-llvm-cov, lcov artifact + job summary). Gherkin via cucumber 0.23 (ragatta-cli/tests/cucumber.rs + tests/features/cli.feature, 4 scenarios/17 steps). rustfmt.toml added (width 160, Max heuristics) + one formatting commit. Local: fmt clean, clippy --all-targets -D warnings clean, cargo test --workspace all pass. Workflow itself NOT run yet (needs push); coverage not measured locally (cargo-llvm-cov not installed, disk 1.9G)."
+        "2026-11-29: Added .github/workflows/ci.yml (lint: fmt+clippy -D warnings; test: cargo test --workspace on llvmpipe via mesa-vulkan-drivers; coverage: cargo-llvm-cov, lcov artifact + job summary). Gherkin via cucumber 0.23 (ragatta-cli/tests/cucumber.rs + tests/features/cli.feature, 4 scenarios/17 steps). rustfmt.toml added (width 160, Max heuristics) + one formatting commit. Local: fmt clean, clippy --all-targets -D warnings clean, cargo test --workspace all pass. Workflow itself NOT run yet (needs push); coverage not measured locally (cargo-llvm-cov not installed, disk 1.9G).",
+        "2026-11-29: CI run 46287366391 failed: input/source/HumanModels.glb is gitignored, so ragatta-api smoke (and cli) render tests had no asset. Owner chose: tests skip when the glb is absent (SKIP message), cucumber main returns early too. Verified locally with the glb hidden: workspace tests pass with SKIPs. CI therefore will not exercise rendering until the asset is available (e.g. commit the 6.1 MB CC-BY glb)."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"

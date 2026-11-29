@@ -8,6 +8,15 @@ use std::process::{Child, Command, Stdio};
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
+/// The CC-BY test model is not committed (see .gitignore); render tests skip without it.
+fn skip_without_assets() -> bool {
+    let missing = !std::path::Path::new(ROOT).join("input/source/HumanModels.glb").exists();
+    if missing {
+        eprintln!("SKIP: input/source/HumanModels.glb is not present");
+    }
+    missing
+}
+
 struct Server(Child);
 impl Drop for Server {
     fn drop(&mut self) {
@@ -58,6 +67,9 @@ fn http(addr: &str, method: &str, path: &str, body: Option<Value>) -> (u16, Valu
 
 #[test]
 fn rest_load_move_capture_deterministic() {
+    if skip_without_assets() {
+        return;
+    }
     let d = tempfile::tempdir().unwrap();
     let mut srv = spawn(d.path(), &["--rest", "127.0.0.1:0"]);
     let mut err = BufReader::new(srv.0.stderr.take().unwrap());
@@ -127,6 +139,9 @@ fn rest_load_move_capture_deterministic() {
 
 #[test]
 fn mcp_stdio_lists_tools_and_captures() {
+    if skip_without_assets() {
+        return;
+    }
     let d = tempfile::tempdir().unwrap();
     let mut srv = spawn(d.path(), &["--mcp-stdio", "--scene", "docs/schemas/scene-manifest.example.json"]);
     let mut stdin = srv.0.stdin.take().unwrap();

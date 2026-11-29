@@ -150,5 +150,8 @@ fn no_escape(w: &mut CliWorld) {
 
 #[tokio::main]
 async fn main() {
+    if !Path::new(ROOT).join("input/source/HumanModels.glb").exists() {
+        return eprintln!("SKIP: input/source/HumanModels.glb is not present");
+    }
     CliWorld::run(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/features")).await;
 }
