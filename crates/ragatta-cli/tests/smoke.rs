@@ -447,3 +447,35 @@ fn fixture_model_path_with_a_hash_is_not_parsed_as_a_label() {
     }
     assert!(o.status.success(), "model path with `#` failed: {stderr}");
 }
+
+/// F-002 accuracy: the encoded value is exactly `1 - distance / 30 m` (no fog-start offset). The builtin room's back wall
+/// front face is 4.45 m from a camera at z=0 looking straight at it, so the centre pixel is known without any external asset.
+#[test]
+fn depth_value_matches_the_documented_encoding() {
+    let d = tempfile::tempdir().unwrap();
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(Path::new(ROOT).join("assets/test/scene.json")).unwrap()).unwrap();
+    m["placements"] = serde_json::json!({ "room": { "id": "room", "assetId": "ENV-CLASSROOM-LOWPOLY", "transform": { "pos": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } } });
+    let scene = d.path().join("room.json");
+    std::fs::write(&scene, m.to_string()).unwrap();
+    let out = d.path().join("d.png");
+    let o = Command::new(env!("CARGO_BIN_EXE_ragatta-cli"))
+        .current_dir(ROOT)
+        .args(["photo", "--software", "--width", "160", "--height", "90", "--pass", "depth", "--pos=0,2,0", "--target=0,2,-4.5", "--scene"])
+        .arg(&scene)
+        .arg("--out")
+        .arg(&out)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    if stderr.contains("render engine unavailable") {
+        return;
+    }
+    assert!(o.status.success(), "{stderr}");
+    let v = image::open(&out).unwrap().to_luma16().get_pixel(80, 45)[0];
+    let expected = ((1.0 - 4.45 / 30.0) * 65535.0_f64).round() as i32;
+    assert!(
+        (i32::from(v) - expected).abs() <= 45,
+        "centre pixel {v}, expected {expected} (1 - 4.45/30); a fog start of 0.05 would give {}",
+        ((30.0 - 4.45) / 29.95 * 65535.0_f64).round()
+    );
+}

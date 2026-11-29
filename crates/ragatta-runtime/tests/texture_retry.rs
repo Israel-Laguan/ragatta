@@ -25,7 +25,8 @@ fn failed_texture_is_retried_when_the_file_appears() {
     let engine = CaptureEngine::spawn(24);
     let req = |name: &str| CaptureRequest { width: 160, height: 90, pass: ragatta_core::RenderPassMode::PbrLit, out_path: dir.path().join(name) };
     let first = engine.capture(state.clone(), req("a.png"));
-    if let Err(RuntimeError::EngineDied(m)) = &first {
+    // Only a failed start skips; a render thread that dies during the capture must fail this test.
+    if let Err(RuntimeError::EngineUnavailable(m)) = &first {
         eprintln!("SKIP: no render engine: {m}");
         return engine.shutdown();
     }

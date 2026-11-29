@@ -617,6 +617,18 @@
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
+    },
+    {
+      "id": "B-007",
+      "type": "bug",
+      "title": "PR #3 review (CodeRabbit): bind-pose frame and non-joint parents, depth fog start vs documented encoding, EngineDied skip in retry test, example manifest prerequisites",
+      "status": "done",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: PR #3 CodeRabbit review, each finding checked against the code. (1) bind frame: valid. Bevy skins with joint_global * IBM and ignores the mesh node transform (bevy_pbr 0.20.1 skin.rs:410), so the frame is now the global of the skeleton root joint's parent, not the mesh node; the old mesh_global happened to equal it on the fixtures. Fixture pbr differs by 1 of 153600 pixels (float order), visually identical. (2) non-joint parent: valid. Globals are now computed from local Transforms with joints at their new globals (no stale GlobalTransform); root joints are found through all ancestors. 4 unit tests (stale parents, mesh offset, plain node between joints, armature frame). (3) depth fog: valid. bevy_pbr fog.wesl linear is (end-d)/(end-start), so start 0.05 gave 55907 where 1-4.45/30 is 55814; fog start is now 0.0. New smoke test measures the builtin room's back wall (4.45 m) against the documented encoding, tolerance 45 LSB; mutation with start 0.05 fails it. (4) EngineDied skip: valid. New RuntimeError::EngineUnavailable for a failed start (same 'render engine unavailable' text, so the other tests' skips are unchanged); EngineDied is now only 'render thread exited: ...'; the retry test skips only on EngineUnavailable. (5) example prerequisites: valid, kept the Sketchfab classroom (T-010 intent) and documented the gitignored models, the download command, and the self-contained assets/test fixture scene in README. Found while testing: a scene with no glTF placement rendered only the background (1 settle frame is not enough when there is no load wait), so the builtin room never drew in any test; such scenes now settle 2 frames (unchanged for glTF scenes). Pre-existing, now covered by the depth test."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
     }
   ]
 }

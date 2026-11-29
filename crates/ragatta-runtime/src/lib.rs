@@ -37,7 +37,7 @@ impl CaptureEngine {
                 while let Ok(Some((state, req, reply))) = rx.recv() {
                     let result = match &mut studio {
                         Ok(s) => s.seek_and_settle(&state, &req),
-                        Err(msg) => Err(RuntimeError::EngineDied(msg.clone())),
+                        Err(msg) => Err(RuntimeError::EngineUnavailable(msg.clone())),
                     };
                     let _ = reply.send(result);
                 }
@@ -48,7 +48,7 @@ impl CaptureEngine {
 
     /// Stop the render thread and wait for the GPU device to be torn down.
     /// Call before process exit: exiting while Vulkan is live can segfault in the driver.
-    /// Idempotent; later captures return `EngineDied`.
+    /// Idempotent; later captures return `EngineDied`. A failed start surfaces as `EngineUnavailable`.
     pub fn shutdown(&self) {
         let _ = self.tx.send(None);
         if let Some(h) = self.thread.lock().unwrap().take() {
@@ -61,7 +61,7 @@ impl CaptureEngine {
         if !(16..=8192).contains(&req.width) || !(16..=8192).contains(&req.height) {
             return Err(RuntimeError::InvalidSize(req.width, req.height));
         }
-        let died = || RuntimeError::EngineDied("render thread exited".into());
+        let died = || RuntimeError::EngineDied("the render thread is gone".into());
         let (rtx, rrx) = mpsc::channel();
         self.tx.send(Some((state, req, rtx))).map_err(|_| died())?;
         rrx.recv().map_err(|_| died())?

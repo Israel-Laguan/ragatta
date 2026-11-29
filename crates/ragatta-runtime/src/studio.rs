@@ -38,6 +38,8 @@ use util::{hex_color, mask_color, resolve_bones, slot_values};
 const MAX_LOAD_FRAMES: u32 = 2000;
 // S-004: the first two frames compile pipelines; one settle frame is byte-identical on every cut tested. 0 renders an empty frame.
 const SETTLE_FRAMES: u32 = 1;
+// A scene with no glTF placement skips the load wait, so its meshes reach the GPU one frame later: 1 settle frame renders only the background.
+const SETTLE_FRAMES_NO_GLTF: u32 = 2;
 const MAX_CAPTURE_FRAMES: u32 = 30;
 // Depth pass: 16-bit grey PNG, value = 1 - distance / DEPTH_FAR_M (near white, far black), linear. Ray distance from the eye, not view-space z.
 // shortcut: fixed 30 m range (~0.5 mm per level); make it per-scene if a scene is larger.
@@ -119,7 +121,7 @@ impl Studio {
             }
             self.update();
         }
-        for _ in 0..SETTLE_FRAMES {
+        for _ in 0..(if frames == 0 { SETTLE_FRAMES_NO_GLTF } else { SETTLE_FRAMES }) {
             self.update();
         }
 
@@ -190,7 +192,7 @@ impl Studio {
             Projected,
         ));
         if req.pass == RenderPassMode::Depth {
-            camera.insert(DistanceFog { color: Color::BLACK, falloff: FogFalloff::Linear { start: 0.05, end: DEPTH_FAR_M }, ..default() });
+            camera.insert(DistanceFog { color: Color::BLACK, falloff: FogFalloff::Linear { start: 0.0, end: DEPTH_FAR_M }, ..default() });
         }
 
         if !mask {

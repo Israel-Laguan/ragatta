@@ -23,7 +23,18 @@ cargo run -p ragatta-api -- --rest 127.0.0.1:7878 --scene docs/schemas/scene-man
 cargo run -p ragatta-api -- --mcp-stdio --scene docs/schemas/scene-manifest.example.json            # MCP
 ```
 
-The library lives in `assets/library.json`. Render passes: `pbr`, `mask`, `depth` (16-bit grey PNG, near white, linear over 30 m) and `cel` (two-tone shade + outline, composed on the CPU from the pbr, depth and mask renders, so about 2x the cost of one pass).
+The library lives in `assets/library.json`. Render passes: `pbr`, `mask`, `depth` (16-bit grey PNG, near white, linear over 30 m) and `cel` (two-tone shade + outline, composed on the CPU from the pbr, depth and mask renders: about 1.5x the time of `pbr` on llvmpipe, about the same on an Intel iGPU).
+
+**Models the example needs.** `/input` is gitignored, so a clean checkout does not have them:
+- `input/source/HumanModels.glb`: the two student characters (Sketchfab "Human Models Set - Male/Female (Rigged)" by lzyassoul, CC Attribution).
+- `input/sketchfab/LowPoly-Stylized-Classroom-35762c5a/scene.gltf`: the classroom, CC Attribution. Fetch it with `python3 tools/sketchfab/sketchfab_dl.py https://sketchfab.com/3d-models/lowpoly-stylized-classroom-35762c5a787e40c8b1daae410c1429de` (needs a personal Sketchfab API token, see [tools/sketchfab/README.md](tools/sketchfab/README.md)).
+
+Without them, use the self-contained fixture scene (two CC-BY test figures committed under `assets/test/`, see its `ATTRIBUTION.md`):
+
+```bash
+cargo run -p ragatta-cli -- photo --library assets/test/test-library.json --scene assets/test/scene.json \
+  --pass cel --software --out renders/fixture.png
+```
 
 All cuts in one process (warm renderer): `ragatta-cli cuts --scene <manifest> --pass pbr --pass mask --out-dir renders/all --software`; arbitrary job lists: `ragatta-cli batch jobs.txt`.
 

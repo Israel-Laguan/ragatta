@@ -40,7 +40,11 @@ pub enum RuntimeError {
     Encode(String),
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
+    /// The render engine could not start (no GPU adapter, init panic).
     #[error("render engine unavailable: {0}")]
+    EngineUnavailable(String),
+    /// The render thread stopped after it started (panic during a capture, or after `shutdown`).
+    #[error("render thread exited: {0}")]
     EngineDied(String),
 }
 
