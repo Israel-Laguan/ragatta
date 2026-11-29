@@ -233,14 +233,18 @@ fn run_sequence(
         };
         for &pass in &passes {
             let out_path = out_dir.join(format!("{cut}-{frame:05}-{}.png", pass.tag()));
-            results.push(engine.capture(at.clone(), CaptureRequest { width: width.unwrap_or(w), height: height.unwrap_or(h), pass, out_path }));
+            // Stop at the first failure: later frames would each wait out their own timeout.
+            match engine.capture(at.clone(), CaptureRequest { width: width.unwrap_or(w), height: height.unwrap_or(h), pass, out_path }) {
+                Ok(r) => results.push(r),
+                Err(e) => {
+                    engine.shutdown();
+                    return Err(e.to_string());
+                }
+            }
         }
     }
     engine.shutdown();
-    let out = results
-        .into_iter()
-        .map(|r| r.map_err(|e| e.to_string()).and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())))
-        .collect::<Result<Vec<_>, _>>()?;
+    let out = results.into_iter().map(|r| serde_json::to_value(r).map_err(|e| e.to_string())).collect::<Result<Vec<_>, _>>()?;
     Ok(serde_json::Value::Array(out))
 }
 
