@@ -85,3 +85,26 @@ fn batch_matches_single_photos() {
     assert_eq!(r[0]["sha256"], single["sha256"], "warm batch capture must equal a cold single photo");
     assert_ne!(r[0]["sha256"], r[1]["sha256"]);
 }
+
+#[test]
+fn cuts_renders_every_cut_anchor_in_one_run() {
+    let d = tempfile::tempdir().unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_ragatta-cli"))
+        .current_dir(ROOT)
+        .args(["cuts", "--scene", "docs/schemas/scene-manifest.example.json", "--software", "--pass", "pbr", "--width", "320", "--height", "180", "--out-dir"])
+        .arg(d.path())
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    if stderr.contains("render engine unavailable") {
+        return eprintln!("SKIP: no Vulkan adapter: {stderr}");
+    }
+    assert!(o.status.success(), "cuts failed: {stderr}");
+    let r: Vec<serde_json::Value> = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(r.len(), 4, "2 cuts x start/end");
+    for f in ["CUT-01-start-pbr.png", "CUT-01-end-pbr.png", "CUT-02-start-pbr.png", "CUT-02-end-pbr.png"] {
+        assert!(d.path().join(f).exists(), "{f}");
+    }
+    let single = photo(&d.path().join("s.png"), &["--cut", "CUT-02", "--anchor", "end", "--pass", "pbr"]).unwrap();
+    assert_eq!(r[3]["sha256"], single["sha256"], "warm cuts capture must equal a cold single photo");
+}

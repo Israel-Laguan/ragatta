@@ -25,6 +25,8 @@ cargo run -p ragatta-api -- --mcp-stdio --scene docs/schemas/scene-manifest.exam
 
 The library lives in `assets/library.json`. Render passes implemented so far are `pbr` and `mask`. `cel` and `depth` return a structured "not implemented" error.
 
+All cuts in one process (warm renderer): `ragatta-cli cuts --scene <manifest> --pass pbr --pass mask --out-dir renders/all --software`; arbitrary job lists: `ragatta-cli batch jobs.txt`.
+
 ## Documentation Index
 
 | Document | Contents |

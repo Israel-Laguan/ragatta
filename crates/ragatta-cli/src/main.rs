@@ -32,6 +32,26 @@ enum Cmd {
         #[arg(long)]
         software: bool,
     },
+    /// Capture every cut (start and end anchors) of a scene in one process, one warm renderer.
+    /// Files: `<out-dir>/<CUT>-<start|end>-<pass>.png`.
+    Cuts {
+        #[arg(long, default_value = "assets/library.json")]
+        library: PathBuf,
+        #[arg(long)]
+        scene: PathBuf,
+        /// One or more of pbr | mask (repeat the flag); default: the scene's renderPass.
+        #[arg(long = "pass")]
+        passes: Vec<String>,
+        #[arg(long)]
+        out_dir: PathBuf,
+        /// Default: the scene's renderWidth/renderHeight.
+        #[arg(long)]
+        width: Option<u32>,
+        #[arg(long)]
+        height: Option<u32>,
+        #[arg(long)]
+        software: bool,
+    },
 }
 
 #[derive(Parser)]
@@ -115,9 +135,34 @@ fn prepare(a: PhotoArgs) -> Result<(AppState, CaptureRequest, u32), String> {
 }
 
 fn run(cli: Cli) -> Result<serde_json::Value, String> {
-    let is_batch = matches!(cli.cmd, Cmd::Batch { .. });
+    let is_batch = !matches!(cli.cmd, Cmd::Photo { .. });
     let (software, jobs) = match cli.cmd {
         Cmd::Photo { args, software } => (software, vec![args]),
+        Cmd::Cuts { library, scene, passes, out_dir, width, height, software } => {
+            let doc = load_scene_file(&scene).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
+            let passes = if passes.is_empty() { vec![None] } else { passes.into_iter().map(Some).collect() };
+            let mut parsed = Vec::new();
+            for cut in &doc.cuts {
+                for anchor in ["start", "end"] {
+                    for pass in &passes {
+                        let tag = pass.as_deref().unwrap_or("default");
+                        let out = out_dir.join(format!("{}-{anchor}-{tag}.png", cut.id));
+                        let mut argv: Vec<std::ffi::OsString> = vec!["photo".into(), "--library".into(), library.clone().into(), "--scene".into(), scene.clone().into(), "--cut".into(), cut.id.to_string().into(), "--anchor".into(), anchor.into(), "--out".into(), out.into()];
+                        for (flag, v) in [("--width", width), ("--height", height)] {
+                            if let Some(v) = v {
+                                argv.extend([flag.into(), v.to_string().into()]);
+                            }
+                        }
+                        if let Some(p) = pass {
+                            argv.extend(["--pass".into(), p.into()]);
+                        }
+                        parsed.push(PhotoArgs::try_parse_from(argv).map_err(|e| e.to_string())?);
+                    }
+                }
+            }
+            (software, parsed)
+        }
         Cmd::Batch { jobs, software } => {
             let text = std::fs::read_to_string(&jobs).map_err(|e| format!("{}: {e}", jobs.display()))?;
             let mut parsed = Vec::new();

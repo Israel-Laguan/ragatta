@@ -261,9 +261,11 @@
       "id": "T-013",
       "type": "task",
       "title": "Set up git (the project is not a repo yet) and a target/ cleanup policy (target/ reached 9.7 GB)",
-      "status": "doing",
+      "status": "review",
       "milestone": "M-002",
-      "notes": [],
+      "notes": [
+        "2026-11-29: git init (main) + initial commit; .gitignore adds target/ (any depth), input/, __pycache__, spikes out/; tools/clean-targets.sh (dry-run default, never touches ./target); README Disk hygiene section. Not deleted: spikes/s002-kiss3d/target (1.6G) pending owner OK."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
@@ -422,7 +424,7 @@
       "id": "T-023",
       "type": "task",
       "title": "CLI batch mode: render every cut (start and end) in one run instead of one process per photo",
-      "status": "backlog",
+      "status": "doing",
       "milestone": "M-002",
       "notes": [],
       "created": "2026-11-29",
