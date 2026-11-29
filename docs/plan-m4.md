@@ -1,17 +1,17 @@
 # M4 plan: build the functionality, then the desktop app
 
-Status: proposal for the owner, 2026-11-29. M-002 is closed (PR #3 merged). Order is now M-004 (functionality), then M-003 (ragatta-app).
-Nothing below is built yet. Sizes are S (days), M (about a week), L (more), as rough relative effort, not dates.
+Status: in progress, 2026-11-29. M-002 is closed (PR #3 merged). Order is now M-004 (functionality), then M-003 (ragatta-app).
+Workstreams A (A1–A3) and B (B1–B2) are implemented; C (particles), D (MCP over HTTP), and E (hardware resource governance) remain in the backlog. Sizes are S (days), M (about a week), L (more), as rough relative effort, not dates.
 
 ## 1. Where we are (verified in the code, not assumed)
 
 | Area | Today |
 |---|---|
 | Passes | `pbr`, `mask`, `depth` (16-bit, linear over 30 m), `cel` (CPU composition of the other three). Deterministic on llvmpipe and on the Intel iGPU, per adapter. |
-| Cuts | `CutDef` has `start` and `end` anchors and `durationFrames`, but only the two anchors are renderable (`cuts`, `contact sheet`). **Nothing renders the frames in between**: `durationFrames` is data only. |
-| Beats | `CutDef.beats` is `Vec<serde_json::Value>`, opaque by design ("Phase 3"). |
-| Clips | `AssetDef.clips` lists clip names and `SetPose` stores `anim_time_sec`, but the runtime never reads either: no `AnimationPlayer`, and `bevy_animation` is not in the runtime features. Poses are joint tables only (T-008). |
-| API | REST (axum) and MCP over stdio. `rmcp` 3.12. |
+| Cuts | `CutDef` has `start` and `end` anchors and `durationFrames`. `state_at(cut, frame)` interpolates camera and placement transforms, and `ragatta-cli sequence` / `render_sequence` (REST/MCP) render PNG frame sequences. |
+| Beats | `CutDef.beats` is `Vec<CutBeat>` (`light`, `camera_shake`, `placement_path`), evaluated in `state_at` and editable via `list_beats`, `upsert_beat`, and `remove_beat`. Unknown kinds (including `particles` until C1) round-trip. |
+| Clips | `bevy_animation` is enabled; `play_clip` seeks `AnimationPlayer` deterministically modulo clip duration for `anim_time_sec`. Poses are joint tables (T-008). |
+| API | REST (axum) and MCP over stdio. `rmcp` 3.12. MCP over HTTP (D) is not yet implemented. |
 | Resource governance | RAM ladder works. PSI is unavailable on this kernel (B-003) and Intel iGPU reports no DRM VRAM (T-011). |
 | CI | fmt, clippy, tests on llvmpipe, including fixture render tests (`assets/test/`). Coverage job runs on main only. |
 
@@ -32,7 +32,7 @@ M4 is done when all of these hold:
 ### A. Frame sequences and clip playback (foundation, do first)
 Everything else (beats, particles) needs "state at frame f", so this comes first.
 - **A1 (M)** `state_at(cut, frame)` as a pure function in `ragatta-core`: interpolate camera and placement transforms between anchors over `durationFrames` (easing: linear first). Unit-tested without a GPU.
-- **A2 (M)** Clip playback in the runtime: add `bevy_animation`, sample a clip at `anim_time_sec` deterministically (seek, no wall clock). **Includes T-035** (CHAR-SKETCHFAB-A pose through its clip, and the floating head after `resetToBindPose`).
+- **A2 (M)** Clip playback in the runtime: add `bevy_animation`, sample a clip at `anim_time_sec` deterministically (seek, no wall clock). **Includes T-035** (CHAR-SKETCHFAB-A pose through its clip; the floating-head and cloth defects remain tracked in B-009).
 - **A3 (S)** `ragatta-cli sequence` and a REST/MCP `render_sequence` over the warm engine, with a per-frame progress event on the bus. Output: PNG sequence. Video (ffmpeg) is out of scope unless you ask.
 - Risk: `bevy_animation` increases build cost and dependencies. T-026 trimmed 445 to 362 dependencies and 205 to 157 s clean build, so measure before and after and record both.
 

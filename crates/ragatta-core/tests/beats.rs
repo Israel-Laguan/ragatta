@@ -87,7 +87,11 @@ fn beats_naming_a_missing_light_or_placement_are_ignored() {
         { "kind": "light", "id": "l", "startFrame": 0, "endFrame": 9, "lightId": "gone", "intensity": [0.0, 1.0] },
         { "kind": "placement_path", "id": "p", "startFrame": 0, "endFrame": 9, "placementId": "gone", "waypoints": [[1, 1, 1]], "speedMetersPerSec": 1.0 }
     ]));
-    assert!(state_at(&s, CUT, 4).is_ok());
+    let got = at(&s, 4);
+    let base = at(&state_with(json!([])), 4);
+    assert_eq!(got.active_camera, base.active_camera);
+    assert_eq!(got.active_scene().unwrap().lights, base.active_scene().unwrap().lights);
+    assert_eq!(got.active_scene().unwrap().placements, base.active_scene().unwrap().placements);
 }
 
 #[test]
@@ -99,7 +103,7 @@ fn beat_diffs_upsert_replace_remove_and_undo() {
     let s1 = reconcile(&s, Diff::UpsertBeat { cut_id: CUT.into(), beat: beat.clone() }).unwrap().0;
     assert_eq!(beats(&s1), vec![beat.clone()]);
     let CutBeat::Known(KnownBeat::Light { id, light_id, intensity, color_hex, .. }) = beat else { unreachable!() };
-    let replaced = CutBeat::Known(KnownBeat::Light { id, start_frame: 1, end_frame: 5, light_id, intensity, color_hex });
+    let replaced = CutBeat::Known(KnownBeat::Light { id, start_frame: 1, end_frame: 5, light_id, intensity, color_hex, extra: Default::default() });
     let s2 = reconcile(&s1, Diff::UpsertBeat { cut_id: CUT.into(), beat: replaced.clone() }).unwrap().0;
     assert_eq!(beats(&s2), vec![replaced], "same id replaces, never duplicates");
     let s3 = reconcile(&s2, Diff::RemoveBeat { cut_id: CUT.into(), beat_id: "b".into() }).unwrap().0;
@@ -130,4 +134,13 @@ fn invalid_beats_are_rejected_before_they_enter_the_state() {
     );
     assert!(bad(json!({ "kind": "whatever" })).contains("id"));
     assert!(reconcile(&s, Diff::UpsertBeat { cut_id: "nope".into(), beat: serde_json::from_value(json!({ "kind": "x", "id": "b" })).unwrap() }).is_err());
+}
+
+#[test]
+fn a_manifest_with_two_beats_sharing_an_id_is_rejected_at_load() {
+    let s = state_with(json!([]));
+    let mut scene = s.active_scene().unwrap().clone();
+    let light = json!({ "kind": "light", "id": "b", "startFrame": 0, "endFrame": 3, "lightId": "key", "intensity": [0.0, 1.0] });
+    scene.cuts.iter_mut().find(|c| c.id == CUT).unwrap().beats = serde_json::from_value(json!([light, light])).unwrap();
+    assert!(reconcile(&s, Diff::LoadScene { scene }).unwrap_err().to_string().contains("more than once"));
 }

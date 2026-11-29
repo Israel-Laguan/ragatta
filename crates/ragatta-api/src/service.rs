@@ -416,7 +416,15 @@ impl Service {
             return Err(ApiError::bad(format!("frame range {first}..={last} must lie inside 0..{frames}")));
         }
         let passes: Vec<RenderPassMode> = match &r.passes {
-            Some(p) if !p.is_empty() => p.iter().map(|p| parse_enum("passes", p)).collect::<Result<_, _>>()?,
+            Some(p) if !p.is_empty() => {
+                let mut modes: Vec<RenderPassMode> = Vec::new();
+                for mode in p.iter().map(|p| parse_enum::<RenderPassMode>("passes", p)).collect::<Result<Vec<_>, _>>()? {
+                    if !modes.contains(&mode) {
+                        modes.push(mode);
+                    }
+                }
+                modes
+            }
             _ => vec![state.render_pass],
         };
         let images = (last - first + 1).saturating_mul(passes.len() as u32);
@@ -429,20 +437,15 @@ impl Service {
         }
         let dir = self.out_dir.join(&rel);
         let (w, h) = (r.width.unwrap_or(scene.render_width), r.height.unwrap_or(scene.render_height));
-        // Interpolate every frame before the first capture so a bad request renders nothing.
-        let mut jobs = Vec::new();
+        let mut results = Vec::new();
         for frame in first..=last {
             let at = state_at(&state, &r.cut_id, frame).map_err(rejected)?;
             for &pass in &passes {
                 let out_path = dir.join(format!("{}-{frame:05}-{}.png", r.cut_id, pass.tag()));
-                jobs.push((frame, at.clone(), CaptureRequest { width: w, height: h, pass, out_path }));
+                let res = self.engine.capture(at.clone(), CaptureRequest { width: w, height: h, pass, out_path })?;
+                self.bus.log.push("info", "sequence frame", json!({ "cutId": r.cut_id, "frame": frame, "last": last, "path": res.path, "sha256": res.sha256 }));
+                results.push(res);
             }
-        }
-        let mut results = Vec::new();
-        for (frame, at, req) in jobs {
-            let res = self.engine.capture(at, req)?;
-            self.bus.log.push("info", "sequence frame", json!({ "cutId": r.cut_id, "frame": frame, "last": last, "path": res.path, "sha256": res.sha256 }));
-            results.push(res);
         }
         Ok(json!({ "cutId": r.cut_id, "frames": results }))
     }

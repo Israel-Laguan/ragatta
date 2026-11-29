@@ -124,7 +124,7 @@ impl RagattaMcp {
         out(self.svc.save_camera_to_cut(r.id, CutAnchorReq { anchor: r.anchor }))
     }
 
-    #[tool(description = "List a cut's timeline beats. Beats run over startFrame..=endFrame of the cut, on top of the start/end interpolation (cut_id).")]
+    #[tool(description = "List a cut's timeline beats. Beats run over startFrame..=endFrame of the cut, on top of the start/end interpolation (id).")]
     async fn list_beats(&self, Parameters(r): Parameters<IdReq>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.list_beats(&r.id))
     }

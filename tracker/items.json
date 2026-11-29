@@ -34,8 +34,7 @@
       "milestone": null,
       "notes": [
         "Phase 3 in docs/proposal.md.",
-        "2026-11-29: Deferred until the CLI work in M2 is done.",
-        "2026-11-29: 2026-11-29: Now follows M-004 (owner decision), so the UI is built on the finished runtime and API."
+        "2026-11-29: Now follows M-004 (owner decision), so the UI is built on the finished runtime and API."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -196,7 +195,7 @@
       "status": "backlog",
       "milestone": "M-004",
       "notes": [
-        "2026-11-29: 2026-11-29: Was 'MCP over SSE'. rmcp 3.12 has no server-side SSE feature; streamable HTTP is the transport the MCP spec uses now. Any non-loopback bind needs an explicit flag plus a token. See docs/plan-m4.md."
+        "2026-11-29: Was 'MCP over SSE'. rmcp 3.12 has no server-side SSE feature; streamable HTTP is the transport the MCP spec uses now. Any non-loopback bind needs an explicit flag plus a token. See docs/plan-m4.md."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -324,8 +323,8 @@
       "notes": [
         "Only if S-001 recommends it. Timebox: 3 days.",
         "2026-11-29: Retargeted by S-001 decision. Criteria: docs/spikes/001-research-results.md section 6. Baseline: T-025.",
-        "2026-11-29: 2026-11-29: NO-GO on the all-required rule. kiss3d 0.47 passes rendering: posed CUT-02 with shadows, JPEG+PNG textures, flat mask, 10/10 identical hashes per pass, pbr 0.35s/327MB (Bevy 0.95-1.00s/418MB), licenses OK, egui compiles. Fails two hard criteria: unique deps 311 literal / 252 normalized vs <=220 (Bevy 445/331), and clean release build 108-118s vs Bevy 199-208s = 0.54-0.57x vs <=0.5x (CPU time 0.50x). Findings: needs set_shadow_atlas_layers(4) (default 718MB), WGPU_ADAPTER_NAME ignored (inject via Context::init), snap_segmentation/AOV has no skinning so mask uses an emissive colour pass, post effects get no scene depth (hurts F-001/F-002), warm renderer and instancing untested. Option B (wgpu + gltf) not started: owner decision. Details: docs/spikes/002-kiss3d-prototype.md",
-        "2026-11-29: 2026-11-29: Closed on owner decision: keep Bevy 0.20 with S-004 config A (applied); own-renderer work parked as T-027 (blocked indefinitely). kiss3d result stays a documented NO-GO: docs/spikes/002-kiss3d-prototype.md, docs/spikes/004-bevy-tuning.md."
+        "2026-11-29: NO-GO on the all-required rule. kiss3d 0.47 passes rendering: posed CUT-02 with shadows, JPEG+PNG textures, flat mask, 10/10 identical hashes per pass, pbr 0.35s/327MB (Bevy 0.95-1.00s/418MB), licenses OK, egui compiles. Fails two hard criteria: unique deps 311 literal / 252 normalized vs <=220 (Bevy 445/331), and clean release build 108-118s vs Bevy 199-208s = 0.54-0.57x vs <=0.5x (CPU time 0.50x). Findings: needs set_shadow_atlas_layers(4) (default 718MB), WGPU_ADAPTER_NAME ignored (inject via Context::init), snap_segmentation/AOV has no skinning so mask uses an emissive colour pass, post effects get no scene depth (hurts F-001/F-002), warm renderer and instancing untested. Option B (wgpu + gltf) not started: owner decision. Details: docs/spikes/002-kiss3d-prototype.md",
+        "2026-11-29: Closed on owner decision: keep Bevy 0.20 with S-004 config A (applied); own-renderer work parked as T-027 (blocked indefinitely). kiss3d result stays a documented NO-GO: docs/spikes/002-kiss3d-prototype.md, docs/spikes/004-bevy-tuning.md."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -441,7 +440,7 @@
       "milestone": null,
       "notes": [
         "2026-11-29: Phase 3 and infrastructure work deferred until after M3.",
-        "2026-11-29: 2026-11-29: Pulled ahead of M-003 by owner decision: build the functionality first, then the desktop app on top. Plan: docs/plan-m4.md."
+        "2026-11-29: Pulled ahead of M-003 by owner decision: build the functionality first, then the desktop app on top. Plan: docs/plan-m4.md."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -714,7 +713,7 @@
     {
       "id": "T-037",
       "type": "task",
-      "title": "B1 Typed CutBeat in ragatta-core (light, camera_shake, placement_path, particles); unknown kinds still round-trip",
+      "title": "B1 Typed CutBeat in ragatta-core (light, camera_shake, placement_path); particles remain raw until C1",
       "status": "done",
       "milestone": "M-004",
       "notes": [
@@ -766,6 +765,18 @@
       "status": "backlog",
       "milestone": "M-004",
       "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "B-010",
+      "type": "bug",
+      "title": "PR review (CodeRabbit) on m4-frame-sequences: per-frame capture without state retention, duplicate beat ids rejected at load, every AnimationPlayer gets the clip, extra beat fields preserved, finite animTimeSec",
+      "status": "done",
+      "milestone": "M-004",
+      "notes": [
+        "2026-11-29: Fixed: sequences evaluate and capture one frame at a time (CLI and API); LoadScene rejects duplicate beat ids (beat::validate_all); play_clip seeks every AnimationPlayer in the scene; known beats keep unknown extra fields; non-finite animTimeSec rejected. Gate green, 98 tests."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     }

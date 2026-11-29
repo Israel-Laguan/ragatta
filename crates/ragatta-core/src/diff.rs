@@ -209,7 +209,7 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
             for c in &scene.cuts {
                 validate_camera(&c.start.camera)?;
                 validate_camera(&c.end.camera)?;
-                c.beats.iter().try_for_each(|b| b.validate().map_err(ReconcileError::Invalid))?;
+                crate::beat::validate_all(&c.beats).map_err(ReconcileError::Invalid)?;
             }
             s.render_pass = scene.render_pass;
             s.active_cut_id = None;
@@ -284,10 +284,17 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
         Diff::UpsertBeat { cut_id, beat } => {
             beat.validate().map_err(ReconcileError::Invalid)?;
             let cut = active_cut_mut(&mut s, &cut_id)?;
-            let id = beat.id().map(str::to_owned);
-            match cut.beats.iter_mut().find(|b| b.id().map(str::to_owned) == id) {
-                Some(slot) => *slot = beat,
-                None => cut.beats.push(beat),
+            if let Some(pos) = cut.beats.iter().position(|b| b.id() == beat.id()) {
+                cut.beats[pos] = beat;
+                let id = cut.beats[pos].id().map(str::to_owned);
+                let mut idx = 0;
+                cut.beats.retain(|b| {
+                    let keep = idx == pos || b.id() != id.as_deref();
+                    idx += 1;
+                    keep
+                });
+            } else {
+                cut.beats.push(beat);
             }
             vec![]
         }

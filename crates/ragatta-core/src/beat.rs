@@ -34,6 +34,8 @@ pub enum KnownBeat {
         /// `#rrggbb` pair.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         color_hex: Option<[String; 2]>,
+        #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
+        extra: serde_json::Map<String, Value>,
     },
     /// Handheld shake: smooth noise on the camera position (metres, target moves with it) and roll (degrees).
     #[serde(rename_all = "camelCase")]
@@ -45,6 +47,8 @@ pub enum KnownBeat {
         #[serde(default)]
         amplitude_roll_deg: f32,
         frequency_hz: f32,
+        #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
+        extra: serde_json::Map<String, Value>,
     },
     /// Move a placement along a polyline at a constant speed from the first waypoint, holding at the last one.
     #[serde(rename_all = "camelCase")]
@@ -56,6 +60,8 @@ pub enum KnownBeat {
         waypoints: Vec<[f32; 3]>,
         #[serde(rename = "speedMetersPerSec")]
         speed_m_s: f32,
+        #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
+        extra: serde_json::Map<String, Value>,
     },
 }
 
@@ -74,7 +80,7 @@ impl CutBeat {
     pub fn validate(&self) -> Result<(), String> {
         match self {
             CutBeat::Unknown(v) => {
-                let kind = v.get("kind").and_then(Value::as_str).unwrap_or("");
+                let kind = v.get("kind").and_then(Value::as_str).ok_or_else(|| "beat needs a string `kind`".to_string())?;
                 if KNOWN_KINDS.contains(&kind) {
                     return Err(format!("beat of kind `{kind}` is malformed (check the field names and types)"));
                 }
@@ -86,6 +92,18 @@ impl CutBeat {
             CutBeat::Known(k) => k.validate(),
         }
     }
+}
+
+/// Validates every beat of a cut and rejects a repeated id: `UpsertBeat` and `RemoveBeat` address beats by id, so a twin would keep running.
+pub fn validate_all(beats: &[CutBeat]) -> Result<(), String> {
+    let mut seen = std::collections::HashSet::new();
+    for b in beats {
+        b.validate()?;
+        if let Some(id) = b.id().filter(|id| !seen.insert(*id)) {
+            return Err(format!("beat id `{id}` is used more than once in the cut"));
+        }
+    }
+    Ok(())
 }
 
 fn hex_rgb(s: &str) -> Option<[f32; 3]> {
@@ -212,6 +230,9 @@ impl KnownBeat {
             }
             KnownBeat::CameraShake { id, amplitude_m, amplitude_roll_deg, frequency_hz, .. } => {
                 let x = frame as f32 / fps * frequency_hz;
+                if !x.is_finite() {
+                    return;
+                }
                 let off: [f32; 3] = std::array::from_fn(|axis| smooth_noise(seed, id, axis as u64, x) * amplitude_m);
                 for i in 0..3 {
                     camera.pos[i] += off[i];
@@ -260,5 +281,29 @@ mod tests {
         assert_eq!(along(&pts, 1.0), [1.0, 0.0, 0.0]);
         assert_eq!(along(&pts, 3.0), [2.0, 0.0, 1.0]);
         assert_eq!(along(&pts, 99.0), [2.0, 0.0, 2.0]);
+    }
+
+    #[test]
+    fn duplicate_beat_ids_in_one_cut_are_rejected() {
+        let light = |id: &str| json!({ "kind": "light", "id": id, "startFrame": 0, "endFrame": 1, "lightId": "k", "intensity": [0, 1] });
+        let ok: Vec<CutBeat> = serde_json::from_value(json!([light("a"), light("b")])).unwrap();
+        assert!(validate_all(&ok).is_ok());
+        let dup: Vec<CutBeat> = serde_json::from_value(json!([light("a"), light("a")])).unwrap();
+        assert!(validate_all(&dup).unwrap_err().contains("more than once"));
+    }
+
+    #[test]
+    fn known_kinds_preserve_extra_fields_on_round_trip() {
+        let raw = json!({
+            "kind": "light",
+            "id": "b1",
+            "startFrame": 0,
+            "endFrame": 10,
+            "lightId": "key",
+            "intensity": [0.5, 1.0],
+            "futureField": { "nested": true }
+        });
+        let beat: CutBeat = serde_json::from_value(raw.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&beat).unwrap(), raw);
     }
 }

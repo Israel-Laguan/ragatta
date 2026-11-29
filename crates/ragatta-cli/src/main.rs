@@ -217,21 +217,25 @@ fn run_sequence(
     }
     let passes = if passes.is_empty() { vec![state.render_pass] } else { passes.iter().map(|p| parse_pass(p)).collect::<Result<_, _>>()? };
     std::fs::create_dir_all(out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
-    // Interpolate every frame up front so a bad request fails before the GPU starts.
-    let mut jobs = Vec::new();
-    for frame in first..=last {
-        let at = state_at(&state, cut, frame).map_err(|e| e.to_string())?;
-        for &pass in &passes {
-            let out_path = out_dir.join(format!("{cut}-{frame:05}-{}.png", pass.tag()));
-            jobs.push((at.clone(), CaptureRequest { width: width.unwrap_or(w), height: height.unwrap_or(h), pass, out_path }));
-        }
-    }
     if software {
         // SAFETY: set before any thread (render, sysmon) is spawned.
         unsafe { std::env::set_var("WGPU_ADAPTER_NAME", "llvmpipe") };
     }
     let engine = CaptureEngine::spawn(fps);
-    let results: Vec<_> = jobs.into_iter().map(|(st, req)| engine.capture(st, req)).collect();
+    let mut results = Vec::new();
+    for frame in first..=last {
+        let at = match state_at(&state, cut, frame) {
+            Ok(at) => at,
+            Err(e) => {
+                engine.shutdown();
+                return Err(e.to_string());
+            }
+        };
+        for &pass in &passes {
+            let out_path = out_dir.join(format!("{cut}-{frame:05}-{}.png", pass.tag()));
+            results.push(engine.capture(at.clone(), CaptureRequest { width: width.unwrap_or(w), height: height.unwrap_or(h), pass, out_path }));
+        }
+    }
     engine.shutdown();
     let out = results
         .into_iter()

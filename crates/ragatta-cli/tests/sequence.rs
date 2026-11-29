@@ -116,7 +116,7 @@ fn sequence_rejects_bad_requests_before_rendering() {
         assert!(!o.status.success(), "{extra:?}");
         assert!(String::from_utf8_lossy(&o.stderr).contains(needle), "{extra:?}: {}", String::from_utf8_lossy(&o.stderr));
     }
-    assert!(!out.join("CUT-01-00000-pbr.png").exists(), "nothing may be written for a rejected request");
+    assert!(!out.exists() || std::fs::read_dir(&out).unwrap().next().is_none(), "nothing may be written for a rejected request");
 }
 
 /// F-007: a placement showing a baked clip walks through the sequence even with a static camera, and wraps modulo the clip duration.
@@ -124,14 +124,15 @@ fn sequence_rejects_bad_requests_before_rendering() {
 fn sequence_plays_a_baked_clip_over_the_frames() {
     let d = tempfile::tempdir().unwrap();
     let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(Path::new(ROOT).join("assets/test/scene.json")).unwrap()).unwrap();
-    m["cuts"][0]["durationFrames"] = 4.into();
+    m["cuts"][0]["durationFrames"] = 9.into(); // 0..=8 at 4 fps = 0.0..=2.0 s, wrapping the 2 s clip back to frame 0
     m["fps"] = 4.into(); // 0.25 s per frame: big enough steps to change pixels at 160x90
     m["placements"]["pl_man"]["poseOrAnim"] = "clip0".into();
     let scene = d.path().join("walk.json");
     std::fs::write(&scene, m.to_string()).unwrap();
     let out = d.path().join("w");
     let Some(h) = hashes(&cli(scene.to_str().unwrap(), &["--cut", "CUT-01", "--pass", "pbr", "--out-dir", out.to_str().unwrap()])) else { return };
-    assert_eq!(h.len(), 4);
-    let distinct: std::collections::HashSet<_> = h.iter().collect();
-    assert_eq!(distinct.len(), 4, "the clip advances every frame, so all frames differ: {h:?}");
+    assert_eq!(h.len(), 9);
+    let distinct: std::collections::HashSet<_> = h[..4].iter().collect();
+    assert_eq!(distinct.len(), 4, "the clip advances every frame, so the first 4 frames differ: {h:?}");
+    assert_eq!(h[0], h[8], "frame 8 (2.0 s) wraps modulo the 2 s clip back to frame 0: {h:?}");
 }
