@@ -2,11 +2,11 @@
 
 use crate::service::{ApiResult, Service};
 use axum::{
+    Json, Router,
     extract::{Path, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{get, patch, post, put},
-    Json, Router,
 };
 use serde_json::Value;
 use std::sync::Arc;
@@ -47,7 +47,10 @@ macro_rules! with_body {
 pub fn router(svc: Arc<Service>) -> Router {
     Router::new()
         .route("/api/v1/assets", get(|State(s): S| async move { reply(s.list_assets()) }))
-        .route("/api/v1/assets/import", post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| blocking(s, move |s| s.import_asset(r)).await) }))
+        .route(
+            "/api/v1/assets/import",
+            post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| blocking(s, move |s| s.import_asset(r)).await) }),
+        )
         .route("/api/v1/scene", get(|State(s): S| async move { reply(s.get_scene()) }))
         .route("/api/v1/scene/load", post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.load_scene(r))) }))
         .route("/api/v1/placements", post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.add_placement(r))) }))
@@ -57,9 +60,18 @@ pub fn router(svc: Arc<Service>) -> Router {
                 .delete(|State(s): S, Path(id): Path<String>| async move { reply(s.remove_placement(id)) }),
         )
         .route("/api/v1/camera", put(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.set_camera(r))) }))
-        .route("/api/v1/cuts/{id}/activate", post(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.switch_cut(id, r))) }))
-        .route("/api/v1/cuts/{id}/save-camera", post(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.save_camera_to_cut(id, r))) }))
-        .route("/api/v1/capture/photo", post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| blocking(s, move |s| s.capture_photo(r)).await) }))
+        .route(
+            "/api/v1/cuts/{id}/activate",
+            post(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.switch_cut(id, r))) }),
+        )
+        .route(
+            "/api/v1/cuts/{id}/save-camera",
+            post(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.save_camera_to_cut(id, r))) }),
+        )
+        .route(
+            "/api/v1/capture/photo",
+            post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| blocking(s, move |s| s.capture_photo(r)).await) }),
+        )
         .route("/api/v1/system/resources", get(|State(s): S| async move { reply(s.get_resource_status()) }))
         .with_state(svc)
 }

@@ -261,9 +261,11 @@
       "id": "T-013",
       "type": "task",
       "title": "Set up git (the project is not a repo yet) and a target/ cleanup policy (target/ reached 9.7 GB)",
-      "status": "doing",
+      "status": "review",
       "milestone": "M-002",
-      "notes": [],
+      "notes": [
+        "2026-11-29: git init (main) + initial commit; .gitignore adds target/ (any depth), input/, __pycache__, spikes out/; tools/clean-targets.sh (dry-run default, never touches ./target); README Disk hygiene section. Not deleted: spikes/s002-kiss3d/target (1.6G) pending owner OK."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
@@ -422,9 +424,14 @@
       "id": "T-023",
       "type": "task",
       "title": "CLI batch mode: render every cut (start and end) in one run instead of one process per photo",
-      "status": "backlog",
+      "status": "review",
       "milestone": "M-002",
-      "notes": [],
+      "notes": [
+        "2026-11-29: batch (jobs file) already existed; added 'cuts' (all cuts x start/end x passes, --width/--height). llvmpipe release, 1672x941? scene default, 8 renders: 2.30-2.34s in one process vs 5.84-5.93s as 8 separate photos (-61%). Hashes identical across 3 cold cuts runs and equal to 8 cold single photos. Test cuts_renders_every_cut_anchor_in_one_run added; ragatta-cli tests 4/4.",
+        "2026-11-29: Correction: benchmark size was the scene default 1672x941 (confirmed in manifest).",
+        "2026-11-29: PR #1 review (CodeRabbit): cut id now validated as a single path component before building output names (error before GPU start); smoke test uses a temp manifest with a distinct CUT-02 end camera and compares warm start/end to cold photos, asserting they differ. New test rejects id '../escaped'. ragatta-cli tests 5/5.",
+        "2026-11-29: PR #1 review round 2 (CodeRabbit): cuts now names files after the scene's pass (no 'default'), rejects duplicate cut ids before any job, and passes --cut=<id> so ids starting with '-' work. CI: paths-ignore narrowed to **/*.md and tracker/** (docs/schemas now triggers CI; render filter includes docs/schemas/**). NOT applied: making CI fail/provide HumanModels.glb (owner chose skip-when-absent; CI render coverage stays off until the 6.1 MB CC-BY glb is committed). ragatta-cli tests 7/7, clippy -D warnings, fmt clean."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
@@ -485,6 +492,31 @@
       "milestone": "M-004",
       "notes": [
         "Decision 2026-11-29: keep Bevy. Revisit only if F-001/F-002 fight Bevy's render graph, or build time/deps start to hurt. Then run a 3-5 day spike (posed character, shadow, pbr + mask) measured like S-002/S-004. Estimate 2-4 weeks for parity (unmeasured). See docs/spikes/004-bevy-tuning.md."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-028",
+      "type": "task",
+      "title": "CI: GitHub Actions (fmt, clippy, tests on llvmpipe, coverage) and Gherkin CLI tests (cucumber-rs)",
+      "status": "review",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: Added .github/workflows/ci.yml (lint: fmt+clippy -D warnings; test: cargo test --workspace on llvmpipe via mesa-vulkan-drivers; coverage: cargo-llvm-cov, lcov artifact + job summary). Gherkin via cucumber 0.23 (ragatta-cli/tests/cucumber.rs + tests/features/cli.feature, 4 scenarios/17 steps). rustfmt.toml added (width 160, Max heuristics) + one formatting commit. Local: fmt clean, clippy --all-targets -D warnings clean, cargo test --workspace all pass. Workflow itself NOT run yet (needs push); coverage not measured locally (cargo-llvm-cov not installed, disk 1.9G).",
+        "2026-11-29: CI run 46287366391 failed: input/source/HumanModels.glb is gitignored, so ragatta-api smoke (and cli) render tests had no asset. Owner chose: tests skip when the glb is absent (SKIP message), cucumber main returns early too. Verified locally with the glb hidden: workspace tests pass with SKIPs. CI therefore will not exercise rendering until the asset is available (e.g. commit the 6.1 MB CC-BY glb)."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-029",
+      "type": "task",
+      "title": "Decouple Bevy: ragatta-capture contract crate + Capturer trait; api/cli generic, Bevy only in runtime and bins",
+      "status": "review",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: New crate ragatta-capture (no Bevy): CaptureRequest/Result, RuntimeError, blob, Capturer trait; runtime re-exports it and impls Capturer for CaptureEngine. ragatta-api is now lib + bin: Service takes impl Capturer; ragatta-runtime and clap are optional behind feature 'engine' (default on; bin and smoke test require it). 'cargo tree -p ragatta-api --no-default-features' has 0 bevy/wgpu crates (120 unique deps vs ~306 bevy/wgpu-matching lines with engine). Added 4 in-process API tests with a fake Capturer (no GPU, no glb). CI split: fast job (fmt, clippy, tests on Bevy-free crates, no Bevy compile), render job (paths-filter, always on main), coverage on main. CLI still depends on the runtime directly (follow-up: lib split for planning logic). Workflow not yet run on GitHub. fmt, clippy -D warnings (workspace and fast set), cargo test --workspace all pass."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"

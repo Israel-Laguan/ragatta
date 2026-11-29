@@ -87,10 +87,7 @@ impl ResourcePolicy {
             Diff::ImportAsset { asset } => Some(bytes(asset, false)),
             Diff::AddPlacement { scene_id, placement } => {
                 let asset = state.library.get(&placement.asset_id)?;
-                let resident = state
-                    .scenes
-                    .get(scene_id)
-                    .is_some_and(|s| s.placements.values().any(|p| p.asset_id == placement.asset_id));
+                let resident = state.scenes.get(scene_id).is_some_and(|s| s.placements.values().any(|p| p.asset_id == placement.asset_id));
                 Some(bytes(asset, resident))
             }
             Diff::LoadScene { .. } => Some((0, 0)),
@@ -106,21 +103,13 @@ impl ResourcePolicy {
         if snap.ram_total_mb > 0 {
             let projected = (snap.ram_used_mb() as f64 + ram as f64 / MB) / snap.ram_total_mb as f64;
             if ram > 0 && projected > SAFE_HEADROOM {
-                return Err(ResourceBlockReason::RamHeadroom {
-                    projected_ratio: projected,
-                    limit: SAFE_HEADROOM,
-                    estimate_mb: ram as f64 / MB,
-                });
+                return Err(ResourceBlockReason::RamHeadroom { projected_ratio: projected, limit: SAFE_HEADROOM, estimate_mb: ram as f64 / MB });
             }
         }
         if let (Some(used), Some(total)) = (snap.vram_used_mb, snap.vram_total_mb) {
             let projected = (used as f64 + vram as f64 / MB) / total.max(1) as f64;
             if vram > 0 && projected > SAFE_HEADROOM {
-                return Err(ResourceBlockReason::VramHeadroom {
-                    projected_ratio: projected,
-                    limit: SAFE_HEADROOM,
-                    estimate_mb: vram as f64 / MB,
-                });
+                return Err(ResourceBlockReason::VramHeadroom { projected_ratio: projected, limit: SAFE_HEADROOM, estimate_mb: vram as f64 / MB });
             }
         }
         Ok(())

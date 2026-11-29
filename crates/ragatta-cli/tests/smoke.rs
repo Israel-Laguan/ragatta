@@ -5,11 +5,24 @@ use std::process::Command;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
+/// The CC-BY test model is not committed (see .gitignore); render tests skip without it.
+fn skip_without_assets() -> bool {
+    let missing = !std::path::Path::new(ROOT).join("input/source/HumanModels.glb").exists();
+    if missing {
+        eprintln!("SKIP: input/source/HumanModels.glb is not present");
+    }
+    missing
+}
+
 /// Runs a capture; `None` when no Vulkan adapter is available (test is skipped).
 fn photo(out: &Path, extra: &[&str]) -> Option<serde_json::Value> {
+    photo_scene("docs/schemas/scene-manifest.example.json", out, extra)
+}
+
+fn photo_scene(scene: &str, out: &Path, extra: &[&str]) -> Option<serde_json::Value> {
     let o = Command::new(env!("CARGO_BIN_EXE_ragatta-cli"))
         .current_dir(ROOT)
-        .args(["photo", "--scene", "docs/schemas/scene-manifest.example.json", "--software", "--width", "320", "--height", "180"])
+        .args(["photo", "--scene", scene, "--software", "--width", "320", "--height", "180"])
         .args(extra)
         .arg("--out")
         .arg(out)
@@ -26,6 +39,9 @@ fn photo(out: &Path, extra: &[&str]) -> Option<serde_json::Value> {
 
 #[test]
 fn cli_captures_deterministic_photos() {
+    if skip_without_assets() {
+        return;
+    }
     let d = tempfile::tempdir().unwrap();
     let cam = ["--cut", "CUT-02", "--pos=-2.0,1.3,2.5", "--focal", "85", "--pass", "pbr"];
     let Some(a) = photo(&d.path().join("a.png"), &cam) else { return };
@@ -44,11 +60,11 @@ fn cli_captures_deterministic_photos() {
 
 #[test]
 fn cli_rejects_unimplemented_pass_and_bad_camera() {
+    if skip_without_assets() {
+        return;
+    }
     let d = tempfile::tempdir().unwrap();
-    for (args, needle) in [
-        (&["--pass", "cel"][..], "not implemented"),
-        (&["--focal", "0"][..], "invalid camera"),
-    ] {
+    for (args, needle) in [(&["--pass", "cel"][..], "not implemented"), (&["--focal", "0"][..], "invalid camera")] {
         let o = Command::new(env!("CARGO_BIN_EXE_ragatta-cli"))
             .current_dir(ROOT)
             .args(["photo", "--scene", "docs/schemas/scene-manifest.example.json", "--software"])
@@ -68,6 +84,9 @@ fn cli_rejects_unimplemented_pass_and_bad_camera() {
 
 #[test]
 fn batch_matches_single_photos() {
+    if skip_without_assets() {
+        return;
+    }
     let d = tempfile::tempdir().unwrap();
     let scene = "--scene docs/schemas/scene-manifest.example.json --width 320 --height 180 --cut CUT-02";
     let (a, b) = (d.path().join("a.png"), d.path().join("b.png"));
@@ -84,4 +103,111 @@ fn batch_matches_single_photos() {
     assert_eq!(r.len(), 2);
     assert_eq!(r[0]["sha256"], single["sha256"], "warm batch capture must equal a cold single photo");
     assert_ne!(r[0]["sha256"], r[1]["sha256"]);
+}
+
+/// Example manifest with CUT-02's end camera moved, so start and end differ (and `id` replaceable).
+fn manifest_with_distinct_end(dir: &Path, cut2_id: &str) -> String {
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{ROOT}/docs/schemas/scene-manifest.example.json")).unwrap()).unwrap();
+    m["cuts"][1]["id"] = cut2_id.into();
+    m["cuts"][1]["end"]["camera"]["pos"] = serde_json::json!([-1.0, 1.6, 2.5]);
+    let p = dir.join("scene.json");
+    std::fs::write(&p, m.to_string()).unwrap();
+    p.display().to_string()
+}
+
+fn cuts(scene: &str, out_dir: &Path) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_ragatta-cli"))
+        .current_dir(ROOT)
+        .args(["cuts", "--scene", scene, "--software", "--pass", "pbr", "--width", "320", "--height", "180", "--out-dir"])
+        .arg(out_dir)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn cuts_renders_every_cut_anchor_in_one_run() {
+    if skip_without_assets() {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let scene = manifest_with_distinct_end(d.path(), "CUT-02");
+    let o = cuts(&scene, d.path());
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    if stderr.contains("render engine unavailable") {
+        return eprintln!("SKIP: no Vulkan adapter: {stderr}");
+    }
+    assert!(o.status.success(), "cuts failed: {stderr}");
+    let r: Vec<serde_json::Value> = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(r.len(), 4, "2 cuts x start/end");
+    for f in ["CUT-01-start-pbr.png", "CUT-01-end-pbr.png", "CUT-02-start-pbr.png", "CUT-02-end-pbr.png"] {
+        assert!(d.path().join(f).exists(), "{f}");
+    }
+    // r order: CUT-01 start, CUT-01 end, CUT-02 start, CUT-02 end.
+    for (i, anchor) in [(2, "start"), (3, "end")] {
+        let cold = photo_scene(&scene, &d.path().join("s.png"), &["--cut", "CUT-02", "--anchor", anchor, "--pass", "pbr"]).unwrap();
+        assert_eq!(r[i]["sha256"], cold["sha256"], "warm CUT-02 {anchor} must equal a cold single photo");
+    }
+    assert_ne!(r[2]["sha256"], r[3]["sha256"], "start and end anchors must differ, or the test cannot detect a wrong anchor");
+}
+
+#[test]
+fn cuts_rejects_cut_id_that_escapes_out_dir() {
+    if skip_without_assets() {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let scene = manifest_with_distinct_end(d.path(), "../escaped");
+    let out = d.path().join("out");
+    let o = cuts(&scene, &out);
+    assert!(!o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("single file name component"));
+    assert!(!d.path().join("escaped-start-pbr.png").exists());
+}
+
+fn cuts_without_pass(scene: &str, out_dir: &Path) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_ragatta-cli"))
+        .current_dir(ROOT)
+        .args(["cuts", "--scene", scene, "--software", "--width", "320", "--height", "180", "--out-dir"])
+        .arg(out_dir)
+        .output()
+        .unwrap()
+}
+
+/// Same scene with `renderPass` set to pbr (the example's cel pass is not implemented yet).
+fn pbr_scene(dir: &Path, cut2_id: &str) -> String {
+    let path = manifest_with_distinct_end(dir, cut2_id);
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    m["renderPass"] = "pbr".into();
+    std::fs::write(&path, m.to_string()).unwrap();
+    path
+}
+
+#[test]
+fn cuts_names_files_after_the_scene_pass_and_accepts_hyphen_ids() {
+    if skip_without_assets() {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let scene = pbr_scene(d.path(), "-x");
+    let out = d.path().join("out");
+    let o = cuts_without_pass(&scene, &out);
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    if stderr.contains("render engine unavailable") {
+        return eprintln!("SKIP: no Vulkan adapter: {stderr}");
+    }
+    assert!(o.status.success(), "cuts failed: {stderr}");
+    for f in ["CUT-01-start-pbr.png", "CUT-01-end-pbr.png", "-x-start-pbr.png", "-x-end-pbr.png"] {
+        assert!(out.join(f).exists(), "{f}");
+    }
+}
+
+#[test]
+fn cuts_rejects_duplicate_cut_ids_before_rendering() {
+    let d = tempfile::tempdir().unwrap();
+    let scene = manifest_with_distinct_end(d.path(), "CUT-01");
+    let out = d.path().join("out");
+    let o = cuts(&scene, &out);
+    assert!(!o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("more than one cut"));
+    assert!(std::fs::read_dir(&out).unwrap().next().is_none(), "no output may be written");
 }

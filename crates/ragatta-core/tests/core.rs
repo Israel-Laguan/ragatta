@@ -75,9 +75,12 @@ fn placement_diffs() {
     ));
     let t = Transform3D { pos: [1.0, 0.0, 2.0], ..Default::default() };
     let (s, _) = reconcile(&s, Diff::UpdateTransform { scene_id: sid.clone(), placement_id: "pl_x".into(), transform: t.clone() }).unwrap();
-    let (s, _) = reconcile(&s, Diff::SetPose { scene_id: sid.clone(), placement_id: "pl_x".into(), pose_or_anim: "seated_sketching".into(), anim_time_sec: None }).unwrap();
+    let (s, _) =
+        reconcile(&s, Diff::SetPose { scene_id: sid.clone(), placement_id: "pl_x".into(), pose_or_anim: "seated_sketching".into(), anim_time_sec: None })
+            .unwrap();
     let (s, _) = reconcile(&s, Diff::SetVisible { scene_id: sid.clone(), placement_id: "pl_x".into(), visible: false }).unwrap();
-    let (s, _) = reconcile(&s, Diff::SetMaterialOverride { scene_id: sid.clone(), placement_id: "pl_x".into(), slot: "Skin".into(), value: "#FF0000".into() }).unwrap();
+    let (s, _) =
+        reconcile(&s, Diff::SetMaterialOverride { scene_id: sid.clone(), placement_id: "pl_x".into(), slot: "Skin".into(), value: "#FF0000".into() }).unwrap();
     let p = &s.scenes[&sid].placements["pl_x"];
     assert_eq!(p.transform, t);
     assert_eq!(p.pose_or_anim.as_deref(), Some("seated_sketching"));
@@ -114,7 +117,8 @@ fn library_diffs() {
     assert!(s.library["CHAR-STUDENT-A"].poses.contains_key("standing"));
     let tag: BoneTag = serde_json::from_value(serde_json::json!({
         "id": "collar_prop", "boneName": "spine.004", "shape": "band", "colorHex": "#f00", "offset": [0,0,0], "scale": [1,1,1]
-    })).unwrap();
+    }))
+    .unwrap();
     let (s, _) = reconcile(&s, Diff::UpsertBoneTag { asset_id: "CHAR-STUDENT-A".into(), tag: tag.clone() }).unwrap();
     let (s, _) = reconcile(&s, Diff::UpsertBoneTag { asset_id: "CHAR-STUDENT-A".into(), tag }).unwrap();
     assert_eq!(s.library["CHAR-STUDENT-A"].bone_tags.len(), 1);
@@ -160,7 +164,11 @@ fn diff_json_is_tagged() {
 #[test]
 fn pressure_ladder() {
     let snap = |avail: u64, some: f32, full: f32| ResourceSnapshot {
-        ram_total_mb: 1000, ram_available_mb: avail, psi_memory_some_avg10: some, psi_memory_full_avg10: full, ..Default::default()
+        ram_total_mb: 1000,
+        ram_available_mb: avail,
+        psi_memory_some_avg10: some,
+        psi_memory_full_avg10: full,
+        ..Default::default()
     };
     assert_eq!(snap(500, 0.0, 0.0).classify(), PressureLevel::Normal);
     assert_eq!(snap(200, 0.0, 0.0).classify(), PressureLevel::Soft);

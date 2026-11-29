@@ -9,16 +9,32 @@ license.workspace = true
 ragatta-core.workspace = true
 ragatta-bus.workspace = true
 ragatta-sysmon.workspace = true
-ragatta-runtime.workspace = true
+ragatta-capture.workspace = true
+ragatta-runtime = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 axum.workspace = true
 gltf.workspace = true
-clap.workspace = true
+clap = { workspace = true, optional = true }
 rmcp = { version = "3", features = ["server", "transport-io", "macros"] }
 schemars = "1"
+
+[features]
+# `engine` links the Bevy renderer (the `ragatta-api` binary). Without it the API library
+# builds and tests against any `Capturer` (e.g. a fake) with no Bevy or GPU.
+default = ["engine"]
+engine = ["dep:ragatta-runtime", "dep:clap"]
+
+[[bin]]
+name = "ragatta-api"
+path = "src/main.rs"
+required-features = ["engine"]
+
+[[test]]
+name = "smoke"
+required-features = ["engine"]
 
 [dev-dependencies]
 tempfile.workspace = true

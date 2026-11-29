@@ -1,7 +1,7 @@
 //! Lock-free `AtomicU64` heartbeat + OS-thread watchdog (> 2.5 s stall triggers recovery).
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 

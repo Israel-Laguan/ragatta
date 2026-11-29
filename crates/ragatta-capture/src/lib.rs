@@ -1,0 +1,54 @@
+//! The capture contract shared by the renderer and its callers. No Bevy or GPU dependencies,
+//! so `ragatta-api` and tests can compile and run without building the renderer.
+
+pub mod blob;
+
+use ragatta_core::{AppState, RenderPassMode};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CaptureRequest {
+    pub width: u32,
+    pub height: u32,
+    pub pass: RenderPassMode,
+    pub out_path: PathBuf,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CaptureResult {
+    pub path: PathBuf,
+    pub width: u32,
+    pub height: u32,
+    pub pass: RenderPassMode,
+    pub sha256: String,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum RuntimeError {
+    #[error("render pass {0:?} is not implemented yet (milestone 1 supports PbrLit and SemanticMask)")]
+    UnsupportedPass(RenderPassMode),
+    #[error("no active scene")]
+    NoActiveScene,
+    #[error("invalid capture size {0}x{1} (allowed 16..=8192)")]
+    InvalidSize(u32, u32),
+    #[error("asset failed to load: {0}")]
+    Asset(String),
+    #[error("timed out waiting for {0}")]
+    Timeout(String),
+    #[error("PNG encode failed: {0}")]
+    Encode(String),
+    #[error("io: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("render engine unavailable: {0}")]
+    EngineDied(String),
+}
+
+/// Something that can render `state` through its active Photo-Mode camera.
+/// Implemented by `ragatta-runtime`'s Bevy engine; tests use fakes.
+pub trait Capturer: Send + Sync {
+    /// Blocking capture.
+    fn capture(&self, state: AppState, req: CaptureRequest) -> Result<CaptureResult, RuntimeError>;
+    /// Release the renderer before process exit (Vulkan teardown). Idempotent.
+    fn shutdown(&self);
+}

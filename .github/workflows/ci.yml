@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  pull_request:
+    paths-ignore: &docs ["**/*.md", "tracker/**"]
+  push:
+    branches: [main]
+    paths-ignore: *docs
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Render tests use Mesa llvmpipe so no GPU is needed.
+  WGPU_ADAPTER_NAME: llvmpipe
+  # Crates that never compile Bevy or wgpu (ragatta-api without its `engine` feature).
+  FAST_PKGS: -p ragatta-core -p ragatta-bus -p ragatta-sysmon -p ragatta-capture -p ragatta-api --no-default-features
+
+jobs:
+  # Always runs and never builds Bevy: fmt, clippy, and tests (API tests use a fake Capturer).
+  fast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - run: cargo fmt --all --check
+      - run: cargo clippy ${{ env.FAST_PKGS }} --all-targets -- -D warnings
+      - run: cargo test ${{ env.FAST_PKGS }}
+
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      render: ${{ steps.f.outputs.render }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: f
+        with:
+          filters: |
+            render:
+              - 'crates/ragatta-core/**'
+              - 'crates/ragatta-capture/**'
+              - 'crates/ragatta-runtime/**'
+              - 'crates/ragatta-cli/**'
+              - 'crates/ragatta-api/**'
+              - 'assets/**'
+              - 'docs/schemas/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'rustfmt.toml'
+              - '.github/workflows/**'
+
+  # Compiles Bevy: only when something the renderer or its callers depend on changed (always on main).
+  render:
+    needs: changes
+    if: github.event_name == 'push' || needs.changes.outputs.render == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - run: sudo apt-get update && sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      # Unit + smoke tests, and the Gherkin features (crates/ragatta-cli/tests/features).
+      - run: cargo test --workspace
+
+  coverage:
+    # Slowest job: main only, not every PR.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - uses: taiki-e/install-action@cargo-llvm-cov
+      - run: sudo apt-get update && sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
+      - run: cargo llvm-cov --workspace --lcov --output-path lcov.info
+      - name: Coverage summary
+        run: |
+          echo '## Coverage' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cargo llvm-cov report >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lcov
+          path: lcov.info

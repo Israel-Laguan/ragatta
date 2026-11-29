@@ -2,7 +2,7 @@
 //! Every mutation goes through `History`/`reconcile()`, exactly like the GUI and the AI API.
 
 use clap::{Parser, Subcommand};
-use ragatta_core::{load_library_file, load_scene_file, AppState, CutAnchorMode, Diff, History, RenderPassMode};
+use ragatta_core::{AppState, CutAnchorMode, Diff, History, RenderPassMode, load_library_file, load_scene_file};
 use ragatta_runtime::{CaptureEngine, CaptureRequest};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -29,6 +29,26 @@ enum Cmd {
     Batch {
         /// Text file, one job per line, same flags as `photo` (whitespace-separated, no quoting; `#` starts a comment).
         jobs: PathBuf,
+        #[arg(long)]
+        software: bool,
+    },
+    /// Capture every cut (start and end anchors) of a scene in one process, one warm renderer.
+    /// Files: `<out-dir>/<CUT>-<start|end>-<pass>.png`.
+    Cuts {
+        #[arg(long, default_value = "assets/library.json")]
+        library: PathBuf,
+        #[arg(long)]
+        scene: PathBuf,
+        /// One or more of pbr | mask (repeat the flag); default: the scene's renderPass.
+        #[arg(long = "pass")]
+        passes: Vec<String>,
+        #[arg(long)]
+        out_dir: PathBuf,
+        /// Default: the scene's renderWidth/renderHeight.
+        #[arg(long)]
+        width: Option<u32>,
+        #[arg(long)]
+        height: Option<u32>,
         #[arg(long)]
         software: bool,
     },
@@ -73,6 +93,16 @@ enum Anchor {
     End,
 }
 
+/// Short pass name used in output file names; also accepted by `--pass`.
+fn pass_tag(p: RenderPassMode) -> &'static str {
+    match p {
+        RenderPassMode::PbrLit => "pbr",
+        RenderPassMode::CelOutline => "cel",
+        RenderPassMode::Depth => "depth",
+        RenderPassMode::SemanticMask => "mask",
+    }
+}
+
 fn vec3(s: &str) -> Result<[f32; 3], String> {
     let v: Vec<f32> = s.split(',').map(|p| p.trim().parse::<f32>().map_err(|e| e.to_string())).collect::<Result<_, _>>()?;
     v.try_into().map_err(|_| "expected x,y,z".to_string())
@@ -115,9 +145,54 @@ fn prepare(a: PhotoArgs) -> Result<(AppState, CaptureRequest, u32), String> {
 }
 
 fn run(cli: Cli) -> Result<serde_json::Value, String> {
-    let is_batch = matches!(cli.cmd, Cmd::Batch { .. });
+    let is_batch = !matches!(cli.cmd, Cmd::Photo { .. });
     let (software, jobs) = match cli.cmd {
         Cmd::Photo { args, software } => (software, vec![args]),
+        Cmd::Cuts { library, scene, passes, out_dir, width, height, software } => {
+            let doc = load_scene_file(&scene).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
+            // No --pass: use the scene's own pass, named like an explicit one (never a "default" file name).
+            let passes = if passes.is_empty() { vec![pass_tag(doc.render_pass).to_string()] } else { passes };
+            let mut parsed = Vec::new();
+            let mut seen = std::collections::HashSet::new();
+            for cut in &doc.cuts {
+                // The id becomes part of a file name: it must not escape --out-dir.
+                let mut parts = std::path::Path::new(&cut.id).components();
+                if !matches!((parts.next(), parts.next()), (Some(std::path::Component::Normal(_)), None)) {
+                    return Err(format!("cut id `{}` must be a single file name component", cut.id));
+                }
+                // Two cuts with one id would select the same cut and overwrite the same files.
+                if !seen.insert(cut.id.as_str()) {
+                    return Err(format!("cut id `{}` is used by more than one cut", cut.id));
+                }
+                for anchor in ["start", "end"] {
+                    for pass in &passes {
+                        let out = out_dir.join(format!("{}-{anchor}-{pass}.png", cut.id));
+                        let mut argv: Vec<std::ffi::OsString> = vec![
+                            "photo".into(),
+                            "--library".into(),
+                            library.clone().into(),
+                            "--scene".into(),
+                            scene.clone().into(),
+                            // `--cut=<id>` keeps ids that start with `-` from being parsed as flags.
+                            format!("--cut={}", cut.id).into(),
+                            "--anchor".into(),
+                            anchor.into(),
+                            "--out".into(),
+                            out.into(),
+                        ];
+                        for (flag, v) in [("--width", width), ("--height", height)] {
+                            if let Some(v) = v {
+                                argv.extend([flag.into(), v.to_string().into()]);
+                            }
+                        }
+                        argv.extend(["--pass".into(), pass.into()]);
+                        parsed.push(PhotoArgs::try_parse_from(argv).map_err(|e| e.to_string())?);
+                    }
+                }
+            }
+            (software, parsed)
+        }
         Cmd::Batch { jobs, software } => {
             let text = std::fs::read_to_string(&jobs).map_err(|e| format!("{}: {e}", jobs.display()))?;
             let mut parsed = Vec::new();

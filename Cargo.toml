@@ -11,6 +11,7 @@ license = "MIT OR Apache-2.0"
 ragatta-core = { path = "crates/ragatta-core" }
 ragatta-bus = { path = "crates/ragatta-bus" }
 ragatta-sysmon = { path = "crates/ragatta-sysmon" }
+ragatta-capture = { path = "crates/ragatta-capture" }
 ragatta-runtime = { path = "crates/ragatta-runtime" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

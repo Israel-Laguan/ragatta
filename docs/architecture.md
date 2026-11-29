@@ -247,6 +247,7 @@ ragatta/
     ├── ragatta-core/             # Pure Rust: AppState, Diff, reconcile, Undo, ResourcePolicy
     ├── ragatta-bus/              # Sync DiffBus + Async EventBus + RingBufferLogger
     ├── ragatta-sysmon/           # Linux /proc/meminfo, PSI, Vulkan/DRM VRAM, Watchdog thread
+    ├── ragatta-capture/          # Bevy-free capture contract: CaptureRequest/Result, RuntimeError, BlobStore, Capturer trait
     ├── ragatta-runtime/          # Bevy ECS projection, glTF/Three.js loader, Photo-Mode shaders & capture
     ├── ragatta-api/              # MCP Server (stdio/SSE) + Local REST API (axum)
     ├── ragatta-app/              # Native Linux desktop GUI (bevy_egui + egui_dock)

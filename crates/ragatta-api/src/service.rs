@@ -2,12 +2,15 @@
 //! Every mutation is a `Diff` through `DiffBus` (policy gate + reconcile + undo history).
 
 use ragatta_bus::{DiffBus, DispatchError};
+use ragatta_capture::{
+    CaptureRequest, Capturer, RuntimeError,
+    blob::{self, BlobStore},
+};
 use ragatta_core::*;
-use ragatta_runtime::{blob::BlobStore, CaptureEngine, CaptureRequest, RuntimeError};
 use ragatta_sysmon::Monitor;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
@@ -32,7 +35,9 @@ impl From<DispatchError> for ApiError {
             DispatchError::Blocked(reason) => Self::new(503, "resourceBlocked", reason),
             DispatchError::Rejected(r) => {
                 let status = match r {
-                    ReconcileError::UnknownAsset(_) | ReconcileError::UnknownScene(_) | ReconcileError::UnknownPlacement(_) | ReconcileError::UnknownCut(_) => 404,
+                    ReconcileError::UnknownAsset(_) | ReconcileError::UnknownScene(_) | ReconcileError::UnknownPlacement(_) | ReconcileError::UnknownCut(_) => {
+                        404
+                    }
                     ReconcileError::DuplicatePlacement(_) => 409,
                     _ => 422,
                 };
@@ -153,15 +158,21 @@ fn anchor(a: &Option<String>) -> Result<CutAnchorMode, ApiError> {
 
 pub struct Service {
     pub bus: DiffBus,
-    engine: CaptureEngine,
+    engine: Box<dyn Capturer>,
     monitor: Monitor,
     blobs: BlobStore,
     out_dir: PathBuf,
 }
 
 impl Service {
-    pub fn new(engine: CaptureEngine, out_dir: PathBuf, blob_dir: PathBuf) -> std::io::Result<Self> {
-        Ok(Self { bus: DiffBus::new(AppState::default()), engine, monitor: Monitor::spawn_default(), blobs: BlobStore::open(blob_dir)?, out_dir })
+    pub fn new(engine: impl Capturer + 'static, out_dir: PathBuf, blob_dir: PathBuf) -> std::io::Result<Self> {
+        Ok(Self {
+            bus: DiffBus::new(AppState::default()),
+            engine: Box::new(engine),
+            monitor: Monitor::spawn_default(),
+            blobs: BlobStore::open(blob_dir)?,
+            out_dir,
+        })
     }
 
     pub fn shutdown(&self) {
@@ -195,14 +206,17 @@ impl Service {
             (hash, p.display().to_string())
         } else {
             let abs = path.canonicalize().map_err(|e| ApiError::bad(e.to_string()))?;
-            (ragatta_runtime::blob::sha256_hex(&bytes), abs.display().to_string())
+            (blob::sha256_hex(&bytes), abs.display().to_string())
         };
         let hex = |c: [f32; 4]| format!("#{:02X}{:02X}{:02X}", (c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8);
         let joints: u64 = doc.skins().map(|s| s.joints().count() as u64).sum();
-        let images: u64 = doc.images().filter_map(|i| match i.source() {
-            gltf::image::Source::View { view, .. } => Some(view.length() as u64),
-            _ => None,
-        }).sum();
+        let images: u64 = doc
+            .images()
+            .filter_map(|i| match i.source() {
+                gltf::image::Source::View { view, .. } => Some(view.length() as u64),
+                _ => None,
+            })
+            .sum();
         let asset = AssetDef {
             id: r.id.unwrap_or_else(|| format!("ASSET-{}", &hash[..12])),
             kind: r.kind.as_deref().map(|k| parse_enum("kind", k)).transpose()?.unwrap_or_default(),
