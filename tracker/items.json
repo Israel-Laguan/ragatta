@@ -424,9 +424,12 @@
       "id": "T-023",
       "type": "task",
       "title": "CLI batch mode: render every cut (start and end) in one run instead of one process per photo",
-      "status": "doing",
+      "status": "review",
       "milestone": "M-002",
-      "notes": [],
+      "notes": [
+        "2026-11-29: batch (jobs file) already existed; added 'cuts' (all cuts x start/end x passes, --width/--height). llvmpipe release, 1672x941? scene default, 8 renders: 2.30-2.34s in one process vs 5.84-5.93s as 8 separate photos (-61%). Hashes identical across 3 cold cuts runs and equal to 8 cold single photos. Test cuts_renders_every_cut_anchor_in_one_run added; ragatta-cli tests 4/4.",
+        "2026-11-29: Correction: benchmark size was the scene default 1672x941 (confirmed in manifest)."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
