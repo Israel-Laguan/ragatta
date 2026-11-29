@@ -118,7 +118,7 @@ fn manifest_with_distinct_end(dir: &Path, cut2_id: &str) -> String {
 fn cuts(scene: &str, out_dir: &Path) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_ragatta-cli"))
         .current_dir(ROOT)
-        .args(["cuts", "--scene", scene, "--software", "--pass", "pbr", "--width", "320", "--height", "180", "--out-dir"])
+        .args(["cuts", "--scene", scene, "--software", "--pass", "pbr", "--width", "320", "--height", "180", "--sheet", "--out-dir"])
         .arg(out_dir)
         .output()
         .unwrap()
@@ -142,6 +142,10 @@ fn cuts_renders_every_cut_anchor_in_one_run() {
     for f in ["CUT-01-start-pbr.png", "CUT-01-end-pbr.png", "CUT-02-start-pbr.png", "CUT-02-end-pbr.png"] {
         assert!(d.path().join(f).exists(), "{f}");
     }
+    let sheet = image::open(d.path().join("contact-sheet.png")).unwrap();
+    assert_eq!((sheet.width(), sheet.height()), (2 * 480 + 24, 2 * 270 + 3 * 8), "2 cuts x 2 anchors of 480x270 thumbnails");
+    let html = std::fs::read_to_string(d.path().join("contact-sheet.html")).unwrap();
+    assert!(html.contains("CUT-02-end-pbr.png"));
     // r order: CUT-01 start, CUT-01 end, CUT-02 start, CUT-02 end.
     for (i, anchor) in [(2, "start"), (3, "end")] {
         let cold = photo_scene(&scene, &d.path().join("s.png"), &["--cut", "CUT-02", "--anchor", anchor, "--pass", "pbr"]).unwrap();

@@ -1,7 +1,7 @@
 //! `cuts --sheet`: contact sheet of every cut (start | end) as `contact-sheet.png` + `contact-sheet.html`.
 //! The PNG has no text (no font dependency); the HTML carries the labels.
 
-use image::{imageops, Rgba, RgbaImage};
+use image::{Rgba, RgbaImage, imageops};
 use std::path::Path;
 
 const THUMB_W: u32 = 480;
@@ -37,7 +37,9 @@ pub fn write(dir: &Path, cut_ids: &[String], pass: &str) -> Result<(), String> {
     let png = dir.join("contact-sheet.png");
     sheet.save(&png).map_err(|e| format!("{}: {e}", png.display()))?;
 
-    let mut html = String::from("<!doctype html><meta charset=utf-8><title>Contact sheet</title>\n<style>body{background:#181818;color:#ddd;font:14px sans-serif}td{padding:4px;vertical-align:top}img{width:480px}</style>\n<table>\n");
+    let mut html = String::from(
+        "<!doctype html><meta charset=utf-8><title>Contact sheet</title>\n<style>body{background:#181818;color:#ddd;font:14px sans-serif}td{padding:4px;vertical-align:top}img{width:480px}</style>\n<table>\n",
+    );
     for id in cut_ids {
         let e = esc(id);
         html += &format!("<tr><td colspan=2><b>{e}</b></td></tr>\n<tr>");

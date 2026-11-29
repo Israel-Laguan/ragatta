@@ -174,9 +174,11 @@
       "id": "F-004",
       "type": "feature",
       "title": "export_contact_sheet: batch-render cuts to HTML + PNG",
-      "status": "doing",
+      "status": "review",
       "milestone": "M-002",
-      "notes": [],
+      "notes": [
+        "2026-11-29: cuts --sheet: contact-sheet.png (480px thumbs, start|end per cut) + contact-sheet.html. Cold runs on llvmpipe: identical SHA-256 for png and html (a3b50fc6..., 7b327250...). cuts run 3.0-3.1 s for 2 cuts x 2 anchors."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
