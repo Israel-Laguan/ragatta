@@ -26,7 +26,7 @@ pub struct CaptureResult {
 
 #[derive(Debug, thiserror::Error)]
 pub enum RuntimeError {
-    #[error("render pass {0:?} is not implemented yet (milestone 1 supports PbrLit and SemanticMask)")]
+    #[error("render pass {0:?} is not implemented yet (supported: PbrLit, Depth and SemanticMask)")]
     UnsupportedPass(RenderPassMode),
     #[error("no active scene")]
     NoActiveScene,

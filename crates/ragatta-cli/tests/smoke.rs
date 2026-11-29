@@ -316,3 +316,21 @@ fn sketchfab_classroom_renders_instead_of_the_proxy() {
     let first = *img.get_pixel(0, 0);
     assert!(img.pixels().filter(|px| **px != first).count() > img.pixels().count() / 2, "frame looks empty");
 }
+
+/// F-002: the depth pass is a deterministic 16-bit grey PNG, near white and far dark.
+#[test]
+fn depth_pass_is_deterministic_16_bit_grey_with_near_brighter_than_far() {
+    if skip_without_assets() {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let cam = ["--pos=0,1.6,3.0", "--target=0,1.2,-4.0", "--pass", "depth"];
+    let Some(a) = photo(&d.path().join("a.png"), &cam) else { return };
+    let b = photo(&d.path().join("b.png"), &cam).unwrap();
+    assert_eq!((a["pass"].as_str(), &a["sha256"]), (Some("Depth"), &b["sha256"]), "cold depth renders must match");
+    let img = image::open(d.path().join("a.png")).unwrap();
+    assert!(matches!(img, image::DynamicImage::ImageLuma16(_)), "depth must be 16-bit grey, got {:?}", img.color());
+    let g = img.to_luma16();
+    let (near, far) = (g.get_pixel(160, 175)[0], g.get_pixel(160, 60)[0]);
+    assert!(near > far, "floor in front ({near}) must be brighter than the back wall ({far})");
+}

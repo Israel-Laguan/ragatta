@@ -154,9 +154,11 @@
       "id": "F-002",
       "type": "feature",
       "title": "Depth pass",
-      "status": "backlog",
+      "status": "review",
       "milestone": "M-002",
-      "notes": [],
+      "notes": [
+        "2026-11-29: Depth pass via DistanceFog (black, linear 0.05..30 m) on unlit white materials, no WGSL. Rgba32Float target, written as 16-bit grey PNG: 1 - ray distance/30 m (near white). Fixed 30 m range. Cold-run SHA-256 identical on llvmpipe. Cel pass still unsupported."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },

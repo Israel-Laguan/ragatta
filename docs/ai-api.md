@@ -26,7 +26,7 @@
 | `set_camera` | `PUT /api/v1/camera` | Move the Photo-Mode camera (`pos`, `target`, `focal_length_mm`, `roll_deg`, `render_pass`). |
 | `switch_cut` | `POST /api/v1/cuts/:id/activate` | Jump to a Cut's `start` or `end` anchor (or scrub to a specific frame). |
 | `save_camera_to_cut` | `POST /api/v1/cuts/:id/save-camera` | Persist the current Photo-Mode camera into a Cut's `start` or `end` anchor. |
-| `capture_photo` | `POST /api/v1/capture/photo` | Deterministically render and save a photo (`width`, `height`, `pass`: `pbr` \| `cel` \| `depth` \| `mask`, `out_path`); returns `{ path, width, height, sha256 }`. |
+| `capture_photo` | `POST /api/v1/capture/photo` | Deterministically render and save a photo (`width`, `height`, `pass`: `pbr` \| `cel` \| `depth` \| `mask`, `out_path`); returns `{ path, width, height, sha256 }`. `depth` writes a 16-bit grey PNG: value = 1 - distance/30 m (near white, far black, linear, distance along the view ray). |
 | `export_contact_sheet` | `POST /api/v1/capture/contact-sheet` | Batch-render all Cuts (`start` & `end`) in the active scene into an HTML + PNG contact sheet. |
 | `get_resource_status` | `GET /api/v1/system/resources` | Return live Linux telemetry (`ram_used_mb`, `ram_available_mb`, `psi_memory_avg10`, `vram_used_mb`, `pressure_level`). |
 

@@ -36,6 +36,9 @@ const MAX_LOAD_FRAMES: u32 = 2000;
 // S-004: the first two frames compile pipelines; one settle frame is byte-identical on every cut tested. 0 renders an empty frame.
 const SETTLE_FRAMES: u32 = 1;
 const MAX_CAPTURE_FRAMES: u32 = 30;
+// Depth pass: 16-bit grey PNG, value = 1 - distance / DEPTH_FAR_M (near white, far black), linear. Ray distance from the eye, not view-space z.
+// shortcut: fixed 30 m range (~0.5 mm per level); make it per-scene if a scene is larger.
+const DEPTH_FAR_M: f32 = 30.0;
 
 /// Every entity spawned from `AppState`; despawned wholesale on the next capture.
 #[derive(Component)]
@@ -78,11 +81,12 @@ impl Studio {
 
     /// Deterministic capture: rebuild from state, wait for residency, apply poses, settle, read back.
     pub fn seek_and_settle(&mut self, state: &AppState, req: &CaptureRequest) -> Result<CaptureResult, RuntimeError> {
-        if matches!(req.pass, RenderPassMode::CelOutline | RenderPassMode::Depth) {
+        if req.pass == RenderPassMode::CelOutline {
             return Err(RuntimeError::UnsupportedPass(req.pass));
         }
         let scene = state.active_scene().ok_or(RuntimeError::NoActiveScene)?;
-        let mask = req.pass == RenderPassMode::SemanticMask;
+        // Mask and depth are both flat unlit passes: no lights, no textures, black background, no tonemapping.
+        let mask = matches!(req.pass, RenderPassMode::SemanticMask | RenderPassMode::Depth);
         let target = self.rebuild(state, scene, req, mask)?;
 
         let mut frames = 0;
@@ -99,10 +103,19 @@ impl Studio {
 
         let captured: Captured = Arc::default();
         let slot = captured.clone();
+        let depth = req.pass == RenderPassMode::Depth;
         self.world().spawn(Screenshot::image(target)).observe(move |ev: On<ScreenshotCaptured>| {
             let png = ev.image.clone().try_into_dynamic().map_err(|e| e.to_string()).and_then(|img| {
                 let mut buf = std::io::Cursor::new(Vec::new());
-                img.to_rgb8().write_to(&mut buf, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+                if depth {
+                    let f = img.to_rgba32f();
+                    let grey = image::ImageBuffer::<image::Luma<u16>, _>::from_fn(f.width(), f.height(), |x, y| {
+                        image::Luma([(f.get_pixel(x, y)[0].clamp(0.0, 1.0) * 65535.0).round() as u16])
+                    });
+                    grey.write_to(&mut buf, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+                } else {
+                    img.to_rgb8().write_to(&mut buf, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+                }
                 Ok(buf.into_inner())
             });
             *slot.lock().unwrap() = Some(png);
@@ -130,7 +143,9 @@ impl Studio {
             }
         }
 
-        let mut image = Image::new_target_texture(req.width, req.height, TextureFormat::Rgba8UnormSrgb, None);
+        // Depth is data, not colour: a float target keeps the linear ramp unencoded (Bevy cannot read back Rgba8Unorm).
+        let format = if req.pass == RenderPassMode::Depth { TextureFormat::Rgba32Float } else { TextureFormat::Rgba8UnormSrgb };
+        let mut image = Image::new_target_texture(req.width, req.height, format, None);
         image.asset_usage = RenderAssetUsages::RENDER_WORLD;
         let target = world.resource_mut::<Assets<Image>>().add(image);
 
@@ -141,7 +156,7 @@ impl Studio {
         let cam = &state.active_camera;
         let mut tf = Transform::from_translation(Vec3::from(cam.pos)).looking_at(Vec3::from(cam.target), Vec3::Y);
         tf.rotate_local_z(-cam.roll_deg.to_radians());
-        world.spawn((
+        let mut camera = world.spawn((
             Camera3d::default(),
             RenderTarget::from(target.clone()),
             Projection::Perspective(PerspectiveProjection {
@@ -157,6 +172,9 @@ impl Studio {
             tf,
             Projected,
         ));
+        if req.pass == RenderPassMode::Depth {
+            camera.insert(DistanceFog { color: Color::BLACK, falloff: FogFalloff::Linear { start: 0.05, end: DEPTH_FAR_M }, ..default() });
+        }
 
         if !mask {
             for l in scene.lights.values() {
@@ -175,16 +193,17 @@ impl Studio {
         }
 
         for p in state.effective_placements().into_iter().filter(|p| p.visible) {
-            self.spawn_placement(state.library.get(&p.asset_id), &p, mask)?;
+            self.spawn_placement(state.library.get(&p.asset_id), &p, req.pass)?;
         }
         Ok(target)
     }
 
-    fn spawn_placement(&mut self, asset: Option<&AssetDef>, p: &Placement, mask: bool) -> Result<(), RuntimeError> {
+    fn spawn_placement(&mut self, asset: Option<&AssetDef>, p: &Placement, pass: RenderPassMode) -> Result<(), RuntimeError> {
         let t = &p.transform;
         let tf =
             Transform { translation: Vec3::from(t.pos), rotation: Quat::from_euler(EulerRot::XYZ, t.rot[0], t.rot[1], t.rot[2]), scale: Vec3::from(t.scale) };
-        let mask_c = mask.then(|| mask_color(&p.id));
+        let mask = matches!(pass, RenderPassMode::SemanticMask | RenderPassMode::Depth);
+        let mask_c = mask.then(|| if pass == RenderPassMode::Depth { Color::WHITE } else { mask_color(&p.id) });
         let world = self.apps.main.world_mut();
         let mut mat = |c: Color| {
             world.resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial {
