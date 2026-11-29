@@ -494,6 +494,18 @@
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
+    },
+    {
+      "id": "T-028",
+      "type": "task",
+      "title": "CI: GitHub Actions (fmt, clippy, tests on llvmpipe, coverage) and Gherkin CLI tests (cucumber-rs)",
+      "status": "review",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: Added .github/workflows/ci.yml (lint: fmt+clippy -D warnings; test: cargo test --workspace on llvmpipe via mesa-vulkan-drivers; coverage: cargo-llvm-cov, lcov artifact + job summary). Gherkin via cucumber 0.23 (ragatta-cli/tests/cucumber.rs + tests/features/cli.feature, 4 scenarios/17 steps). rustfmt.toml added (width 160, Max heuristics) + one formatting commit. Local: fmt clean, clippy --all-targets -D warnings clean, cargo test --workspace all pass. Workflow itself NOT run yet (needs push); coverage not measured locally (cargo-llvm-cov not installed, disk 1.9G)."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
     }
   ]
 }
