@@ -242,6 +242,8 @@ fn rigging_validation_rejects_bad_axes_and_colliding_nodes() {
     for (bad, what) in [
         (asset(serde_json::json!({ "a": { "node": "n1", "axes": [0, 0, 2] } }), &["a"]), "axes"),
         (asset(serde_json::json!({ "a": { "node": "n1", "axes": [0, 1, 3] } }), &["a"]), "axes"),
+        (asset(serde_json::json!({ "a": { "node": "n1", "sign": [1, 0.5, 1] } }), &["a"]), "sign"),
+        (asset(serde_json::json!({ "a": { "node": "n1", "sign": [2, 1, 1] } }), &["a"]), "sign"),
         (asset(serde_json::json!({ "a": "n1", "b": "n1" }), &[]), "both drive node"),
         (asset(serde_json::json!({ "a": "n1" }), &["a", "n1"]), "resolve to the same node"),
     ] {

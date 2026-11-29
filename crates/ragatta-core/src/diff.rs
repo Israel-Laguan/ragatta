@@ -133,10 +133,9 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
         }
         Diff::UpsertPose { asset_id, pose } => {
             let a = s.library.get_mut(&asset_id).ok_or(ReconcileError::UnknownAsset(asset_id))?;
-            let mut candidate = a.clone();
-            candidate.poses.insert(pose.id.clone(), pose);
-            candidate.validate_rigging().map_err(ReconcileError::Invalid)?;
-            *a = candidate;
+            // `s` is a working copy that is dropped on Err, so validating after the insert cannot leak a bad pose.
+            a.poses.insert(pose.id.clone(), pose);
+            a.validate_rigging().map_err(ReconcileError::Invalid)?;
             vec![SideEffect::RebuildProjection]
         }
         Diff::UpsertBoneTag { asset_id, tag } => {

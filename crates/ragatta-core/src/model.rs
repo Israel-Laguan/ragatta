@@ -123,11 +123,14 @@ impl AssetDef {
     pub fn validate_rigging(&self) -> Result<(), String> {
         let mut targets: BTreeMap<&str, &str> = BTreeMap::new();
         for (bone, t) in &self.bone_map {
-            if let BoneTarget::Mapped { axes, .. } = t {
+            if let BoneTarget::Mapped { axes, sign, .. } = t {
                 let mut a = *axes;
                 a.sort_unstable();
                 if a != [0, 1, 2] {
                     return Err(format!("bone map `{bone}`: axes {axes:?} must be a permutation of [0, 1, 2]"));
+                }
+                if !sign.iter().all(|s| *s == -1.0 || *s == 1.0) {
+                    return Err(format!("bone map `{bone}`: sign {sign:?} must contain only -1 or 1"));
                 }
             }
             if t.node().is_empty() {
