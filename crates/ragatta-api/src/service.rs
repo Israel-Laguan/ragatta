@@ -234,6 +234,7 @@ impl Service {
             material_slots: doc.materials().filter_map(|m| Some((m.name()?.to_string(), hex(m.pbr_metallic_roughness().base_color_factor())))).collect(),
             poses: BTreeMap::new(),
             bone_map: BTreeMap::new(),
+            reset_to_bind_pose: false,
             clips: doc.animations().filter_map(|a| a.name().map(str::to_owned)).collect(),
             bone_tags: vec![],
             attribution: None,

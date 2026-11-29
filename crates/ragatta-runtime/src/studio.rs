@@ -27,6 +27,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+mod bind;
 mod cel;
 mod gltf_apply;
 mod util;
@@ -292,7 +293,15 @@ impl Studio {
                     tf,
                     Visibility::default(),
                     WorldAssetRoot(handle.clone()),
-                    PendingGltf { handle: handle.untyped(), source_node: a.source_node.clone(), pose, root_offset, colors, mask: mask_c },
+                    PendingGltf {
+                        handle: handle.untyped(),
+                        source_node: a.source_node.clone(),
+                        pose,
+                        root_offset,
+                        colors,
+                        mask: mask_c,
+                        bind_reset: a.reset_to_bind_pose,
+                    },
                     Projected,
                 ));
             }

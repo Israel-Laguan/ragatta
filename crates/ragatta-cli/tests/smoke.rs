@@ -317,41 +317,6 @@ fn sketchfab_classroom_renders_instead_of_the_proxy() {
     assert!(img.pixels().filter(|px| **px != first).count() > img.pixels().count() / 2, "frame looks empty");
 }
 
-/// F-002: the depth pass is a deterministic 16-bit grey PNG, near white and far dark.
-#[test]
-fn depth_pass_is_deterministic_16_bit_grey_with_near_brighter_than_far() {
-    if skip_without_assets() {
-        return;
-    }
-    let d = tempfile::tempdir().unwrap();
-    let cam = ["--pos=0,1.6,3.0", "--target=0,1.2,-4.0", "--pass", "depth"];
-    let Some(a) = photo(&d.path().join("a.png"), &cam) else { return };
-    let b = photo(&d.path().join("b.png"), &cam).unwrap();
-    assert_eq!((a["pass"].as_str(), &a["sha256"]), (Some("Depth"), &b["sha256"]), "cold depth renders must match");
-    let img = image::open(d.path().join("a.png")).unwrap();
-    assert!(matches!(img, image::DynamicImage::ImageLuma16(_)), "depth must be 16-bit grey, got {:?}", img.color());
-    let g = img.to_luma16();
-    let (near, far) = (g.get_pixel(160, 175)[0], g.get_pixel(160, 60)[0]);
-    assert!(near > far, "floor in front ({near}) must be brighter than the back wall ({far})");
-}
-
-/// F-001: the cel pass is deterministic, differs from pbr, and draws dark outline pixels.
-#[test]
-fn cel_pass_is_deterministic_and_outlined() {
-    if skip_without_assets() {
-        return;
-    }
-    let d = tempfile::tempdir().unwrap();
-    let cam = ["--cut", "CUT-02", "--pass", "cel"];
-    let Some(a) = photo(&d.path().join("a.png"), &cam) else { return };
-    let b = photo(&d.path().join("b.png"), &cam).unwrap();
-    assert_eq!((a["pass"].as_str(), &a["sha256"]), (Some("CelOutline"), &b["sha256"]), "cold cel renders must match");
-    let pbr = photo(&d.path().join("p.png"), &["--cut", "CUT-02", "--pass", "pbr"]).unwrap();
-    assert_ne!(a["sha256"], pbr["sha256"]);
-    let img = image::open(d.path().join("a.png")).unwrap().to_rgb8();
-    assert!(img.pixels().any(|p| p.0 == [20, 20, 24]), "no outline pixels");
-}
-
 /// T-021: the bone map lets the canonical seated pose drive a Mixamo rig (CHAR-SKETCHFAB-B); posing changes the render.
 #[test]
 fn mapped_pose_changes_the_mixamo_rig_render() {
@@ -377,30 +342,101 @@ fn mapped_pose_changes_the_mixamo_rig_render() {
     assert_ne!(a["sha256"], r["sha256"], "the mapped pose must change the render");
 }
 
-/// B-005: a literal `#` in a model path is part of the file name, not an asset label.
-#[test]
-fn hash_in_a_model_path_is_not_parsed_as_a_label() {
-    if skip_without_assets() {
-        return;
-    }
-    let d = tempfile::tempdir().unwrap();
-    let model = d.path().join("model#1.glb");
-    std::fs::copy(Path::new(ROOT).join("input/source/HumanModels.glb"), &model).unwrap();
-    let lib = serde_json::json!([{ "id": "CHAR-HASH", "kind": "Character", "name": "hash", "sourceUri": model, "sourceNode": "Man (Rig)", "unitScale": 0.5 }]);
-    let lib_path = d.path().join("library.json");
-    std::fs::write(&lib_path, lib.to_string()).unwrap();
-    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(Path::new(ROOT).join("docs/schemas/scene-manifest.example.json")).unwrap()).unwrap();
-    m["cuts"] = serde_json::json!([]);
-    m["placements"] =
-        serde_json::json!({ "c": { "id": "c", "assetId": "CHAR-HASH", "transform": { "pos": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } } });
-    let scene = d.path().join("scene.json");
-    std::fs::write(&scene, m.to_string()).unwrap();
+// ---- Fixture tests: run on the committed assets/test models, so CI exercises the renderer (no gitignored input/ needed). ----
+
+const FIXTURE: [&str; 4] = ["--library", "assets/test/test-library.json", "--scene", "assets/test/scene.json"];
+
+/// Photo of the fixture scene; `None` when no Vulkan adapter is available.
+fn fixture_photo(out: &Path, extra: &[&str]) -> Option<serde_json::Value> {
     let o = Command::new(env!("CARGO_BIN_EXE_ragatta-cli"))
         .current_dir(ROOT)
-        .args(["photo", "--software", "--width", "160", "--height", "90", "--pos=0,1,3", "--target=0,0.8,0", "--pass", "pbr", "--library"])
-        .arg(&lib_path)
+        .arg("photo")
+        .args(FIXTURE)
+        .args(["--software", "--width", "320", "--height", "180"])
+        .args(extra)
+        .arg("--out")
+        .arg(out)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    if stderr.contains("render engine unavailable") {
+        eprintln!("SKIP: no Vulkan adapter: {stderr}");
+        return None;
+    }
+    assert!(o.status.success(), "ragatta-cli failed: {stderr}");
+    Some(serde_json::from_slice(&o.stdout).unwrap())
+}
+
+/// F-002: the depth pass is a deterministic 16-bit grey PNG, near white and far (background) black.
+#[test]
+fn fixture_depth_pass_is_deterministic_16_bit_grey() {
+    let d = tempfile::tempdir().unwrap();
+    let Some(a) = fixture_photo(&d.path().join("a.png"), &["--pass", "depth"]) else { return };
+    let b = fixture_photo(&d.path().join("b.png"), &["--pass", "depth"]).unwrap();
+    assert_eq!((a["pass"].as_str(), &a["sha256"]), (Some("Depth"), &b["sha256"]), "cold depth renders must match");
+    let img = image::open(d.path().join("a.png")).unwrap();
+    assert!(matches!(img, image::DynamicImage::ImageLuma16(_)), "depth must be 16-bit grey, got {:?}", img.color());
+    let g = img.to_luma16();
+    let nearest = g.pixels().map(|p| p[0]).max().unwrap();
+    assert_eq!(g.get_pixel(0, 0)[0], 0, "background is the far plane");
+    assert!(nearest > 30_000, "a figure ~4 m away must be well above the far plane, got {nearest}");
+}
+
+/// F-001: the cel pass is deterministic, differs from pbr, and draws dark outline pixels.
+#[test]
+fn fixture_cel_pass_is_deterministic_and_outlined() {
+    let d = tempfile::tempdir().unwrap();
+    let Some(a) = fixture_photo(&d.path().join("a.png"), &["--pass", "cel"]) else { return };
+    let b = fixture_photo(&d.path().join("b.png"), &["--pass", "cel"]).unwrap();
+    assert_eq!((a["pass"].as_str(), &a["sha256"]), (Some("CelOutline"), &b["sha256"]), "cold cel renders must match");
+    let pbr = fixture_photo(&d.path().join("p.png"), &["--pass", "pbr"]).unwrap();
+    assert_ne!(a["sha256"], pbr["sha256"]);
+    let img = image::open(d.path().join("a.png")).unwrap().to_rgb8();
+    assert!(img.pixels().any(|p| p.0 == [20, 20, 24]), "no outline pixels");
+}
+
+/// T-021 on the fixtures: the bone-mapped seated pose changes the render, deterministically.
+#[test]
+fn fixture_mapped_pose_changes_the_render() {
+    let d = tempfile::tempdir().unwrap();
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(Path::new(ROOT).join("assets/test/scene.json")).unwrap()).unwrap();
+    m["placements"]["pl_fig"].as_object_mut().unwrap().remove("poseOrAnim");
+    let rest = d.path().join("rest.json");
+    std::fs::write(&rest, m.to_string()).unwrap();
+    let Some(posed) = fixture_photo(&d.path().join("a.png"), &["--pass", "pbr"]) else { return };
+    let again = fixture_photo(&d.path().join("b.png"), &["--pass", "pbr"]).unwrap();
+    assert_eq!(posed["sha256"], again["sha256"], "posed renders must be deterministic");
+    let o = Command::new(env!("CARGO_BIN_EXE_ragatta-cli"))
+        .current_dir(ROOT)
+        .args(["photo", "--library", "assets/test/test-library.json", "--software", "--width", "320", "--height", "180", "--pass", "pbr", "--scene"])
+        .arg(&rest)
+        .arg("--out")
+        .arg(d.path().join("r.png"))
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let r: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_ne!(posed["sha256"], r["sha256"], "the seated pose must change the render");
+}
+
+/// B-005: a literal `#` in a model path is part of the file name, not an asset label.
+#[test]
+fn fixture_model_path_with_a_hash_is_not_parsed_as_a_label() {
+    let d = tempfile::tempdir().unwrap();
+    let model = d.path().join("model#1.glb");
+    std::fs::copy(Path::new(ROOT).join("assets/test/RiggedFigure.glb"), &model).unwrap();
+    let lib = serde_json::json!([{ "id": "CHAR-HASH", "kind": "Character", "name": "hash", "sourceUri": model }]);
+    std::fs::write(d.path().join("library.json"), lib.to_string()).unwrap();
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(Path::new(ROOT).join("assets/test/scene.json")).unwrap()).unwrap();
+    m["placements"] =
+        serde_json::json!({ "c": { "id": "c", "assetId": "CHAR-HASH", "transform": { "pos": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } } });
+    std::fs::write(d.path().join("scene.json"), m.to_string()).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_ragatta-cli"))
+        .current_dir(ROOT)
+        .args(["photo", "--software", "--width", "160", "--height", "90", "--pass", "pbr", "--library"])
+        .arg(d.path().join("library.json"))
         .arg("--scene")
-        .arg(&scene)
+        .arg(d.path().join("scene.json"))
         .arg("--out")
         .arg(d.path().join("o.png"))
         .output()

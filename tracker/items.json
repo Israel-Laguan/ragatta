@@ -398,7 +398,8 @@
         "Blocked on: decision whether to swap CHAR-STUDENT-A/B to the Sketchfab rigs.",
         "2026-11-29: Confirmed: the Sketchfab characters use mixamorig: names (with numeric suffixes that differ per file). Poses need a per-asset joint map. Not started.",
         "2026-11-29: Unblocked: characters were added alongside HumanModels, not swapped. Still needs a joint map for the mixamorig: names.",
-        "2026-11-29: AssetDef.boneMap: canonical Rigify-style bone -> rig node (plain name, or {node, sign:[x,y,z]}). Applied in resolve_bones at spawn; no map = names as written, so existing poses and renders are unchanged. Done for CHAR-SKETCHFAB-B (mixamorig_ names carry numeric suffixes, so exact node names are listed): legs need sign [-1,-1,1] (180 degree bind flip), seated_sketching renders correctly from side and front, cold-run SHA-256 identical. Limits found: a table is relative to the bind pose, so T-pose arms needed their own values (upper_arm +75 vs +35 on the A-pose Rigify rig; the sign trick only fixes flipped axes). CHAR-SKETCHFAB-A (tactical) not done: its rest state is already a mangled walk frame; it needs its clip."
+        "2026-11-29: AssetDef.boneMap: canonical Rigify-style bone -> rig node (plain name, or {node, sign:[x,y,z]}). Applied in resolve_bones at spawn; no map = names as written, so existing poses and renders are unchanged. Done for CHAR-SKETCHFAB-B (mixamorig_ names carry numeric suffixes, so exact node names are listed): legs need sign [-1,-1,1] (180 degree bind flip), seated_sketching renders correctly from side and front, cold-run SHA-256 identical. Limits found: a table is relative to the bind pose, so T-pose arms needed their own values (upper_arm +75 vs +35 on the A-pose Rigify rig; the sign trick only fixes flipped axes). CHAR-SKETCHFAB-A (tactical) not done: its rest state is already a mangled walk frame; it needs its clip.",
+        "2026-11-29: Addendum: boneMap entries can also carry axes (axis order) besides sign; resetToBindPose added. On CHAR-SKETCHFAB-A the reset turns the mangled walk-frame rest into an upright A-pose body (cloth artefact gone) but the head mesh still floats above the neck, so the flag is NOT set in assets/library.json; A still has no pose."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -599,6 +600,18 @@
       "milestone": "M-002",
       "notes": [
         "2026-11-29: Override textures load with a repeat + linear sampler and RENDER_WORLD-only usage (no CPU copy). Existing texture tests pass. Not verified visually: no available model tiles a texture beyond UV 0..1."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-033",
+      "type": "task",
+      "title": "CI render coverage: commit Khronos sample models (CC-BY 4.0, pinned) as test fixtures with a Rigify boneMap, and run the new render tests on them",
+      "status": "review",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: Committed assets/test: RiggedFigure.glb (50 KB) and CesiumMan.glb (438 KB), Khronos glTF-Sample-Assets pinned at e124e8d8, CC BY 4.0 (Cesium), unmodified, SHA-256 and licence in assets/test/ATTRIBUTION.md; test-library.json (with attribution fields) and scene.json are ours. Fixture tests now render in CI without input/: depth, cel, bone-mapped pose, '#' model path, texture retry (runtime test). Verified by hiding input/ locally: all pass, 4 fixture smoke tests + retry actually render; older tests still SKIP (13 SKIP lines). New: AssetDef.resetToBindPose (opt-in, snaps joints to the IBM bind pose; unit-tested), BoneTarget gained axes (out[i] = canonical[axes[i]] * sign[i]). Limits: TEST-RIGGEDFIGURE seated pose looks right side-on, hips are twisted so the front view is asymmetric; TEST-CESIUMMAN axis mapping not tuned, no pose, used for textured renders. Both fixtures were already at bind pose (reset changed nothing for them). NOT run in CI yet: nothing is pushed. NOTICE untouched; the shipped assets/library.json untouched."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"

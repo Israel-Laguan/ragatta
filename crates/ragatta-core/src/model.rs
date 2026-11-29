@@ -77,25 +77,41 @@ pub enum AssetKind {
     Vehicle,
 }
 
-/// A rig's node for a canonical bone: a plain node name, or a name plus a per-axis sign for rigs whose local axes are flipped
-/// (e.g. a 180 degree bind rotation on the legs). Bind-pose differences beyond sign (T-pose vs A-pose arms) need their own pose values.
+/// A rig's node for a canonical bone: a plain node name, or a name plus a per-axis sign and axis order for rigs whose local axes
+/// are flipped or permuted (e.g. a 180 degree bind rotation on the legs, or flexion about local Z). The rotation written for
+/// the node is `out[i] = canonical[axes[i]] * sign[i]`. Bind-pose differences beyond that (T-pose vs A-pose arms) need their own pose values.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(untagged)]
 pub enum BoneTarget {
     Node(String),
-    Signed { node: String, sign: Vec3Arr },
+    Mapped {
+        node: String,
+        #[serde(default = "unit_sign")]
+        sign: Vec3Arr,
+        #[serde(default = "identity_axes")]
+        axes: [usize; 3],
+    },
+}
+
+fn unit_sign() -> Vec3Arr {
+    [1.0; 3]
+}
+
+fn identity_axes() -> [usize; 3] {
+    [0, 1, 2]
 }
 
 impl BoneTarget {
     pub fn node(&self) -> &str {
         match self {
-            Self::Node(n) | Self::Signed { node: n, .. } => n,
+            Self::Node(n) | Self::Mapped { node: n, .. } => n,
         }
     }
-    pub fn sign(&self) -> Vec3Arr {
+    /// Maps a canonical Euler triple to this rig's local axes.
+    pub fn apply(&self, rot: Vec3Arr) -> Vec3Arr {
         match self {
-            Self::Node(_) => [1.0; 3],
-            Self::Signed { sign, .. } => *sign,
+            Self::Node(_) => rot,
+            Self::Mapped { sign, axes, .. } => std::array::from_fn(|i| rot[axes[i].min(2)] * sign[i]),
         }
     }
 }
@@ -137,6 +153,9 @@ pub struct AssetDef {
     /// Canonical (Rigify-style) bone name -> this rig's node, so one pose table serves rigs that name joints differently.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub bone_map: BTreeMap<String, BoneTarget>,
+    /// Start from the skin's bind pose instead of the joint nodes' stored transforms (for exports that leave an animation frame there).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reset_to_bind_pose: bool,
     #[serde(default)]
     pub clips: Vec<String>,
     #[serde(default)]

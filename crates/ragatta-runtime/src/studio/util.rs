@@ -52,7 +52,7 @@ pub(super) fn mask_color(id: &str) -> Color {
 pub(super) fn resolve_bones(pose: &BTreeMap<String, Vec3Arr>, map: &BTreeMap<String, BoneTarget>) -> BTreeMap<String, Vec3Arr> {
     pose.iter()
         .map(|(bone, rot)| match map.get(bone) {
-            Some(t) => (t.node().to_string(), std::array::from_fn(|i| rot[i] * t.sign()[i])),
+            Some(t) => (t.node().to_string(), t.apply(*rot)),
             None => (bone.clone(), *rot),
         })
         .collect()
@@ -116,12 +116,14 @@ mod tests {
             BTreeMap::from([("thigh.L".to_string(), [-90.0, 0.0, 0.0]), ("shin.L".to_string(), [90.0, 10.0, 20.0]), ("spine".to_string(), [5.0, 0.0, 0.0])]);
         let map = BTreeMap::from([
             ("thigh.L".to_string(), BoneTarget::Node("mixamorig:LeftUpLeg_055".into())),
-            ("shin.L".to_string(), BoneTarget::Signed { node: "rig:Shin".into(), sign: [-1.0, -1.0, 1.0] }),
+            ("shin.L".to_string(), BoneTarget::Mapped { node: "rig:Shin".into(), sign: [-1.0, -1.0, 1.0], axes: [0, 1, 2] }),
         ]);
         let out = resolve_bones(&pose, &map);
         assert_eq!(out.get("mixamorig:LeftUpLeg_055"), Some(&[-90.0, 0.0, 0.0]));
         assert_eq!(out.get("spine"), Some(&[5.0, 0.0, 0.0]));
         assert_eq!(out.get("rig:Shin"), Some(&[-90.0, -10.0, 20.0]));
+        let swz = BoneTarget::Mapped { node: "x".into(), sign: [1.0; 3], axes: [1, 2, 0] };
+        assert_eq!(swz.apply([10.0, 20.0, 30.0]), [20.0, 30.0, 10.0]);
         assert_eq!(out.len(), 3);
     }
 }

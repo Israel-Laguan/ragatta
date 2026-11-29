@@ -12,6 +12,7 @@ pub(super) struct PendingGltf {
     pub(super) root_offset: Vec3Arr,
     pub(super) colors: BTreeMap<String, SlotValue>,
     pub(super) mask: Option<Color>,
+    pub(super) bind_reset: bool,
 }
 
 impl Studio {
@@ -49,7 +50,7 @@ impl Studio {
                 all_done = false;
                 continue;
             };
-            let PendingGltf { pose, root_offset, colors, mask, source_node, .. } = world.entity_mut(root).take::<PendingGltf>().expect("queried");
+            let PendingGltf { pose, root_offset, colors, mask, source_node, bind_reset, .. } = world.entity_mut(root).take::<PendingGltf>().expect("queried");
 
             if source_node.is_some() {
                 let parent = world.get::<ChildOf>(node).map(|c| c.parent());
@@ -66,6 +67,9 @@ impl Studio {
             }
             if let Some(mut t) = world.get_mut::<Transform>(node) {
                 t.translation += Vec3::from(root_offset);
+            }
+            if bind_reset {
+                super::bind::reset_to_bind_pose(world, &all);
             }
             for &e in &all {
                 let joint = world.get::<Name>(e).and_then(|n| pose.get(n.as_str())).copied();

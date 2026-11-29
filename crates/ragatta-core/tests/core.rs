@@ -208,8 +208,8 @@ fn bone_map_accepts_plain_names_and_signed_entries() {
     use ragatta_core::model::BoneTarget;
     let m: std::collections::BTreeMap<String, BoneTarget> =
         serde_json::from_value(serde_json::json!({ "a": "node_a", "b": { "node": "node_b", "sign": [-1, -1, 1] } })).unwrap();
-    assert_eq!((m["a"].node(), m["a"].sign()), ("node_a", [1.0; 3]));
-    assert_eq!((m["b"].node(), m["b"].sign()), ("node_b", [-1.0, -1.0, 1.0]));
+    assert_eq!((m["a"].node(), m["a"].apply([1.0, 2.0, 3.0])), ("node_a", [1.0, 2.0, 3.0]));
+    assert_eq!((m["b"].node(), m["b"].apply([1.0, 2.0, 3.0])), ("node_b", [-1.0, -2.0, 3.0]));
 }
 
 #[test]

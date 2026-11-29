@@ -8,24 +8,19 @@ const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 #[test]
 fn failed_texture_is_retried_when_the_file_appears() {
-    if !Path::new(ROOT).join("input/source/HumanModels.glb").exists() || !Path::new(ROOT).join("input/sketchfab").exists() {
-        return eprintln!("SKIP: input models are not present");
-    }
     let mut state = AppState::default();
-    for a in load_library_file(&Path::new(ROOT).join("assets/library.json")).unwrap() {
+    for a in load_library_file(&Path::new(ROOT).join("assets/test/test-library.json")).unwrap() {
         state = reconcile(&state, Diff::ImportAsset { asset: a }).unwrap().0;
     }
-    let scene = load_scene_file(&Path::new(ROOT).join("docs/schemas/scene-manifest.example.json")).unwrap();
+    let scene = load_scene_file(&Path::new(ROOT).join("assets/test/scene.json")).unwrap();
     state = reconcile(&state, Diff::LoadScene { scene }).unwrap().0;
     let sid = state.active_scene_id.clone().unwrap();
 
     let dir = tempfile::tempdir().unwrap();
     let tex = dir.path().join("late.png");
     let value = tex.display().to_string();
-    for pl in ["pl_observer", "pl_subject"] {
-        let d = Diff::SetMaterialOverride { scene_id: sid.clone(), placement_id: pl.into(), slot: "Skin".into(), value: value.clone() };
-        state = reconcile(&state, d).unwrap().0;
-    }
+    let d = Diff::SetMaterialOverride { scene_id: sid.clone(), placement_id: "pl_man".into(), slot: "Cesium_Man-effect".into(), value };
+    state = reconcile(&state, d).unwrap().0;
 
     let engine = CaptureEngine::spawn(24);
     let req = |name: &str| CaptureRequest { width: 160, height: 90, pass: ragatta_core::RenderPassMode::PbrLit, out_path: dir.path().join(name) };
