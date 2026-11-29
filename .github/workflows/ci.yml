@@ -2,8 +2,10 @@ name: CI
 
 on:
   pull_request:
+    paths-ignore: &docs ["docs/**", "**/*.md", "tracker/**"]
   push:
     branches: [main]
+    paths-ignore: *docs
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -39,6 +41,8 @@ jobs:
       - run: cargo test --workspace
 
   coverage:
+    # Slowest job: main only, not every PR.
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
