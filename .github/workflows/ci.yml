@@ -2,7 +2,7 @@ name: CI
 
 on:
   pull_request:
-    paths-ignore: &docs ["docs/**", "**/*.md", "tracker/**"]
+    paths-ignore: &docs ["**/*.md", "tracker/**"]
   push:
     branches: [main]
     paths-ignore: *docs
@@ -52,6 +52,7 @@ jobs:
               - 'crates/ragatta-cli/**'
               - 'crates/ragatta-api/**'
               - 'assets/**'
+              - 'docs/schemas/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'rustfmt.toml'

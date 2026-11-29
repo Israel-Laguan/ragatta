@@ -93,6 +93,16 @@ enum Anchor {
     End,
 }
 
+/// Short pass name used in output file names; also accepted by `--pass`.
+fn pass_tag(p: RenderPassMode) -> &'static str {
+    match p {
+        RenderPassMode::PbrLit => "pbr",
+        RenderPassMode::CelOutline => "cel",
+        RenderPassMode::Depth => "depth",
+        RenderPassMode::SemanticMask => "mask",
+    }
+}
+
 fn vec3(s: &str) -> Result<[f32; 3], String> {
     let v: Vec<f32> = s.split(',').map(|p| p.trim().parse::<f32>().map_err(|e| e.to_string())).collect::<Result<_, _>>()?;
     v.try_into().map_err(|_| "expected x,y,z".to_string())
@@ -141,26 +151,31 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
         Cmd::Cuts { library, scene, passes, out_dir, width, height, software } => {
             let doc = load_scene_file(&scene).map_err(|e| e.to_string())?;
             std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
-            let passes = if passes.is_empty() { vec![None] } else { passes.into_iter().map(Some).collect() };
+            // No --pass: use the scene's own pass, named like an explicit one (never a "default" file name).
+            let passes = if passes.is_empty() { vec![pass_tag(doc.render_pass).to_string()] } else { passes };
             let mut parsed = Vec::new();
+            let mut seen = std::collections::HashSet::new();
             for cut in &doc.cuts {
                 // The id becomes part of a file name: it must not escape --out-dir.
                 let mut parts = std::path::Path::new(&cut.id).components();
                 if !matches!((parts.next(), parts.next()), (Some(std::path::Component::Normal(_)), None)) {
                     return Err(format!("cut id `{}` must be a single file name component", cut.id));
                 }
+                // Two cuts with one id would select the same cut and overwrite the same files.
+                if !seen.insert(cut.id.as_str()) {
+                    return Err(format!("cut id `{}` is used by more than one cut", cut.id));
+                }
                 for anchor in ["start", "end"] {
                     for pass in &passes {
-                        let tag = pass.as_deref().unwrap_or("default");
-                        let out = out_dir.join(format!("{}-{anchor}-{tag}.png", cut.id));
+                        let out = out_dir.join(format!("{}-{anchor}-{pass}.png", cut.id));
                         let mut argv: Vec<std::ffi::OsString> = vec![
                             "photo".into(),
                             "--library".into(),
                             library.clone().into(),
                             "--scene".into(),
                             scene.clone().into(),
-                            "--cut".into(),
-                            cut.id.to_string().into(),
+                            // `--cut=<id>` keeps ids that start with `-` from being parsed as flags.
+                            format!("--cut={}", cut.id).into(),
                             "--anchor".into(),
                             anchor.into(),
                             "--out".into(),
@@ -171,9 +186,7 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
                                 argv.extend([flag.into(), v.to_string().into()]);
                             }
                         }
-                        if let Some(p) = pass {
-                            argv.extend(["--pass".into(), p.into()]);
-                        }
+                        argv.extend(["--pass".into(), pass.into()]);
                         parsed.push(PhotoArgs::try_parse_from(argv).map_err(|e| e.to_string())?);
                     }
                 }

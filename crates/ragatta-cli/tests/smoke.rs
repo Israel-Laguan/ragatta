@@ -163,3 +163,51 @@ fn cuts_rejects_cut_id_that_escapes_out_dir() {
     assert!(String::from_utf8_lossy(&o.stderr).contains("single file name component"));
     assert!(!d.path().join("escaped-start-pbr.png").exists());
 }
+
+fn cuts_without_pass(scene: &str, out_dir: &Path) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_ragatta-cli"))
+        .current_dir(ROOT)
+        .args(["cuts", "--scene", scene, "--software", "--width", "320", "--height", "180", "--out-dir"])
+        .arg(out_dir)
+        .output()
+        .unwrap()
+}
+
+/// Same scene with `renderPass` set to pbr (the example's cel pass is not implemented yet).
+fn pbr_scene(dir: &Path, cut2_id: &str) -> String {
+    let path = manifest_with_distinct_end(dir, cut2_id);
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    m["renderPass"] = "pbr".into();
+    std::fs::write(&path, m.to_string()).unwrap();
+    path
+}
+
+#[test]
+fn cuts_names_files_after_the_scene_pass_and_accepts_hyphen_ids() {
+    if skip_without_assets() {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let scene = pbr_scene(d.path(), "-x");
+    let out = d.path().join("out");
+    let o = cuts_without_pass(&scene, &out);
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    if stderr.contains("render engine unavailable") {
+        return eprintln!("SKIP: no Vulkan adapter: {stderr}");
+    }
+    assert!(o.status.success(), "cuts failed: {stderr}");
+    for f in ["CUT-01-start-pbr.png", "CUT-01-end-pbr.png", "-x-start-pbr.png", "-x-end-pbr.png"] {
+        assert!(out.join(f).exists(), "{f}");
+    }
+}
+
+#[test]
+fn cuts_rejects_duplicate_cut_ids_before_rendering() {
+    let d = tempfile::tempdir().unwrap();
+    let scene = manifest_with_distinct_end(d.path(), "CUT-01");
+    let out = d.path().join("out");
+    let o = cuts(&scene, &out);
+    assert!(!o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("more than one cut"));
+    assert!(std::fs::read_dir(&out).unwrap().next().is_none(), "no output may be written");
+}
