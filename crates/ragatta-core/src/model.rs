@@ -77,6 +77,15 @@ pub enum AssetKind {
     Vehicle,
 }
 
+/// Credit owed to the author of a third-party asset (CC-BY and similar).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Attribution {
+    pub author: String,
+    pub license: String,
+    pub source_url: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetDef {
@@ -108,6 +117,8 @@ pub struct AssetDef {
     pub bone_tags: Vec<BoneTag>,
     #[serde(default)]
     pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attribution: Option<Attribution>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

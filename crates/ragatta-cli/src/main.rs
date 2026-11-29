@@ -26,6 +26,11 @@ enum Cmd {
         #[arg(long)]
         software: bool,
     },
+    /// Print the NOTICE "Third-party assets" credit lines generated from the library's attribution fields.
+    Notice {
+        #[arg(long, default_value = "assets/library.json")]
+        library: PathBuf,
+    },
     /// Capture many photos in one process: one `photo` argument line per line of the jobs file,
     /// sharing a single warm renderer (no per-photo Bevy startup).
     Batch {
@@ -151,6 +156,10 @@ fn prepare(a: PhotoArgs) -> Result<(AppState, CaptureRequest, u32), String> {
 
 fn run(cli: Cli) -> Result<serde_json::Value, String> {
     let is_batch = !matches!(cli.cmd, Cmd::Photo { .. });
+    if let Cmd::Notice { library } = &cli.cmd {
+        let assets = load_library_file(library).map_err(|e| e.to_string())?;
+        return Ok(serde_json::Value::String(ragatta_core::attribution_notice(&assets)));
+    }
     let mut sheet_job = None;
     let (software, jobs) = match cli.cmd {
         Cmd::Photo { args, software } => (software, vec![args]),
@@ -202,6 +211,7 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
             }
             (software, parsed)
         }
+        Cmd::Notice { .. } => unreachable!("handled above"),
         Cmd::Batch { jobs, software } => {
             let text = std::fs::read_to_string(&jobs).map_err(|e| format!("{}: {e}", jobs.display()))?;
             let mut parsed = Vec::new();
@@ -240,6 +250,10 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
 
 fn main() -> ExitCode {
     match run(Cli::parse()) {
+        Ok(serde_json::Value::String(text)) => {
+            print!("{text}");
+            ExitCode::SUCCESS
+        }
         Ok(v) => {
             println!("{v}");
             ExitCode::SUCCESS

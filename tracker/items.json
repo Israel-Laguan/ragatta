@@ -353,10 +353,11 @@
       "id": "T-019",
       "type": "task",
       "title": "Add AssetDef.attribution (author, license, source URL) and show it in NOTICE and the API",
-      "status": "backlog",
+      "status": "review",
       "milestone": "M-002",
       "notes": [
-        "2026-11-29: Attribution JSON/TXT now written by the Sketchfab tool. Still needs AssetDef + NOTICE wiring."
+        "2026-11-29: Attribution JSON/TXT now written by the Sketchfab tool. Still needs AssetDef + NOTICE wiring.",
+        "2026-11-29: AssetDef.attribution (optional author/license/sourceUrl) added; filled for the 5 non-builtin library entries from ATTRIBUTION.json / NOTICE. API list_assets returns it (serialized AssetDef). 'ragatta-cli notice' prints NOTICE credit lines from the library (stdout; NOTICE itself NOT edited). Tests: core 2 new unit tests, workspace tests + clippy pass."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
