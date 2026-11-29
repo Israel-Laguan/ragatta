@@ -144,6 +144,11 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
             let passes = if passes.is_empty() { vec![None] } else { passes.into_iter().map(Some).collect() };
             let mut parsed = Vec::new();
             for cut in &doc.cuts {
+                // The id becomes part of a file name: it must not escape --out-dir.
+                let mut parts = std::path::Path::new(&cut.id).components();
+                if !matches!((parts.next(), parts.next()), (Some(std::path::Component::Normal(_)), None)) {
+                    return Err(format!("cut id `{}` must be a single file name component", cut.id));
+                }
                 for anchor in ["start", "end"] {
                     for pass in &passes {
                         let tag = pass.as_deref().unwrap_or("default");
