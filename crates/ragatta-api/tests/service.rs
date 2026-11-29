@@ -139,3 +139,28 @@ fn sequence_caps_the_images_per_request() {
         svc.render_sequence(RenderSequenceReq { from: Some(0), to: Some(99), passes: Some(vec!["pbr".into(), "mask".into()]), ..sequence("CUT-A") }).is_ok()
     );
 }
+
+#[test]
+fn beats_are_edited_through_the_service_and_change_the_rendered_frames() {
+    let fake = Fake::default();
+    let (svc, _d) = service(fake.clone());
+    with_moving_cut(&svc, 3);
+    let shake = json!({ "kind": "camera_shake", "id": "s", "startFrame": 1, "endFrame": 1, "amplitudeM": 0.5, "amplitudeRollDeg": 0.0, "frequencyHz": 3.0 });
+    let r = svc.upsert_beat("CUT-A".into(), shake.clone()).unwrap();
+    assert_eq!(r["beats"], json!([shake]));
+    svc.render_sequence(sequence("CUT-A")).unwrap();
+    let x = fake.camera_x.lock().unwrap().clone();
+    assert_eq!((x[0], x[2]), (0.0, 2.0), "frames outside the beat are unchanged");
+    assert_ne!(x[1], 1.0, "the shaken frame moved off the interpolated 1.0");
+    assert_eq!(
+        svc.upsert_beat("CUT-A".into(), json!({ "kind": "particles", "id": "p" })).unwrap()["beats"].as_array().unwrap().len(),
+        2,
+        "unknown kinds are stored"
+    );
+    assert_eq!(svc.remove_beat("CUT-A".into(), "s".into()).unwrap()["beats"].as_array().unwrap().len(), 1);
+    assert_eq!(svc.remove_beat("CUT-A".into(), "s".into()).unwrap_err().status, 422, "already gone");
+    let bad = |cut: &str, beat: serde_json::Value| svc.upsert_beat(cut.into(), beat).unwrap_err().status;
+    assert_eq!(bad("CUT-A", json!({ "kind": "camera_shake", "id": "s" })), 422, "malformed known kind");
+    assert!((400..500).contains(&bad("NOPE", shake)));
+    assert_eq!(svc.list_beats("NOPE").unwrap_err().status, 404);
+}

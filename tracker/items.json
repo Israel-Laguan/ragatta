@@ -714,10 +714,11 @@
       "id": "T-037",
       "type": "task",
       "title": "B1 Typed CutBeat in ragatta-core (light, camera_shake, placement_path, particles); unknown kinds still round-trip",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-004",
       "notes": [
-        "2026-11-29: Depends on T-036."
+        "2026-11-29: Depends on T-036.",
+        "2026-11-29: Typed CutBeat (crates/ragatta-core/src/beat.rs): light, camera_shake, placement_path. Any other kind (particles included) stays raw JSON and round-trips byte for byte; a known kind with a missing field is rejected, not kept as unknown."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -726,10 +727,11 @@
       "id": "T-038",
       "type": "task",
       "title": "B2 Evaluate beats inside state_at; undoable Diffs and API tools to list, upsert and delete beats",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-004",
       "notes": [
-        "2026-11-29: Depends on T-037."
+        "2026-11-29: Depends on T-037.",
+        "2026-11-29: Beats evaluated last in state_at (inclusive frame range, no effect outside it). Diffs UpsertBeat/RemoveBeat (undoable), REST GET/POST /cuts/:id/beats and DELETE /cuts/:id/beats/:beat, MCP list_beats/upsert_beat/remove_beat. Shake is a hash of (cut seed, beat id, sample), no RNG or clock. Limits: shake has no envelope (full amplitude across the range), path holds at the last waypoint, light colour is a linear lerp in sRGB bytes. Tests: 6 core integration, 4 unit, 1 service."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
