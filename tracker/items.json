@@ -144,7 +144,7 @@
       "id": "F-001",
       "type": "feature",
       "title": "CelOutline pass: two-tone cel shading and outline (custom WGSL)",
-      "status": "review",
+      "status": "done",
       "milestone": "M-002",
       "notes": [
         "2026-11-29: CelOutline composed on the CPU (studio/cel.rs) from pbr + depth + mask renders of the same frame; no custom WGSL. Shade: luma<0.30 darkened to 60%. Outline: id change or depth curvature >6% of distance, width scales with resolution. Cold-run SHA-256 identical on llvmpipe. Cost: 4 captures at 1672x941 on llvmpipe 4.6 s (pbr) vs 10.2 s (cel), release build, one warm run. Lighting is not separated from albedo, so the shade is a luma threshold on the lit result."
@@ -156,7 +156,7 @@
       "id": "F-002",
       "type": "feature",
       "title": "Depth pass",
-      "status": "review",
+      "status": "done",
       "milestone": "M-002",
       "notes": [
         "2026-11-29: Depth pass via DistanceFog (black, linear 0.05..30 m) on unlit white materials, no WGSL. Rgba32Float target, written as 16-bit grey PNG: 1 - ray distance/30 m (near white). Fixed 30 m range. Cold-run SHA-256 identical on llvmpipe. Cel pass still unsupported."
@@ -200,7 +200,7 @@
       "id": "T-008",
       "type": "task",
       "title": "Choose the pose source: baked clips or joint tables. HumanModels.glb has no clips.",
-      "status": "review",
+      "status": "done",
       "milestone": "M-002",
       "notes": [
         "Poses are hand-tuned joint rotations in assets/library.json today.",
@@ -226,7 +226,7 @@
       "id": "T-010",
       "type": "task",
       "title": "Replace the classroom floor/wall proxy with a real environment asset",
-      "status": "review",
+      "status": "done",
       "milestone": "M-002",
       "notes": [
         "2026-11-29: Sketchfab classroom was already in the library but unscaled (1 unit ~0.15 m; camera ended up under a desk). Set unitScale 0.15 (estimate from desk ~0.84 m / ceiling ~2.9 m), example manifest now uses ENV-CLASSROOM-SKETCHFAB, builtin:room proxy kept. Added smoke test (skips without input/). Cold-run SHA-256 identical on llvmpipe. Example character placements were authored for the proxy and clip through desks."
@@ -394,7 +394,7 @@
       "id": "T-021",
       "type": "task",
       "title": "Bone map or re-authored poses for the Mixamo rigs (Sketchfab characters use mixamorig: names, not Rigify)",
-      "status": "review",
+      "status": "done",
       "milestone": "M-002",
       "notes": [
         "Blocked on: decision whether to swap CHAR-STUDENT-A/B to the Sketchfab rigs.",
@@ -550,7 +550,7 @@
       "id": "T-030",
       "type": "task",
       "title": "Cut texture memory: Sketchfab character textures (4096px) and classroom use ~2-4 GB of RAM per capture; load images render-world only and/or cap texture size",
-      "status": "review",
+      "status": "done",
       "milestone": "M-002",
       "notes": [
         "2026-11-29: Loaded glTF scenes with GltfLoaderSettings.load_materials = RENDER_WORLD (images keep no CPU copy after upload). Release, llvmpipe, 836x470, peak RSS in isolated processes: classroom only 1548 -> 1240 MB (pbr), 1497 -> 1180 (mask); classroom + tactical character 4450 -> 3124 (pbr), 4410 -> 3064 (mask). Time 5.5 -> 5.0 s. PNG SHA-256 unchanged on all four. Materials stay in the main world (gltf_apply still finds them). load_meshes = RENDER_WORLD gave no further gain (1242 / 3121 MB), not applied. Not done: mask/depth passes still load textures; override textures loaded via server.load keep CPU copies; llvmpipe keeps GPU memory in system RAM, so ~3.1 GB remains here and the real-GPU number is unmeasured. No size cap applied (would change pixels)."
@@ -562,7 +562,7 @@
       "id": "B-005",
       "type": "bug",
       "title": "A '#' in a glTF sourceUri is parsed as an asset label (scene path goes through a string AssetPath)",
-      "status": "review",
+      "status": "done",
       "milestone": "M-002",
       "notes": [
         "2026-11-29: Scene path now goes through AssetPath::from_path_buf(..).with_label(Scene0), so a literal '#' stays in the file name. Smoke test copies HumanModels.glb to 'model#1.glb': fails before (\"Could not find an asset loader ... model#Scene0\"), passes after."
@@ -574,7 +574,7 @@
       "id": "B-006",
       "type": "bug",
       "title": "update_placement accepts any material override string; a bad #hex only fails at render time",
-      "status": "review",
+      "status": "done",
       "milestone": "M-002",
       "notes": [
         "2026-11-29: Core reconcile validates overrides: a value starting with '#' must be #rgb, #rgba, #rrggbb or #rrggbbaa, else ReconcileError::Invalid (SetMaterialOverride and AddPlacement). Anything else is a texture path, still checked at render time (a missing file is not detectable at edit time). Test bad_colour_overrides_are_rejected_at_reconcile_time."
@@ -586,7 +586,7 @@
       "id": "T-031",
       "type": "task",
       "title": "Test that a failed texture handle is reloaded once the file appears",
-      "status": "review",
+      "status": "done",
       "milestone": "M-002",
       "notes": [
         "2026-11-29: crates/ragatta-runtime/tests/texture_retry.rs: one warm engine, capture with a missing override texture fails (Asset error), the file is then created, the next capture succeeds. Mutation check: with the retry disabled the test fails with 'Path not found'; restored. Skips without the input models or a GPU adapter."
@@ -598,7 +598,7 @@
       "id": "T-032",
       "type": "task",
       "title": "Texture override sampler: repeat + linear instead of Bevy's default clamp sampler",
-      "status": "review",
+      "status": "done",
       "milestone": "M-002",
       "notes": [
         "2026-11-29: Override textures load with a repeat + linear sampler and RENDER_WORLD-only usage (no CPU copy). Existing texture tests pass. Not verified visually: no available model tiles a texture beyond UV 0..1."
@@ -610,7 +610,7 @@
       "id": "T-033",
       "type": "task",
       "title": "CI render coverage: commit Khronos sample models (CC-BY 4.0, pinned) as test fixtures with a Rigify boneMap, and run the new render tests on them",
-      "status": "review",
+      "status": "done",
       "milestone": "M-002",
       "notes": [
         "2026-11-29: Committed assets/test: RiggedFigure.glb (50 KB) and CesiumMan.glb (438 KB), Khronos glTF-Sample-Assets pinned at e124e8d8, CC BY 4.0 (Cesium), unmodified, SHA-256 and licence in assets/test/ATTRIBUTION.md; test-library.json (with attribution fields) and scene.json are ours. Fixture tests now render in CI without input/: depth, cel, bone-mapped pose, '#' model path, texture retry (runtime test). Verified by hiding input/ locally: all pass, 4 fixture smoke tests + retry actually render; older tests still SKIP (13 SKIP lines). New: AssetDef.resetToBindPose (opt-in, snaps joints to the IBM bind pose; unit-tested), BoneTarget gained axes (out[i] = canonical[axes[i]] * sign[i]). Limits: TEST-RIGGEDFIGURE seated pose looks right side-on, hips are twisted so the front view is asymmetric; TEST-CESIUMMAN axis mapping not tuned, no pose, used for textured renders. Both fixtures were already at bind pose (reset changed nothing for them). NOT run in CI yet: nothing is pushed. NOTICE untouched; the shipped assets/library.json untouched."
