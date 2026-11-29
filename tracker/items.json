@@ -16,11 +16,12 @@
       "id": "M-002",
       "type": "milestone",
       "title": "M2: CLI optimizations (immediate goal)",
-      "status": "backlog",
+      "status": "done",
       "milestone": null,
       "notes": [
         "Gated on the renderer decision in S-001.",
-        "2026-11-29: Immediate goal. The desktop app waits until these are done."
+        "2026-11-29: Immediate goal. The desktop app waits until these are done.",
+        "2026-11-29: Closed: PR #3 merged (fbe9781) on 2026-11-29. Remaining follow-ups T-034 and T-035 moved to M-004."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -28,12 +29,13 @@
     {
       "id": "M-003",
       "type": "milestone",
-      "title": "M3: Desktop app (ragatta-app), after M2",
+      "title": "M3: Desktop app (ragatta-app), after M4",
       "status": "backlog",
       "milestone": null,
       "notes": [
         "Phase 3 in docs/proposal.md.",
-        "2026-11-29: Deferred until the CLI work in M2 is done."
+        "2026-11-29: Deferred until the CLI work in M2 is done.",
+        "2026-11-29: 2026-11-29: Now follows M-004 (owner decision), so the UI is built on the finished runtime and API."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -432,11 +434,12 @@
     {
       "id": "M-004",
       "type": "milestone",
-      "title": "M4: Later: Phase 3 timeline, particles, MCP over SSE, production polish",
+      "title": "M4: Functionality (immediate goal): timeline/beats and frame sequences, clip playback, particles, MCP over HTTP, resource governance, polish",
       "status": "backlog",
       "milestone": null,
       "notes": [
-        "2026-11-29: Phase 3 and infrastructure work deferred until after M3."
+        "2026-11-29: Phase 3 and infrastructure work deferred until after M3.",
+        "2026-11-29: 2026-11-29: Pulled ahead of M-003 by owner decision: build the functionality first, then the desktop app on top. Plan: docs/plan-m4.md."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -637,7 +640,7 @@
       "type": "task",
       "title": "Re-compose docs/schemas/scene-manifest.example.json for the Sketchfab classroom: the two students were placed for the empty proxy and clip through desks",
       "status": "backlog",
-      "milestone": "M-002",
+      "milestone": "M-004",
       "notes": [],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -647,7 +650,7 @@
       "type": "task",
       "title": "CHAR-SKETCHFAB-A (tactical): give it a pose (it ships a walk clip, joint tables do not fit its rest state) and fix the head that floats above the neck after resetToBindPose",
       "status": "backlog",
-      "milestone": "M-002",
+      "milestone": "M-004",
       "notes": [],
       "created": "2026-11-29",
       "updated": "2026-11-29"
