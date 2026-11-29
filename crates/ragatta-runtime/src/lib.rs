@@ -1,53 +1,15 @@
 //! Ragatta runtime: a derived Bevy ECS projection on a dedicated render thread.
 //! `CaptureEngine` is the only entry point; it never mutates `AppState`.
 
-pub mod blob;
 mod studio;
 
-use ragatta_core::{AppState, RenderPassMode};
-use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use ragatta_core::AppState;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 
 pub use bevy;
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct CaptureRequest {
-    pub width: u32,
-    pub height: u32,
-    pub pass: RenderPassMode,
-    pub out_path: PathBuf,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct CaptureResult {
-    pub path: PathBuf,
-    pub width: u32,
-    pub height: u32,
-    pub pass: RenderPassMode,
-    pub sha256: String,
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum RuntimeError {
-    #[error("render pass {0:?} is not implemented yet (milestone 1 supports PbrLit and SemanticMask)")]
-    UnsupportedPass(RenderPassMode),
-    #[error("no active scene")]
-    NoActiveScene,
-    #[error("invalid capture size {0}x{1} (allowed 16..=8192)")]
-    InvalidSize(u32, u32),
-    #[error("asset failed to load: {0}")]
-    Asset(String),
-    #[error("timed out waiting for {0}")]
-    Timeout(String),
-    #[error("PNG encode failed: {0}")]
-    Encode(String),
-    #[error("io: {0}")]
-    Io(#[from] std::io::Error),
-    #[error("render engine unavailable: {0}")]
-    EngineDied(String),
-}
+// The contract lives in the Bevy-free `ragatta-capture`; re-exported so existing paths keep working.
+pub use ragatta_capture::{CaptureRequest, CaptureResult, Capturer, RuntimeError, blob};
 
 type Job = (AppState, CaptureRequest, mpsc::Sender<Result<CaptureResult, RuntimeError>>);
 
@@ -103,5 +65,14 @@ impl CaptureEngine {
         let (rtx, rrx) = mpsc::channel();
         self.tx.send(Some((state, req, rtx))).map_err(|_| died())?;
         rrx.recv().map_err(|_| died())?
+    }
+}
+
+impl Capturer for CaptureEngine {
+    fn capture(&self, state: AppState, req: CaptureRequest) -> Result<CaptureResult, RuntimeError> {
+        CaptureEngine::capture(self, state, req)
+    }
+    fn shutdown(&self) {
+        CaptureEngine::shutdown(self)
     }
 }

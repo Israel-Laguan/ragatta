@@ -1,11 +1,8 @@
 //! `ragatta-api`: MCP (stdio) and/or local REST control plane over one shared `Service`.
 //! stdout is reserved for MCP; human-readable messages go to stderr.
 
-mod mcp;
-mod rest;
-mod service;
-
 use clap::Parser;
+use ragatta_api::{mcp, rest, service};
 use ragatta_core::{Diff, load_library_file};
 use rmcp::ServiceExt;
 use service::{LoadSceneReq, Service};

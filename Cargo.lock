@@ -3543,6 +3543,7 @@ dependencies = [
  "clap",
  "gltf",
  "ragatta-bus",
+ "ragatta-capture",
  "ragatta-core",
  "ragatta-runtime",
  "ragatta-sysmon",
@@ -3564,6 +3565,17 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "ragatta-capture"
+version = "0.1.0"
+dependencies = [
+ "ragatta-core",
+ "serde",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -3594,12 +3606,8 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "image",
+ "ragatta-capture",
  "ragatta-core",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "thiserror 2.0.21",
 ]
 
 [[package]]

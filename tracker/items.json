@@ -507,6 +507,18 @@
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
+    },
+    {
+      "id": "T-029",
+      "type": "task",
+      "title": "Decouple Bevy: ragatta-capture contract crate + Capturer trait; api/cli generic, Bevy only in runtime and bins",
+      "status": "review",
+      "milestone": "M-002",
+      "notes": [
+        "2026-11-29: New crate ragatta-capture (no Bevy): CaptureRequest/Result, RuntimeError, blob, Capturer trait; runtime re-exports it and impls Capturer for CaptureEngine. ragatta-api is now lib + bin: Service takes impl Capturer; ragatta-runtime and clap are optional behind feature 'engine' (default on; bin and smoke test require it). 'cargo tree -p ragatta-api --no-default-features' has 0 bevy/wgpu crates (120 unique deps vs ~306 bevy/wgpu-matching lines with engine). Added 4 in-process API tests with a fake Capturer (no GPU, no glb). CI split: fast job (fmt, clippy, tests on Bevy-free crates, no Bevy compile), render job (paths-filter, always on main), coverage on main. CLI still depends on the runtime directly (follow-up: lib split for planning logic). Workflow not yet run on GitHub. fmt, clippy -D warnings (workspace and fast set), cargo test --workspace all pass."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
     }
   ]
 }
