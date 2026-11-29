@@ -287,7 +287,9 @@
       "title": "Per-node spawn so crowds can be instanced (one scene spawn per placement today)",
       "status": "backlog",
       "milestone": "M-002",
-      "notes": [],
+      "notes": [
+        "2026-11-29: 2026-11-29 measurement, no code change (release, llvmpipe, 836x470, classroom + N copies of one character, pbr): CHAR-STUDENT-A 1/10/50 placements = 2.2/2.3/2.8 s, peak RSS 1581/1592/1650 MB; CHAR-SKETCHFAB-A (skinned, 4096px textures) 5.5/5.6/6.5 s, 4450/4500/4725 MB. So one scene spawn per placement costs ~12 ms and 1-5 MB each; identical static meshes already batch because material handles are shared. The cost is texture memory (tactical character ~1.3 GB decoded RGBA+mips, classroom ~0.5 GB), not spawn count. Per-node spawn would not fix that. Proposal: keep T-014 in backlog until a crowd > 50 is needed; track texture memory separately."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
@@ -535,6 +537,16 @@
         "2026-11-29: New crate ragatta-capture (no Bevy): CaptureRequest/Result, RuntimeError, blob, Capturer trait; runtime re-exports it and impls Capturer for CaptureEngine. ragatta-api is now lib + bin: Service takes impl Capturer; ragatta-runtime and clap are optional behind feature 'engine' (default on; bin and smoke test require it). 'cargo tree -p ragatta-api --no-default-features' has 0 bevy/wgpu crates (120 unique deps vs ~306 bevy/wgpu-matching lines with engine). Added 4 in-process API tests with a fake Capturer (no GPU, no glb). CI split: fast job (fmt, clippy, tests on Bevy-free crates, no Bevy compile), render job (paths-filter, always on main), coverage on main. CLI still depends on the runtime directly (follow-up: lib split for planning logic). Workflow not yet run on GitHub. fmt, clippy -D warnings (workspace and fast set), cargo test --workspace all pass.",
         "2026-11-29: Merged to main in PR #1 (merge commit e3b7e58, 2026-11-29)."
       ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-030",
+      "type": "task",
+      "title": "Cut texture memory: Sketchfab character textures (4096px) and classroom use ~2-4 GB of RAM per capture; load images render-world only and/or cap texture size",
+      "status": "backlog",
+      "milestone": "M-002",
+      "notes": [],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     }
