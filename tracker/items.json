@@ -174,7 +174,7 @@
       "id": "F-004",
       "type": "feature",
       "title": "export_contact_sheet: batch-render cuts to HTML + PNG",
-      "status": "backlog",
+      "status": "doing",
       "milestone": "M-002",
       "notes": [],
       "created": "2026-11-29",

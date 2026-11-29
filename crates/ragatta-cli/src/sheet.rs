@@ -1,0 +1,79 @@
+//! `cuts --sheet`: contact sheet of every cut (start | end) as `contact-sheet.png` + `contact-sheet.html`.
+//! The PNG has no text (no font dependency); the HTML carries the labels.
+
+use image::{imageops, Rgba, RgbaImage};
+use std::path::Path;
+
+const THUMB_W: u32 = 480;
+const GAP: u32 = 8;
+
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// Rows = cuts in order, columns = start, end; images are `<id>-<anchor>-<pass>.png` in `dir`.
+pub fn write(dir: &Path, cut_ids: &[String], pass: &str) -> Result<(), String> {
+    let mut thumbs: Vec<[RgbaImage; 2]> = Vec::new();
+    for id in cut_ids {
+        let load = |anchor: &str| -> Result<RgbaImage, String> {
+            let p = dir.join(format!("{id}-{anchor}-{pass}.png"));
+            let img = image::open(&p).map_err(|e| format!("{}: {e}", p.display()))?.to_rgba8();
+            let h = (img.height() * THUMB_W / img.width().max(1)).max(1);
+            Ok(imageops::thumbnail(&img, THUMB_W, h))
+        };
+        thumbs.push([load("start")?, load("end")?]);
+    }
+    if thumbs.is_empty() {
+        return Err("contact sheet: scene has no cuts".into());
+    }
+    let row_h = thumbs.iter().map(|[a, b]| a.height().max(b.height())).collect::<Vec<_>>();
+    let mut sheet = RgbaImage::from_pixel(2 * THUMB_W + 3 * GAP, row_h.iter().sum::<u32>() + (row_h.len() as u32 + 1) * GAP, Rgba([24, 24, 24, 255]));
+    let mut y = GAP;
+    for ([a, b], h) in thumbs.iter().zip(&row_h) {
+        imageops::replace(&mut sheet, a, GAP as i64, y as i64);
+        imageops::replace(&mut sheet, b, (2 * GAP + THUMB_W) as i64, y as i64);
+        y += h + GAP;
+    }
+    let png = dir.join("contact-sheet.png");
+    sheet.save(&png).map_err(|e| format!("{}: {e}", png.display()))?;
+
+    let mut html = String::from("<!doctype html><meta charset=utf-8><title>Contact sheet</title>\n<style>body{background:#181818;color:#ddd;font:14px sans-serif}td{padding:4px;vertical-align:top}img{width:480px}</style>\n<table>\n");
+    for id in cut_ids {
+        let e = esc(id);
+        html += &format!("<tr><td colspan=2><b>{e}</b></td></tr>\n<tr>");
+        for anchor in ["start", "end"] {
+            let f = format!("{e}-{anchor}-{}.png", esc(pass));
+            html += &format!("<td><a href=\"{f}\"><img src=\"{f}\" alt=\"{e} {anchor}\"></a><br>{anchor}</td>");
+        }
+        html += "</tr>\n";
+    }
+    html += "</table>\n";
+    let path = dir.join("contact-sheet.html");
+    std::fs::write(&path, html).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_png_and_html_with_escaped_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        for id in ["a&b", "c"] {
+            for anchor in ["start", "end"] {
+                RgbaImage::from_pixel(960, 540, Rgba([200, 10, 10, 255])).save(dir.path().join(format!("{id}-{anchor}-pbr.png"))).unwrap();
+            }
+        }
+        write(dir.path(), &["a&b".into(), "c".into()], "pbr").unwrap();
+        let sheet = image::open(dir.path().join("contact-sheet.png")).unwrap();
+        assert_eq!((sheet.width(), sheet.height()), (2 * 480 + 24, 2 * 270 + 3 * 8));
+        let html = std::fs::read_to_string(dir.path().join("contact-sheet.html")).unwrap();
+        assert!(html.contains("a&amp;b-start-pbr.png") && !html.contains("a&b-"));
+    }
+
+    #[test]
+    fn missing_render_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(write(dir.path(), &["x".into()], "pbr").is_err());
+    }
+}

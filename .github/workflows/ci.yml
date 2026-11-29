@@ -19,23 +19,39 @@ env:
   FAST_PKGS: -p ragatta-core -p ragatta-bus -p ragatta-sysmon -p ragatta-capture -p ragatta-api --no-default-features
 
 jobs:
-  # Always runs and never builds Bevy: fmt, clippy, and tests (API tests use a fake Capturer).
-  fast:
+  # Cheapest check first: no build, no cache.
+  format:
+    name: "Format (fix: run `cargo fmt --all`)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: "cargo fmt --check (rustfmt.toml sets the style)"
+        run: cargo fmt --all --check
+
+  # Never builds Bevy. A red step here is a logic bug in core/bus/sysmon/capture/api, not the renderer.
+  core-checks:
+    name: "Lint + tests: core, bus, sysmon, capture, api (no Bevy)"
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-      - run: cargo fmt --all --check
-      - run: cargo clippy ${{ env.FAST_PKGS }} --all-targets -- -D warnings
-      - run: cargo test ${{ env.FAST_PKGS }}
+      - name: "Clippy (repro: cargo clippy -p ragatta-api --no-default-features --all-targets -- -D warnings)"
+        run: cargo clippy ${{ env.FAST_PKGS }} --all-targets -- -D warnings
+      - name: "Tests: core/bus/sysmon/capture + API with a fake renderer (repro: cargo test -p ragatta-core -p ragatta-api --no-default-features)"
+        run: cargo test ${{ env.FAST_PKGS }}
 
   changes:
+    name: "Detect changes that need the renderer checks"
     runs-on: ubuntu-latest
     outputs:
       render: ${{ steps.f.outputs.render }}
@@ -59,7 +75,8 @@ jobs:
               - '.github/workflows/**'
 
   # Compiles Bevy: only when something the renderer or its callers depend on changed (always on main).
-  render:
+  render-checks:
+    name: "Renderer checks: clippy + tests with Bevy on llvmpipe"
     needs: changes
     if: github.event_name == 'push' || needs.changes.outputs.render == 'true'
     runs-on: ubuntu-latest
@@ -72,12 +89,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-      - run: sudo apt-get update && sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      # Unit + smoke tests, and the Gherkin features (crates/ragatta-cli/tests/features).
-      - run: cargo test --workspace
+      - name: "Install software Vulkan (llvmpipe)"
+        run: sudo apt-get update && sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
+      - name: "Clippy, whole workspace incl. Bevy (repro: cargo clippy --workspace --all-targets -- -D warnings)"
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: "Tests: CLI/API smoke + Gherkin features (repro: WGPU_ADAPTER_NAME=llvmpipe cargo test --workspace)"
+        run: cargo test --workspace
 
   coverage:
+    name: "Coverage report (main only, informational)"
     # Slowest job: main only, not every PR.
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -92,7 +112,8 @@ jobs:
           cache-on-failure: true
       - uses: taiki-e/install-action@cargo-llvm-cov
       - run: sudo apt-get update && sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
-      - run: cargo llvm-cov --workspace --lcov --output-path lcov.info
+      - name: "Run tests with coverage (a failure here is usually a test failure: repro as the renderer checks)"
+        run: cargo llvm-cov --workspace --lcov --output-path lcov.info
       - name: Coverage summary
         run: |
           echo '## Coverage' >> "$GITHUB_STEP_SUMMARY"
