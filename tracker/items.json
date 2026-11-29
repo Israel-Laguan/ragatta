@@ -174,7 +174,7 @@
       "id": "F-004",
       "type": "feature",
       "title": "export_contact_sheet: batch-render cuts to HTML + PNG",
-      "status": "review",
+      "status": "done",
       "milestone": "M-002",
       "notes": [
         "2026-11-29: cuts --sheet: contact-sheet.png (480px thumbs, start|end per cut) + contact-sheet.html. Cold runs on llvmpipe: identical SHA-256 for png and html (a3b50fc6..., 7b327250...). cuts run 3.0-3.1 s for 2 cuts x 2 anchors."
@@ -208,10 +208,11 @@
       "id": "T-009",
       "type": "task",
       "title": "Material slot overrides for texture URIs (only #hex is applied now)",
-      "status": "review",
+      "status": "done",
       "milestone": "M-002",
       "notes": [
-        "2026-11-29: Slot values: '#hex' = colour, anything else = texture file (base colour, tint reset to white). Relative paths resolve against the CWD, absolute paths work too. Invalid colour or missing/undecodable texture is now an error (was silently ignored). Masks skip textures. studio.rs split: 333 -> 245 lines + studio/util.rs + studio/gltf_apply.rs. Refactor check: pbr and mask SHA-256 of the example scene identical before and after (llvmpipe). Not done: texture URIs inside AssetDef.material_slots are parsed the same way but untested; no sampler/UV-wrap options; only base colour."
+        "2026-11-29: Slot values: '#hex' = colour, anything else = texture file (base colour, tint reset to white). Relative paths resolve against the CWD, absolute paths work too. Invalid colour or missing/undecodable texture is now an error (was silently ignored). Masks skip textures. studio.rs split: 333 -> 245 lines + studio/util.rs + studio/gltf_apply.rs. Refactor check: pbr and mask SHA-256 of the example scene identical before and after (llvmpipe). Not done: texture URIs inside AssetDef.material_slots are parsed the same way but untested; no sampler/UV-wrap options; only base colour.",
+        "2026-11-29: PR #2 review fixes: textures load as PathBuf (literal '#' in names), failed texture handles are reloaded, contact sheet URLs percent-encoded. Merged via PR #2 (d626a0e)."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -355,7 +356,7 @@
       "id": "T-019",
       "type": "task",
       "title": "Add AssetDef.attribution (author, license, source URL) and show it in NOTICE and the API",
-      "status": "review",
+      "status": "done",
       "milestone": "M-002",
       "notes": [
         "2026-11-29: Attribution JSON/TXT now written by the Sketchfab tool. Still needs AssetDef + NOTICE wiring.",
