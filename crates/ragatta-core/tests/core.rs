@@ -259,3 +259,75 @@ fn scene_manifests_with_a_bad_colour_override_are_rejected() {
     scene.placements.get_mut("pl_observer").unwrap().material_overrides.insert("Skin".into(), "#nothex".into());
     assert!(matches!(reconcile(&loaded(), Diff::LoadScene { scene }), Err(ReconcileError::Invalid(_))));
 }
+
+/// Example scene with CUT-02's end anchor moved, so the interpolation has something to do.
+fn moving_cut() -> (AppState, CutId) {
+    let s = loaded();
+    let mut scene = s.active_scene().unwrap().clone();
+    let cut = scene.cuts.iter_mut().find(|c| c.id == "CUT-02").unwrap();
+    cut.duration_frames = 5;
+    cut.start.camera.pos = [0.0, 1.0, 4.0];
+    cut.end.camera.pos = [4.0, 3.0, 0.0];
+    cut.end.camera.focal_length_mm = 85.0;
+    cut.start.camera.focal_length_mm = 35.0;
+    cut.start.placements.insert(
+        "pl_subject".into(),
+        PlacementOverride { visible: Some(true), transform: Some(Transform3D { pos: [0.0, 0.0, 0.0], rot: [0.0; 3], scale: [1.0; 3] }), pose_or_anim: None },
+    );
+    cut.end.placements.insert(
+        "pl_subject".into(),
+        PlacementOverride {
+            visible: Some(false),
+            transform: Some(Transform3D { pos: [2.0, 0.0, -4.0], rot: [0.0, 1.0, 0.0], scale: [1.0; 3] }),
+            pose_or_anim: None,
+        },
+    );
+    (reconcile(&s, Diff::LoadScene { scene }).unwrap().0, "CUT-02".into())
+}
+
+#[test]
+fn state_at_hits_both_anchors_exactly() {
+    let (s, cut) = moving_cut();
+    for (frame, anchor) in [(0, CutAnchorMode::Start), (4, CutAnchorMode::End)] {
+        let at = state_at(&s, &cut, frame).unwrap();
+        let (sw, _) = reconcile(&s, Diff::SwitchCut { cut_id: cut.clone(), anchor, hard_cut: true }).unwrap();
+        assert_eq!(at.active_camera, sw.active_camera, "frame {frame} camera");
+        assert_eq!(at.effective_placements(), sw.effective_placements(), "frame {frame} placements");
+    }
+}
+
+#[test]
+fn state_at_interpolates_linearly_and_switches_discrete_values_at_the_midpoint() {
+    let (s, cut) = moving_cut();
+    let mid = state_at(&s, &cut, 2).unwrap();
+    assert_eq!(mid.active_camera.pos, [2.0, 2.0, 2.0]);
+    assert_eq!(mid.active_camera.focal_length_mm, 60.0);
+    let subject =
+        |st: &AppState, f: u32| st.effective_placements().into_iter().find(|p| p.id == "pl_subject").map(|p| (p.transform.pos, p.visible, f)).unwrap();
+    assert_eq!(subject(&mid, 2).0, [1.0, 0.0, -2.0]);
+    let (_, vis_before, _) = subject(&state_at(&s, &cut, 1).unwrap(), 1);
+    let (_, vis_at_mid, _) = subject(&mid, 2);
+    assert!(vis_before && !vis_at_mid, "visibility flips at t = 0.5");
+}
+
+#[test]
+fn state_at_is_pure_and_validates_its_input() {
+    let (s, cut) = moving_cut();
+    let before = s.clone();
+    state_at(&s, &cut, 3).unwrap();
+    assert_eq!(s, before, "the input state must not change");
+    assert!(state_at(&s, &cut, 3).unwrap().active_cut_id.is_none());
+    assert!(matches!(state_at(&s, &cut, 5), Err(ReconcileError::Invalid(_))), "frame == durationFrames is out of range");
+    assert!(matches!(state_at(&s, "NOPE", 0), Err(ReconcileError::UnknownCut(_))));
+    assert!(matches!(state_at(&AppState::default(), &cut, 0), Err(ReconcileError::NoActiveScene)));
+}
+
+#[test]
+fn a_one_frame_cut_is_its_start_anchor() {
+    let (s, cut) = moving_cut();
+    let mut scene = s.active_scene().unwrap().clone();
+    scene.cuts.iter_mut().find(|c| c.id == cut).unwrap().duration_frames = 1;
+    let s = reconcile(&s, Diff::LoadScene { scene }).unwrap().0;
+    assert_eq!(state_at(&s, &cut, 0).unwrap().active_camera.pos, [0.0, 1.0, 4.0]);
+    assert!(state_at(&s, &cut, 1).is_err());
+}

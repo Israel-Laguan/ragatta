@@ -28,6 +28,7 @@
 | `save_camera_to_cut` | `POST /api/v1/cuts/:id/save-camera` | Persist the current Photo-Mode camera into a Cut's `start` or `end` anchor. |
 | `capture_photo` | `POST /api/v1/capture/photo` | Deterministically render and save a photo (`width`, `height`, `pass`: `pbr` \| `cel` \| `depth` \| `mask`, `out_path`); returns `{ path, width, height, sha256 }`. `depth` writes a 16-bit grey PNG: value = 1 - distance/30 m (near white, far black, linear, distance along the view ray). `cel` is composed on the CPU from the pbr, depth and mask renders of the same frame: shadow pixels (luma < 0.30) are darkened to 60 %, and silhouettes and depth discontinuities get a dark outline. |
 | `export_contact_sheet` | `POST /api/v1/capture/contact-sheet` | Batch-render all Cuts (`start` & `end`) in the active scene into an HTML + PNG contact sheet. |
+| `render_sequence` | `POST /api/v1/capture/sequence` | Render the frames of a cut, linearly interpolated between its start and end anchors (`cut_id`, `passes`, `from`/`to`, `width`, `height`, `out_dir`). Frame 0 is the start anchor, the last frame the end anchor; visibility and pose switch at the midpoint. At most 600 images per call; per-frame progress is written to the log. Returns `{ cutId, frames: [{ path, width, height, sha256 }] }`. CLI: `ragatta-cli sequence`. |
 | `get_resource_status` | `GET /api/v1/system/resources` | Return live Linux telemetry (`ram_used_mb`, `ram_available_mb`, `psi_memory_avg10`, `vram_used_mb`, `pressure_level`). |
 
 ---

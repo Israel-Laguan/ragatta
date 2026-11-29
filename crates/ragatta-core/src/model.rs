@@ -338,6 +338,18 @@ pub enum RenderPassMode {
     SemanticMask,
 }
 
+impl RenderPassMode {
+    /// Short name used in file names and accepted by `--pass`: pbr | cel | depth | mask.
+    pub fn tag(self) -> &'static str {
+        match self {
+            Self::PbrLit => "pbr",
+            Self::CelOutline => "cel",
+            Self::Depth => "depth",
+            Self::SemanticMask => "mask",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LightDef {

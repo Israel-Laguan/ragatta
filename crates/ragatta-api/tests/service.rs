@@ -1,6 +1,6 @@
 //! `Service` against a fake `Capturer`: no Bevy, no GPU, no glTF assets.
 
-use ragatta_api::service::{CapturePhotoReq, LoadSceneReq, Service};
+use ragatta_api::service::{CapturePhotoReq, LoadSceneReq, RenderSequenceReq, Service};
 use ragatta_capture::{CaptureRequest, CaptureResult, Capturer, RuntimeError};
 use ragatta_core::AppState;
 use serde_json::json;
@@ -9,15 +9,18 @@ use std::sync::{Arc, Mutex};
 #[derive(Clone, Default)]
 struct Fake {
     seen: Arc<Mutex<Vec<CaptureRequest>>>,
+    /// Camera x of every captured state, in call order.
+    camera_x: Arc<Mutex<Vec<f32>>>,
     fail_with_unsupported: bool,
 }
 
 impl Capturer for Fake {
-    fn capture(&self, _state: AppState, req: CaptureRequest) -> Result<CaptureResult, RuntimeError> {
+    fn capture(&self, state: AppState, req: CaptureRequest) -> Result<CaptureResult, RuntimeError> {
         if self.fail_with_unsupported {
             return Err(RuntimeError::UnsupportedPass(req.pass));
         }
         self.seen.lock().unwrap().push(req.clone());
+        self.camera_x.lock().unwrap().push(state.active_camera.pos[0]);
         Ok(CaptureResult { path: req.out_path, width: req.width, height: req.height, pass: req.pass, sha256: "fake".into() })
     }
     fn shutdown(&self) {}
@@ -78,4 +81,61 @@ fn capture_rejects_unknown_pass_and_maps_runtime_errors() {
     with_scene(&svc);
     let cel = CapturePhotoReq { pass: Some("cel".into()), ..photo("a.png") };
     assert_eq!(svc.capture_photo(cel).unwrap_err().status, 400, "UnsupportedPass is a client error");
+}
+
+fn with_moving_cut(svc: &Service, frames: u32) {
+    let cam = |x: f32| json!({ "pos": [x, 1.0, 4.0], "target": [0, 1, 0], "focalLengthMm": 35 });
+    let anchor = |x: f32| json!({ "camera": cam(x), "placements": {} });
+    let cut = json!({ "id": "CUT-A", "order": 1, "name": "a", "durationFrames": frames, "deterministicSeed": 1, "start": anchor(0.0), "end": anchor(2.0), "beats": [] });
+    let scene = json!({ "schemaVersion": 1, "id": "S", "name": "s", "renderWidth": 320, "renderHeight": 180, "cuts": [cut] });
+    svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
+}
+
+fn sequence(cut: &str) -> RenderSequenceReq {
+    RenderSequenceReq { cut_id: cut.into(), ..Default::default() }
+}
+
+#[test]
+fn sequence_renders_interpolated_frames_in_order_with_per_frame_progress() {
+    let fake = Fake::default();
+    let (svc, d) = service(fake.clone());
+    with_moving_cut(&svc, 3);
+    let r = svc.render_sequence(RenderSequenceReq { passes: Some(vec!["depth".into()]), ..sequence("CUT-A") }).unwrap();
+    assert_eq!(r["frames"].as_array().unwrap().len(), 3);
+    assert_eq!(*fake.camera_x.lock().unwrap(), vec![0.0, 1.0, 2.0], "frames are interpolated from the start to the end anchor");
+    let seen = fake.seen.lock().unwrap();
+    assert_eq!(seen[2].out_path, d.path().join("out/sequence-CUT-A/CUT-A-00002-depth.png"));
+    assert_eq!((seen[0].width, seen[0].height), (320, 180));
+    let progress = svc.bus.log.snapshot().iter().filter(|e| e.message == "sequence frame").count();
+    assert_eq!(progress, 3, "one progress entry per frame");
+}
+
+#[test]
+fn sequence_honours_the_frame_range_and_rejects_bad_requests_before_rendering() {
+    let fake = Fake::default();
+    let (svc, _d) = service(fake.clone());
+    assert_eq!(svc.render_sequence(sequence("CUT-A")).unwrap_err().status, 409, "needs a scene");
+    with_moving_cut(&svc, 5);
+    svc.render_sequence(RenderSequenceReq { from: Some(1), to: Some(2), ..sequence("CUT-A") }).unwrap();
+    assert_eq!(fake.seen.lock().unwrap().len(), 2);
+    let before = fake.seen.lock().unwrap().len();
+    let bad = |req: RenderSequenceReq| svc.render_sequence(req).unwrap_err().status;
+    assert!((400..500).contains(&bad(sequence("NOPE"))), "unknown cut");
+    assert_eq!(bad(sequence("../x")), 400);
+    assert_eq!(bad(RenderSequenceReq { from: Some(3), to: Some(9), ..sequence("CUT-A") }), 400);
+    assert_eq!(bad(RenderSequenceReq { passes: Some(vec!["bogus".into()]), ..sequence("CUT-A") }), 400);
+    assert_eq!(bad(RenderSequenceReq { out_dir: Some("../escape".into()), ..sequence("CUT-A") }), 400);
+    assert_eq!(bad(RenderSequenceReq { out_dir: Some("/abs".into()), ..sequence("CUT-A") }), 400);
+    assert_eq!(fake.seen.lock().unwrap().len(), before, "rejected requests render nothing");
+}
+
+#[test]
+fn sequence_caps_the_images_per_request() {
+    let (svc, _d) = service(Fake::default());
+    with_moving_cut(&svc, 400);
+    let two_passes = RenderSequenceReq { passes: Some(vec!["pbr".into(), "mask".into()]), ..sequence("CUT-A") };
+    assert_eq!(svc.render_sequence(two_passes).unwrap_err().status, 400, "400 frames x 2 passes is over the limit");
+    assert!(
+        svc.render_sequence(RenderSequenceReq { from: Some(0), to: Some(99), passes: Some(vec!["pbr".into(), "mask".into()]), ..sequence("CUT-A") }).is_ok()
+    );
 }

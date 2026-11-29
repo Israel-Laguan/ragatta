@@ -4,11 +4,13 @@ pub mod diff;
 pub mod history;
 pub mod model;
 pub mod policy;
+pub mod sequence;
 
 pub use diff::{Diff, ReconcileError, SideEffect, reconcile};
 pub use history::History;
 pub use model::*;
 pub use policy::{PressureLevel, ResourceBlockReason, ResourcePolicy, ResourceSnapshot};
+pub use sequence::state_at;
 
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {

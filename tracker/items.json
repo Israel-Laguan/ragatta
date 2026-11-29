@@ -676,9 +676,11 @@
       "id": "T-036",
       "type": "task",
       "title": "A1 state_at(cut, frame): pure interpolation of camera and placement transforms between the cut anchors over durationFrames (ragatta-core, no GPU)",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-004",
-      "notes": [],
+      "notes": [
+        "2026-11-29: ragatta_core::state_at(state, cut_id, frame): pure, GPU-free. Frames 0..durationFrames; frame 0 = start anchor, last frame = end anchor (t = frame/(N-1); a one-frame cut is its start anchor). Linear interpolation of camera pos/target/roll/focal/sensor and placement pos/scale/Euler rot; visibility and pose switch at t=0.5. Returns a state with no active cut, input untouched. 4 tests, including: frame 0 and the last frame equal the SwitchCut start/end states exactly (camera and effective placements), midpoint values, purity, out-of-range/unknown cut/no scene, one-frame cut. shortcut (in code): linear easing and component-wise Euler lerp, no shortest-arc."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
@@ -696,10 +698,11 @@
       "id": "F-008",
       "type": "feature",
       "title": "A3 ragatta-cli sequence and REST/MCP render_sequence: PNG frame sequences over the warm engine, per-frame bus progress",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-004",
       "notes": [
-        "2026-11-29: Output is a PNG sequence only (owner decision 2026-11-29); no ffmpeg step. Depends on T-036 and F-007."
+        "2026-11-29: Output is a PNG sequence only (owner decision 2026-11-29); no ffmpeg step. Depends on T-036 and F-007.",
+        "2026-11-29: First slice, without clip playback (that is F-007). ragatta-cli sequence (--cut, repeatable --pass, --from/--to inclusive, --width/--height, --software) and Service::render_sequence with REST POST /api/v1/capture/sequence and MCP tool render_sequence. Files <CUT>-<frame:05>-<pass>.png. Everything is interpolated and validated before the GPU starts; the API caps a request at 600 images (frames x passes), confines out_dir, validates the cut id as one path component, and logs one 'sequence frame' entry per frame (bus log; no new BusEvent variant). CLI tests on the committed fixtures (no input/): cold runs byte-identical, first/last frame hashes equal the start/end anchor photos, range and multi-pass, rejected requests write nothing. API tests use the fake capturer (order, interpolation, progress, range, cap, bad paths). Measured, release, 24 frames of the fixture scene at 836x470, 2 cold runs each, identical per-adapter hashes: Intel LNL pbr 1.06-1.46 s (~45-60 ms/frame), cel 2.52-2.76 s; llvmpipe pbr 2.21-2.44 s (~95 ms/frame), cel 4.98-5.23 s. Not covered: REST/MCP through the real engine (service level only with the fake capturer), 3 cold runs (2 measured), video output (PNG only by decision)."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"

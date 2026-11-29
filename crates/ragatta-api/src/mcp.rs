@@ -116,6 +116,13 @@ impl RagattaMcp {
         self.blocking(move |s| s.capture_photo(r)).await
     }
 
+    #[tool(
+        description = "Render the frames of a cut, interpolated between its start and end anchors (cut_id, passes: pbr|cel|depth|mask, from/to frame, width, height, out_dir relative). At most 600 images per call; per-frame progress goes to the log. Returns {cutId, frames:[{path,width,height,sha256}]}."
+    )]
+    async fn render_sequence(&self, Parameters(r): Parameters<RenderSequenceReq>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.render_sequence(r)).await
+    }
+
     #[tool(description = "Live Linux telemetry: ram_used_mb, ram_available_mb, psi_memory_avg10, vram_used_mb, pressure_level.")]
     async fn get_resource_status(&self) -> Result<CallToolResult, ErrorData> {
         out(self.svc.get_resource_status())

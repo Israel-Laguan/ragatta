@@ -148,6 +148,29 @@ pub struct CapturePhotoReq {
     pub out_path: Option<String>,
 }
 
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct RenderSequenceReq {
+    /// Cut to render. Frame 0 is its start anchor and the last frame its end anchor.
+    pub cut_id: String,
+    /// Passes to render for every frame: pbr | cel | depth | mask (default: the active render pass).
+    pub passes: Option<Vec<String>>,
+    /// First frame (default 0) and last frame, inclusive (default: the cut's last frame).
+    pub from: Option<u32>,
+    pub to: Option<u32>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    /// Relative directory inside the server's output directory (default `sequence-<cut_id>`).
+    pub out_dir: Option<String>,
+}
+
+/// A core validation error as the same 4xx the dispatch path would give.
+fn rejected(e: ReconcileError) -> ApiError {
+    DispatchError::Rejected(e).into()
+}
+
+/// A request renders at most this many images (frames x passes); larger ranges must be split with `from`/`to`.
+pub const MAX_SEQUENCE_IMAGES: u32 = 600;
+
 fn parse_enum<T: serde::de::DeserializeOwned>(field: &str, v: &str) -> Result<T, ApiError> {
     serde_json::from_value(Value::String(v.into())).map_err(|_| ApiError::bad(format!("invalid {field}: `{v}`")))
 }
@@ -371,6 +394,55 @@ impl Service {
         let result = self.engine.capture(state, req)?;
         self.bus.log.push("info", "photo captured", json!({ "path": result.path, "sha256": result.sha256 }));
         Ok(serde_json::to_value(result).expect("serializable"))
+    }
+
+    /// Blocking: renders every requested frame in order through the warm engine and logs per-frame progress.
+    pub fn render_sequence(&self, r: RenderSequenceReq) -> ApiResult {
+        let state = self.bus.state();
+        let scene = state.active_scene().ok_or_else(|| ApiError::new(409, "noActiveScene", "load a scene first"))?;
+        if !matches!(Path::new(&r.cut_id).components().collect::<Vec<_>>()[..], [Component::Normal(_)]) {
+            return Err(ApiError::bad("cut_id must be a single file name component"));
+        }
+        let frames = scene
+            .cuts
+            .iter()
+            .find(|c| c.id == r.cut_id)
+            .map(|c| c.duration_frames.max(1))
+            .ok_or_else(|| rejected(ReconcileError::UnknownCut(r.cut_id.clone())))?;
+        let (first, last) = (r.from.unwrap_or(0), r.to.unwrap_or(frames - 1));
+        if first > last || last >= frames {
+            return Err(ApiError::bad(format!("frame range {first}..={last} must lie inside 0..{frames}")));
+        }
+        let passes: Vec<RenderPassMode> = match &r.passes {
+            Some(p) if !p.is_empty() => p.iter().map(|p| parse_enum("passes", p)).collect::<Result<_, _>>()?,
+            _ => vec![state.render_pass],
+        };
+        let images = (last - first + 1).saturating_mul(passes.len() as u32);
+        if images > MAX_SEQUENCE_IMAGES {
+            return Err(ApiError::bad(format!("{images} images in one request; the limit is {MAX_SEQUENCE_IMAGES}, split the range with from/to")));
+        }
+        let rel = r.out_dir.clone().unwrap_or_else(|| format!("sequence-{}", r.cut_id));
+        if !Path::new(&rel).components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir)) {
+            return Err(ApiError::bad("out_dir must be a relative directory without `..`"));
+        }
+        let dir = self.out_dir.join(&rel);
+        let (w, h) = (r.width.unwrap_or(scene.render_width), r.height.unwrap_or(scene.render_height));
+        // Interpolate every frame before the first capture so a bad request renders nothing.
+        let mut jobs = Vec::new();
+        for frame in first..=last {
+            let at = state_at(&state, &r.cut_id, frame).map_err(rejected)?;
+            for &pass in &passes {
+                let out_path = dir.join(format!("{}-{frame:05}-{}.png", r.cut_id, pass.tag()));
+                jobs.push((frame, at.clone(), CaptureRequest { width: w, height: h, pass, out_path }));
+            }
+        }
+        let mut results = Vec::new();
+        for (frame, at, req) in jobs {
+            let res = self.engine.capture(at, req)?;
+            self.bus.log.push("info", "sequence frame", json!({ "cutId": r.cut_id, "frame": frame, "last": last, "path": res.path, "sha256": res.sha256 }));
+            results.push(res);
+        }
+        Ok(json!({ "cutId": r.cut_id, "frames": results }))
     }
 
     pub fn get_resource_status(&self) -> ApiResult {
