@@ -7,6 +7,13 @@
     "instancingMode": "InstancedStatic"
   },
   {
+    "id": "ENV-BOX",
+    "kind": "Environment",
+    "name": "Box (builtin): unit cube on y=0, sized by the placement scale",
+    "sourceUri": "builtin:box",
+    "instancingMode": "InstancedStatic"
+  },
+  {
     "id": "CHAR-STUDENT-A",
     "kind": "Character",
     "name": "Student A (male rig)",

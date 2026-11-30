@@ -5,9 +5,9 @@ Closes the remaining M-004 work: box-built classroom and a replacement walking c
 | Item | Est. files | Gate |
 |---|---|---|
 | F-010 builtin:box primitive | 3 actual (studio.rs, model.rs, tests/builtin_box.rs) | done 2026-11-30 |
-| T-041 ENV-BOX library entry | 1-2 | owner approval (library.json) |
+| T-041 ENV-BOX library entry | 3 actual (library.json, core.rs and api smoke.rs counts) | done 2026-11-30 |
 | T-042 seated-pose calibration | 0 actual (numbers in the tracker note) | done 2026-11-30 |
-| T-034 box-built classroom example | 2-10 | T-041, T-042 |
+| T-034 box-built classroom example | 2 actual (example manifest, core.rs count) | done 2026-11-30 |
 | T-039 replace CHAR-SKETCHFAB-A | 4 actual (library.json, NOTICE, clip_playback.rs, plan-m4.md) | done 2026-11-30 |
 | T-040 MCP TLS / transport guard (optional) | 5-7 | moved here only if the PR is still under 25 files |
 

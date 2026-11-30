@@ -22,7 +22,7 @@ fn placement(id: &str, asset: &str) -> Placement {
 fn manifest_round_trips() {
     let path = root().join("docs/schemas/scene-manifest.example.json");
     let scene = load_scene_file(&path).unwrap();
-    assert_eq!(scene.placements.len(), 3);
+    assert_eq!(scene.placements.len(), 15); // room, 2 students, 12 boxes (T-034)
     assert_eq!(scene.cuts.len(), 2);
     assert_eq!(scene.render_pass, RenderPassMode::CelOutline);
     let again: SceneDoc = serde_json::from_str(&serde_json::to_string(&scene).unwrap()).unwrap();
@@ -34,7 +34,7 @@ fn load_scene_sets_active_scene_and_first_cut_camera() {
     let s = loaded();
     assert_eq!(s.active_scene_id.as_deref(), Some("classroom_demo"));
     assert_eq!(s.active_camera.focal_length_mm, 35.0);
-    assert_eq!(s.library.len(), 6); // 3 M1 assets + 3 Sketchfab assets
+    assert_eq!(s.library.len(), 7); // 3 M1 assets + ENV-BOX + 3 Sketchfab assets
 }
 
 #[test]

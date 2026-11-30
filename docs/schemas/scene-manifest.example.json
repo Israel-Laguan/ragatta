@@ -1,5 +1,5 @@
 {
-  "$comment": "Example Ragatta scene manifest demonstrating reusable glTF library placements, optical Photo-Mode cameras, and Cuts.",
+  "$comment": "Example Ragatta scene manifest demonstrating reusable glTF library placements, box-built furniture (desks and benches sized to the seated poses, a window wall), optical Photo-Mode cameras, and Cuts.",
   "schemaVersion": 1,
   "id": "classroom_demo",
   "name": "Classroom Daylight Study",
@@ -10,8 +10,8 @@
   "placements": {
     "pl_room": {
       "id": "pl_room",
-      "assetId": "ENV-CLASSROOM-SKETCHFAB",
-      "name": "Classroom Set",
+      "assetId": "ENV-CLASSROOM-LOWPOLY",
+      "name": "Classroom Set (floor + back wall)",
       "transform": { "pos": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] },
       "visible": true,
       "materialOverrides": {},
@@ -36,6 +36,115 @@
       "visible": true,
       "materialOverrides": {},
       "activeTags": ["face_cross", "collar_prop"]
+    }
+,
+    "pl_subject_bench": {
+      "id": "pl_subject_bench",
+      "assetId": "ENV-BOX",
+      "name": "pl_subject bench",
+      "transform": { "pos": [-2.59, 0.0, -1.628], "rot": [0.0, -0.35, 0.0], "scale": [0.5, 0.42, 0.35] },
+      "visible": true,
+      "materialOverrides": {},
+      "activeTags": []
+    },
+    "pl_subject_desk_top": {
+      "id": "pl_subject_desk_top",
+      "assetId": "ENV-BOX",
+      "name": "pl_subject desk_top",
+      "transform": { "pos": [-2.789, 0.76, -1.083], "rot": [0.0, -0.35, 0.0], "scale": [1.0, 0.04, 0.55] },
+      "visible": true,
+      "materialOverrides": {},
+      "activeTags": []
+    },
+    "pl_subject_desk_side_l": {
+      "id": "pl_subject_desk_side_l",
+      "assetId": "ENV-BOX",
+      "name": "pl_subject desk_side_l",
+      "transform": { "pos": [-2.338, 0.0, -0.919], "rot": [0.0, -0.35, 0.0], "scale": [0.04, 0.76, 0.55] },
+      "visible": true,
+      "materialOverrides": {},
+      "activeTags": []
+    },
+    "pl_subject_desk_side_r": {
+      "id": "pl_subject_desk_side_r",
+      "assetId": "ENV-BOX",
+      "name": "pl_subject desk_side_r",
+      "transform": { "pos": [-3.239, 0.0, -1.248], "rot": [0.0, -0.35, 0.0], "scale": [0.04, 0.76, 0.55] },
+      "visible": true,
+      "materialOverrides": {},
+      "activeTags": []
+    },
+    "pl_observer_bench": {
+      "id": "pl_observer_bench",
+      "assetId": "ENV-BOX",
+      "name": "pl_observer bench",
+      "transform": { "pos": [-2.6, 0.0, 3.17], "rot": [0.0, 0.0, 0.0], "scale": [0.5, 0.37, 0.35] },
+      "visible": true,
+      "materialOverrides": {},
+      "activeTags": []
+    },
+    "pl_observer_desk_top": {
+      "id": "pl_observer_desk_top",
+      "assetId": "ENV-BOX",
+      "name": "pl_observer desk_top",
+      "transform": { "pos": [-2.6, 0.76, 3.75], "rot": [0.0, 0.0, 0.0], "scale": [1.0, 0.04, 0.55] },
+      "visible": true,
+      "materialOverrides": {},
+      "activeTags": []
+    },
+    "pl_observer_desk_side_l": {
+      "id": "pl_observer_desk_side_l",
+      "assetId": "ENV-BOX",
+      "name": "pl_observer desk_side_l",
+      "transform": { "pos": [-2.12, 0.0, 3.75], "rot": [0.0, 0.0, 0.0], "scale": [0.04, 0.76, 0.55] },
+      "visible": true,
+      "materialOverrides": {},
+      "activeTags": []
+    },
+    "pl_observer_desk_side_r": {
+      "id": "pl_observer_desk_side_r",
+      "assetId": "ENV-BOX",
+      "name": "pl_observer desk_side_r",
+      "transform": { "pos": [-3.08, 0.0, 3.75], "rot": [0.0, 0.0, 0.0], "scale": [0.04, 0.76, 0.55] },
+      "visible": true,
+      "materialOverrides": {},
+      "activeTags": []
+    },
+    "pl_wall_sill": {
+      "id": "pl_wall_sill",
+      "assetId": "ENV-BOX",
+      "name": "pl_wall_sill",
+      "transform": { "pos": [-4.55, 0.0, 0.0], "rot": [0, 0, 0], "scale": [0.1, 0.9, 9.0] },
+      "visible": true,
+      "materialOverrides": {},
+      "activeTags": []
+    },
+    "pl_wall_head": {
+      "id": "pl_wall_head",
+      "assetId": "ENV-BOX",
+      "name": "pl_wall_head",
+      "transform": { "pos": [-4.55, 2.6, 0.0], "rot": [0, 0, 0], "scale": [0.1, 0.4, 9.0] },
+      "visible": true,
+      "materialOverrides": {},
+      "activeTags": []
+    },
+    "pl_wall_back_pier": {
+      "id": "pl_wall_back_pier",
+      "assetId": "ENV-BOX",
+      "name": "pl_wall_back_pier",
+      "transform": { "pos": [-4.55, 0.9, -3.95], "rot": [0, 0, 0], "scale": [0.1, 1.7, 1.1] },
+      "visible": true,
+      "materialOverrides": {},
+      "activeTags": []
+    },
+    "pl_wall_front_pier": {
+      "id": "pl_wall_front_pier",
+      "assetId": "ENV-BOX",
+      "name": "pl_wall_front_pier",
+      "transform": { "pos": [-4.55, 0.9, 2.35], "rot": [0, 0, 0], "scale": [0.1, 1.7, 4.3] },
+      "visible": true,
+      "materialOverrides": {},
+      "activeTags": []
     }
   },
   "lights": {

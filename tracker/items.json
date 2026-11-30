@@ -644,7 +644,7 @@
       "id": "T-034",
       "type": "task",
       "title": "Rebuild the classroom example from separate Sketchfab pieces (table, window, floor, wall...) or minimal boxes, replacing the single merged classroom model, so students can be placed without clipping",
-      "status": "blocked",
+      "status": "done",
       "milestone": "M-004",
       "notes": [
         "2026-11-29: Attempted, not done, no manifest change. Findings: the classroom glTF merges meshes by material (54 unnamed nodes, no per-desk bounds), so desk and bench positions cannot be read from the file; layout has to come from renders. A below-ceiling top-down camera works (focalLengthMm 7-12, y 2.4, target offset 0.0001 in z; image right is -X, image down is +Z) and the students themselves can serve as calibration markers. Five renders gave inconsistent desk z values for the same desk (about 1 m apart between two views), so the map is not trustworthy yet; next step is a calibrated side-on view with markers at known coordinates, or measuring one desk with a placed marker per axis. Rough read: right-hand desk column centre x about -2.0, one desk at z about 2.3-2.7 with its bench just behind it; CUT-01 start/end both hide pl_subject. Moving students needs the cut cameras shifted too (they are absolute). Only placement transforms and cameras would change, not pose data or the library.",
@@ -652,7 +652,8 @@
         "2026-11-30: 2026-11-30: Going with minimal boxes. Split into F-010 (builtin:box runtime primitive), T-041 (ENV-BOX library entry, blocked on owner approval) and T-042 (seated-pose calibration render). Proposed layout: pl_room -> ENV-CLASSROOM-LOWPOLY (floor + back wall z=-4.5); desks 1.2x0.75x0.6 at z -2.2 / 2.6, benches 1.2x0.42x0.35 under the students at z -1.6 / 3.2, x -2.6; window box on the x=-4 side wall facing the sun. Students and cut cameras keep their coordinates. Dimensions are estimates until T-042.",
         "2026-11-30: 2026-11-30: Est. files touched: 2-10. docs/schemas/scene-manifest.example.json always. If placement ids stay (pl_room/pl_subject/pl_observer) the tests should be unchanged; if ids or the room asset break assertions: crates/ragatta-core/tests/{core,beats}.rs, crates/ragatta-cli/tests/{smoke,sequence,cucumber}.rs + features/cli.feature, crates/ragatta-api/tests/smoke.rs, crates/ragatta-runtime/tests/particles.rs, README.md.",
         "2026-11-30: 2026-11-30: Planned PR: tracker/prs/pr-m4-boxes-character.md (branch m4-boxes-character).",
-        "2026-11-30: 2026-11-30: Layout validated in a scratch scene (needs ENV-BOX, T-041): pl_room -> ENV-CLASSROOM-LOWPOLY; per student bench + desk top + 2 desk sides rotated with the student (subject yaw -0.35, seat 0.42; observer yaw 0, seat 0.37); window wall at x -4.6..-4.5 from 4 boxes around an opening z -3.4..0.2, y 0.9..2.6, so the sun lights the room through it. 15 placements; students and cut cameras unchanged."
+        "2026-11-30: 2026-11-30: Layout validated in a scratch scene (needs ENV-BOX, T-041): pl_room -> ENV-CLASSROOM-LOWPOLY; per student bench + desk top + 2 desk sides rotated with the student (subject yaw -0.35, seat 0.42; observer yaw 0, seat 0.37); window wall at x -4.6..-4.5 from 4 boxes around an opening z -3.4..0.2, y 0.9..2.6, so the sun lights the room through it. 15 placements; students and cut cameras unchanged.",
+        "2026-11-30: 2026-11-30: Done. Example manifest: pl_room -> ENV-CLASSROOM-LOWPOLY plus 12 ENV-BOX placements (2 x bench/desk top/2 desk sides, 4 window-wall pieces), 15 placements total; students, lights and cut cameras unchanged. CUT-01 (722218be...) and CUT-02 (c1de4192...) at 836x470 on llvmpipe are byte-identical to the validated scratch renders. tests/core.rs placement count 3 -> 15. Open, not changed: pl_observer faces +Z (away from the subject, hidden in both cuts); CUT-02 frames the head slightly below centre as before."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-30"
@@ -859,12 +860,13 @@
       "id": "T-041",
       "type": "task",
       "title": "Add ENV-BOX library entry (sourceUri builtin:box, kind Environment, InstancedStatic, no attribution so NOTICE unchanged)",
-      "status": "blocked",
+      "status": "done",
       "milestone": "M-004",
       "notes": [
         "Blocked: library.json changes need owner approval. Needed by T-034; depends on the builtin:box feature.",
         "2026-11-30: 2026-11-30: Est. files touched: 1-2. assets/library.json, possibly one doc line listing builtins.",
-        "2026-11-30: 2026-11-30: Planned PR: tracker/prs/pr-m4-boxes-character.md (branch m4-boxes-character)."
+        "2026-11-30: 2026-11-30: Planned PR: tracker/prs/pr-m4-boxes-character.md (branch m4-boxes-character).",
+        "2026-11-30: 2026-11-30: Done (owner approved). ENV-BOX added to assets/library.json; library is 7 entries, asset-count assertions in ragatta-core tests/core.rs and ragatta-api tests/smoke.rs updated 6 -> 7. NOTICE unchanged."
       ],
       "created": "2026-11-30",
       "updated": "2026-11-30"
