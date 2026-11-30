@@ -40,20 +40,18 @@ fn start(d: &std::path::Path, token: Option<&str>) -> (Server, String) {
     }
     let mut child = c.spawn().unwrap();
     let mut err = BufReader::new(child.stderr.take().unwrap());
+    let srv = Server(child); // from here on any panic below kills and reaps the child
     // Other stderr lines (a panic message, a driver warning) may come first.
     let mut line = String::new();
     let addr = loop {
         line.clear();
-        if err.read_line(&mut line).unwrap() == 0 {
-            let _ = child.kill();
-            panic!("server exited before printing its banner");
-        }
+        assert!(err.read_line(&mut line).unwrap() > 0, "server exited before printing its banner");
         if let Some(a) = line.split("http://").nth(1).and_then(|s| s.split("/mcp").next()) {
             break a.to_string();
         }
     };
     assert!(!line.contains(DUMMY_TOKEN), "banner must not print the token");
-    (Server(child), addr)
+    (srv, addr)
 }
 
 /// POST JSON-RPC to /mcp. Returns (status, Mcp-Session-Id header, raw body).
