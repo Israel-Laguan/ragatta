@@ -1,6 +1,7 @@
 //! `ragatta-app`: native Linux desktop UI (Asset Studio, Scene Compositor, Photo-Mode HUD) over the shared runtime.
 //! The scene camera renders the live `AppState` projection inside the dock's Viewport tab.
 
+mod assets;
 mod camera;
 mod dock;
 mod hud;
@@ -31,6 +32,9 @@ struct Args {
     /// Scene manifest to open.
     #[arg(long)]
     scene: Option<PathBuf>,
+    /// Content-addressed store for imported GLBs (the API's default too).
+    #[arg(long, default_value = ".ragatta/blobs")]
+    blob_dir: PathBuf,
 }
 
 /// Library and optional scene, through the same Diffs the API uses.
@@ -49,6 +53,7 @@ fn load(args: &Args) -> Result<AppState, String> {
 fn main() -> Result<(), String> {
     let args = Args::parse();
     let state = load(&args)?;
+    let blobs = ragatta_capture::blob::BlobStore::open(&args.blob_dir).map_err(|e| format!("{}: {e}", args.blob_dir.display()))?;
     let shell = Shell { path: args.scene.map(|p| p.display().to_string()).unwrap_or_default(), ..default() };
     App::new()
         .insert_resource(ClearColor(Color::srgb(0.12, 0.12, 0.13)))
@@ -64,6 +69,7 @@ fn main() -> Result<(), String> {
         .init_resource::<hud::Hud>()
         .insert_resource(LiveScene::new(state))
         .insert_resource(shell)
+        .insert_resource(assets::AssetPanel::new(blobs))
         .add_systems(Startup, setup)
         .add_systems(Update, (camera::input, camera::apply, viewport::sync).chain())
         .add_systems(EguiPrimaryContextPass, (hud::compute, dock_ui, fit_camera_to_viewport).chain())
@@ -96,6 +102,7 @@ fn dock_ui(
     mut live: ResMut<LiveScene>,
     mut shell: ResMut<Shell>,
     mut hud: ResMut<hud::Hud>,
+    mut assets: ResMut<assets::AssetPanel>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
     rect.0 = None;
@@ -107,7 +114,12 @@ fn dock_ui(
     DockArea::new(&mut dock.0)
         .show_leaf_close_all_buttons(false)
         .show_leaf_collapse_buttons(false)
-        .show_inside(&mut root, &mut Viewer { viewport: &mut rect.0, error: live.error.as_deref(), overlay: shell.fade, loading: live.loading, hud: &mut hud });
+        .show_inside(&mut root, &mut Viewer { viewport: &mut rect.0, live: &mut live, assets: &mut assets, overlay: shell.fade, hud: &mut hud });
+    if std::mem::take(&mut assets.focus_inspector)
+        && let Some(tab) = dock.0.find_tab(&dock::Tab::Inspector)
+    {
+        let _ = dock.0.set_active_tab(tab);
+    }
     Ok(())
 }
 

@@ -35,11 +35,10 @@ pub struct ViewportRect(pub Option<egui::Rect>);
 
 pub struct Viewer<'a> {
     pub viewport: &'a mut Option<egui::Rect>,
-    /// Projection error, overlaid on the viewport.
-    pub error: Option<&'a str>,
-    /// Loader opacity (0 = hidden); the spinner shows while `loading`.
+    pub live: &'a mut crate::viewport::LiveScene,
+    pub assets: &'a mut crate::assets::AssetPanel,
+    /// Loader opacity (0 = hidden); the spinner shows while the scene loads.
     pub overlay: f32,
-    pub loading: bool,
     pub hud: &'a mut crate::hud::Hud,
 }
 
@@ -64,7 +63,7 @@ impl TabViewer for Viewer<'_> {
                     // shortcut: a dim, not a blur (egui and Bevy have no ready-made blur for this); a post-process pass would do it.
                     let painter = ui.painter();
                     painter.rect_filled(rect, 0.0, egui::Color32::from_black_alpha((self.overlay * 200.0) as u8));
-                    if self.loading {
+                    if self.live.loading {
                         egui::Spinner::new()
                             .size(36.0)
                             .paint_at(ui, egui::Rect::from_center_size(rect.center() - egui::vec2(0.0, 14.0), egui::vec2(36.0, 36.0)));
@@ -78,10 +77,12 @@ impl TabViewer for Viewer<'_> {
                         );
                     }
                 }
-                if let Some(e) = self.error {
+                if let Some(e) = &self.live.error {
                     ui.colored_label(egui::Color32::LIGHT_RED, e);
                 }
             }
+            Tab::Library => self.assets.library_ui(ui, self.live),
+            Tab::Inspector => self.assets.inspector_ui(ui, self.live),
             other => {
                 ui.label(format!("{other:?}: coming in a later M-003 item"));
             }

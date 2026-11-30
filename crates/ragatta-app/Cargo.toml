@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 ragatta-core.workspace = true
 ragatta-bus.workspace = true
+ragatta-capture.workspace = true
 ragatta-sysmon.workspace = true
 serde_json.workspace = true
 clap.workspace = true

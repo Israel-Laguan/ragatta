@@ -2,10 +2,7 @@
 //! Every mutation is a `Diff` through `DiffBus` (policy gate + reconcile + undo history).
 
 use ragatta_bus::{DiffBus, DispatchError};
-use ragatta_capture::{
-    CaptureRequest, Capturer, RuntimeError,
-    blob::{self, BlobStore},
-};
+use ragatta_capture::{CaptureRequest, Capturer, RuntimeError, blob::BlobStore, ingest};
 use ragatta_core::*;
 use ragatta_sysmon::Monitor;
 use schemars::JsonSchema;
@@ -234,54 +231,17 @@ impl Service {
     }
 
     pub fn import_asset(&self, r: ImportAssetReq) -> ApiResult {
-        let path = Path::new(&r.path);
-        let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
-        if ext != "glb" && ext != "gltf" {
-            return Err(ApiError::bad("only .glb / .gltf files can be imported"));
+        let mut asset = ingest::asset_from_gltf(Path::new(&r.path), &self.blobs).map_err(|e| match e {
+            ingest::IngestError::Invalid(m) => ApiError::bad(m),
+            ingest::IngestError::Io(m) => ApiError::new(500, "io", m),
+        })?;
+        if let Some(k) = r.kind.as_deref() {
+            asset.kind = parse_enum("kind", k)?;
         }
-        let bytes = std::fs::read(path).map_err(|e| ApiError::bad(format!("cannot read {}: {e}", r.path)))?;
-        let doc = gltf::Gltf::from_slice(&bytes).map_err(|e| ApiError::bad(format!("not a valid glTF: {e}")))?;
-        // GLB is self-contained, so the library can own a content-addressed copy; .gltf keeps
-        // its original path because external buffers/images resolve relative to it.
-        let (hash, source_uri) = if ext == "glb" {
-            let (hash, p) = self.blobs.put_bytes(&bytes, "glb").map_err(|e| ApiError::new(500, "io", e.to_string()))?;
-            (hash, p.display().to_string())
-        } else {
-            let abs = path.canonicalize().map_err(|e| ApiError::bad(e.to_string()))?;
-            (blob::sha256_hex(&bytes), abs.display().to_string())
-        };
-        let hex = |c: [f32; 4]| format!("#{:02X}{:02X}{:02X}", (c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8);
-        let joints: u64 = doc.skins().map(|s| s.joints().count() as u64).sum();
-        let images: u64 = doc
-            .images()
-            .filter_map(|i| match i.source() {
-                gltf::image::Source::View { view, .. } => Some(view.length() as u64),
-                _ => None,
-            })
-            .sum();
-        let asset = AssetDef {
-            id: r.id.unwrap_or_else(|| format!("ASSET-{}", &hash[..12])),
-            kind: r.kind.as_deref().map(|k| parse_enum("kind", k)).transpose()?.unwrap_or_default(),
-            name: r.name.unwrap_or_else(|| path.file_stem().unwrap_or_default().to_string_lossy().into_owned()),
-            source_uri,
-            source_node: r.source_node,
-            unit_scale: r.unit_scale.unwrap_or(1.0),
-            content_hash: hash,
-            instancing_mode: if joints > 0 { InstancingMode::CloneSkinned } else { InstancingMode::InstancedStatic },
-            memory_estimate: MemoryEstimate {
-                geometry_bytes: doc.buffers().map(|b| b.length() as u64).sum::<u64>().saturating_sub(images),
-                texture_bytes: images,
-                skinning_bytes: joints * 64,
-            },
-            material_slots: doc.materials().filter_map(|m| Some((m.name()?.to_string(), hex(m.pbr_metallic_roughness().base_color_factor())))).collect(),
-            poses: BTreeMap::new(),
-            bone_map: BTreeMap::new(),
-            reset_to_bind_pose: false,
-            clips: doc.animations().map(|a| a.name().map_or_else(|| format!("clip{}", a.index()), str::to_owned)).collect(),
-            bone_tags: vec![],
-            attribution: None,
-            tags: doc.scenes().flat_map(|s| s.nodes().filter_map(|n| n.name().map(str::to_owned)).collect::<Vec<_>>()).collect(),
-        };
+        asset.id = r.id.unwrap_or(asset.id);
+        asset.name = r.name.unwrap_or(asset.name);
+        asset.source_node = r.source_node;
+        asset.unit_scale = r.unit_scale.unwrap_or(1.0);
         self.dispatch(Diff::ImportAsset { asset: asset.clone() })?;
         Ok(json!({ "asset": asset }))
     }

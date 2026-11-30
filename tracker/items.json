@@ -938,10 +938,11 @@
       "id": "F-014",
       "type": "feature",
       "title": "Asset Studio panels: library list, glTF import (file dialog), clip/pose inspector, material slots, bone tags",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-003",
       "notes": [
-        "Part of F-003. Est. 5-7 files incl. tests."
+        "Part of F-003. Est. 5-7 files incl. tests.",
+        "2026-11-30: Done. Shared glTF ingest moved from ragatta-api's import_asset into ragatta_capture::ingest::asset_from_gltf (API keeps its request overrides and error codes; behaviour unchanged, +1 ingest test). App: Library tab (import path + kind + Import into the BlobStore at --blob-dir, default .ragatta/blobs like the API; filter; selectable list), Inspector tab for the selected asset (name, kind, unit scale, source, instancing, memory estimate, material slot colour pickers, clips, poses with label/root offset, bone tags add/edit/remove). Inspector edits a draft; Apply dispatches one ImportAsset (upsert) through the bus, Revert discards; edits blocked while a scene loads; selection brings the Inspector tab to the front and is dropped if undo/redo removes the asset. Tests: import -> apply draft -> undo through the bus, bad path errors, hex parsing. On X11 the Library list and stacked import row render; selecting via a window-targeted click did not register and someone was using the window, so the Inspector was not checked on screen. Workspace 130 passed / 0 failed. Disk 5.5 GB free after the gate."
       ],
       "created": "2026-11-30",
       "updated": "2026-11-30"
@@ -966,6 +967,18 @@
       "milestone": "M-003",
       "notes": [
         "Part of F-003. Est. 6-7 files incl. docs/app.md, README, architecture."
+      ],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "T-043",
+      "type": "task",
+      "title": "App visual polish: depth-tested origin/axes and a ground grid (Bevy gizmos; needs the bevy_gizmos feature, a full Bevy rebuild ~5 GB), a real blur behind the loader (post-process pass), and a general look pass on the dock/HUD",
+      "status": "backlog",
+      "milestone": null,
+      "notes": [
+        "Owner request 2026-11-30 after the HUD and loader landed (egui overlay: axes draw over geometry; loader dims instead of blurring). Future, not part of the M-003 PR."
       ],
       "created": "2026-11-30",
       "updated": "2026-11-30"

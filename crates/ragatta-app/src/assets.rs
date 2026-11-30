@@ -1,0 +1,293 @@
+//! Asset Studio: the Library tab (filter, select, import glTF) and the asset Inspector. Inspector edits go to a draft copy;
+//! Apply dispatches one `ImportAsset` (an upsert), so the bus validates and records it like any other edit.
+
+use crate::viewport::LiveScene;
+use bevy::prelude::*;
+use bevy_egui::egui;
+use ragatta_capture::{blob::BlobStore, ingest::asset_from_gltf};
+use ragatta_core::{AssetDef, AssetKind, BoneTag, Diff};
+use std::path::Path;
+
+const KINDS: [AssetKind; 4] = [AssetKind::Character, AssetKind::Environment, AssetKind::Prop, AssetKind::Vehicle];
+
+#[derive(Resource)]
+pub struct AssetPanel {
+    pub blobs: BlobStore,
+    filter: String,
+    import_path: String,
+    import_kind: AssetKind,
+    selected: Option<String>,
+    /// Inspector edits not yet applied; `None` until an asset is selected.
+    draft: Option<AssetDef>,
+    status: String,
+    /// Set when an asset gets selected: the dock brings the Inspector tab to the front.
+    pub focus_inspector: bool,
+}
+
+impl AssetPanel {
+    pub fn new(blobs: BlobStore) -> Self {
+        Self {
+            blobs,
+            filter: String::new(),
+            import_path: String::new(),
+            import_kind: AssetKind::Prop,
+            selected: None,
+            draft: None,
+            status: String::new(),
+            focus_inspector: false,
+        }
+    }
+
+    fn select(&mut self, live: &LiveScene, id: Option<String>) {
+        self.draft = id.as_ref().and_then(|id| live.state.library.get(id)).cloned();
+        self.focus_inspector |= id.is_some();
+        self.selected = id;
+    }
+
+    /// Imports the file at the path field and selects the new asset.
+    pub fn import(&mut self, live: &mut LiveScene) -> Result<(), String> {
+        let mut asset = asset_from_gltf(Path::new(self.import_path.trim()), &self.blobs).map_err(|e| e.to_string())?;
+        asset.kind = self.import_kind;
+        let id = asset.id.clone();
+        live.dispatch(Diff::ImportAsset { asset })?;
+        self.select(live, Some(id));
+        Ok(())
+    }
+
+    /// Dispatches the draft; on success the draft matches the library again.
+    pub fn apply(&mut self, live: &mut LiveScene) -> Result<(), String> {
+        let asset = self.draft.clone().ok_or("no asset selected")?;
+        live.dispatch(Diff::ImportAsset { asset })
+    }
+
+    fn report(&mut self, ok: &str, result: Result<(), String>) {
+        self.status = result.map_or_else(|e| format!("Error: {e}"), |()| ok.to_owned());
+    }
+
+    pub fn library_ui(&mut self, ui: &mut egui::Ui, live: &mut LiveScene) {
+        // Undo/redo or a scene load can drop or change the selected asset under us.
+        if self.selected.as_ref().is_some_and(|id| !live.state.library.contains_key(id)) {
+            self.select(live, None);
+        }
+        ui.add_enabled_ui(!live.loading, |ui| {
+            ui.add(egui::TextEdit::singleline(&mut self.import_path).hint_text("model.glb / model.gltf to import").desired_width(f32::INFINITY));
+            ui.horizontal(|ui| {
+                kind_combo(ui, "import_kind", &mut self.import_kind);
+                if ui.button("Import").clicked() {
+                    let r = self.import(live);
+                    self.report("Imported", r);
+                }
+            });
+        });
+        if !self.status.is_empty() {
+            let color = if self.status.starts_with("Error") { egui::Color32::LIGHT_RED } else { ui.visuals().weak_text_color() };
+            ui.colored_label(color, &self.status);
+        }
+        ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("filter").desired_width(f32::INFINITY));
+        ui.separator();
+        let needle = self.filter.to_lowercase();
+        let mut clicked = None;
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for (id, a) in &live.state.library {
+                if !needle.is_empty() && !format!("{id} {}", a.name).to_lowercase().contains(&needle) {
+                    continue;
+                }
+                let selected = self.selected.as_deref() == Some(id.as_str());
+                if ui.selectable_label(selected, format!("{}  ·  {:?}\n{id}", a.name, a.kind)).clicked() {
+                    clicked = Some(id.clone());
+                }
+            }
+        });
+        if let Some(id) = clicked {
+            self.select(live, Some(id));
+        }
+    }
+
+    pub fn inspector_ui(&mut self, ui: &mut egui::Ui, live: &mut LiveScene) {
+        let Some(draft) = &self.draft else {
+            ui.weak("Select an asset in the Library.");
+            return;
+        };
+        let (id, modified) = (draft.id.clone(), live.state.library.get(&draft.id) != Some(draft));
+        ui.add_enabled_ui(!live.loading, |ui| {
+            ui.horizontal(|ui| {
+                ui.strong(&id);
+                if ui.add_enabled(modified, egui::Button::new("Apply")).clicked() {
+                    let r = self.apply(live);
+                    self.report("Applied", r);
+                }
+                if ui.add_enabled(modified, egui::Button::new("Revert")).clicked() {
+                    let id = self.selected.clone();
+                    self.select(live, id);
+                }
+            });
+            // `apply`/`select` may have replaced the draft; re-borrow for the editor.
+            if let Some(draft) = self.draft.as_mut() {
+                egui::ScrollArea::vertical().show(ui, |ui| edit_asset(ui, draft));
+            }
+        });
+    }
+}
+
+fn kind_combo(ui: &mut egui::Ui, id: &str, kind: &mut AssetKind) {
+    egui::ComboBox::from_id_salt(id).selected_text(format!("{kind:?}")).show_ui(ui, |ui| {
+        for k in KINDS {
+            ui.selectable_value(kind, k, format!("{k:?}"));
+        }
+    });
+}
+
+fn vec3(ui: &mut egui::Ui, v: &mut [f32; 3], speed: f32) {
+    ui.horizontal(|ui| {
+        for c in v.iter_mut() {
+            ui.add(egui::DragValue::new(c).speed(speed).max_decimals(3));
+        }
+    });
+}
+
+/// The draft editor: identity, file facts, material slots, clips, poses and bone tags.
+fn edit_asset(ui: &mut egui::Ui, a: &mut AssetDef) {
+    egui::Grid::new("asset_ident").num_columns(2).show(ui, |ui| {
+        ui.label("Name");
+        ui.text_edit_singleline(&mut a.name);
+        ui.end_row();
+        ui.label("Kind");
+        kind_combo(ui, "asset_kind", &mut a.kind);
+        ui.end_row();
+        ui.label("Unit scale");
+        ui.add(egui::DragValue::new(&mut a.unit_scale).speed(0.001).range(0.001..=1000.0));
+        ui.end_row();
+        ui.label("Source");
+        ui.label(egui::RichText::new(&a.source_uri).small()).on_hover_text(&a.source_uri);
+        ui.end_row();
+        ui.label("Instancing");
+        ui.label(format!("{:?}", a.instancing_mode));
+        ui.end_row();
+        let m = &a.memory_estimate;
+        let mb = |b: u64| b as f64 / 1_048_576.0;
+        ui.label("Memory");
+        ui.label(format!("{:.1} MB geometry, {:.1} MB textures", mb(m.geometry_bytes), mb(m.texture_bytes)));
+        ui.end_row();
+    });
+
+    ui.collapsing(format!("Material slots ({})", a.material_slots.len()), |ui| {
+        for (slot, value) in a.material_slots.iter_mut() {
+            ui.horizontal(|ui| {
+                ui.label(slot);
+                match parse_hex(value) {
+                    Some(mut rgb) => {
+                        if ui.color_edit_button_srgb(&mut rgb).changed() {
+                            *value = format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]);
+                        }
+                        ui.monospace(value.as_str());
+                    }
+                    None => {
+                        ui.text_edit_singleline(value).on_hover_text("texture path or #RRGGBB");
+                    }
+                }
+            });
+        }
+    });
+
+    ui.collapsing(format!("Clips ({})", a.clips.len()), |ui| {
+        for (i, c) in a.clips.iter().enumerate() {
+            ui.monospace(format!("{i}: {c}"));
+        }
+    });
+
+    ui.collapsing(format!("Poses ({})", a.poses.len()), |ui| {
+        for pose in a.poses.values_mut() {
+            ui.group(|ui| {
+                ui.horizontal(|ui| {
+                    ui.monospace(&pose.id);
+                    ui.text_edit_singleline(&mut pose.label);
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Root offset");
+                    vec3(ui, &mut pose.root_offset, 0.01);
+                });
+                ui.weak(format!("{} bone overrides", pose.bone_overrides.len()));
+            });
+        }
+    });
+
+    ui.collapsing(format!("Bone tags ({})", a.bone_tags.len()), |ui| {
+        let mut remove = None;
+        for (i, t) in a.bone_tags.iter_mut().enumerate() {
+            ui.group(|ui| {
+                ui.horizontal(|ui| {
+                    ui.text_edit_singleline(&mut t.id).on_hover_text("tag id");
+                    if ui.small_button("Remove").clicked() {
+                        remove = Some(i);
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Bone");
+                    ui.text_edit_singleline(&mut t.bone_name);
+                    ui.label("Shape");
+                    ui.text_edit_singleline(&mut t.shape);
+                    ui.label("Colour");
+                    ui.text_edit_singleline(&mut t.color_hex);
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Offset");
+                    vec3(ui, &mut t.offset, 0.01);
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Scale");
+                    vec3(ui, &mut t.scale, 0.01);
+                });
+            });
+        }
+        if let Some(i) = remove {
+            a.bone_tags.remove(i);
+        }
+        if ui.button("Add bone tag").clicked() {
+            let id = format!("tag{}", a.bone_tags.len() + 1);
+            a.bone_tags.push(BoneTag { id, bone_name: String::new(), shape: "sphere".into(), color_hex: "#FF3030".into(), offset: [0.0; 3], scale: [0.1; 3] });
+        }
+    });
+}
+
+/// `#RRGGBB` -> sRGB bytes; anything else (a texture path) is `None`.
+fn parse_hex(v: &str) -> Option<[u8; 3]> {
+    let h = v.strip_prefix('#').filter(|h| h.len() == 6)?;
+    let b = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
+    Some([b(0)?, b(2)?, b(4)?])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ragatta_core::AppState;
+
+    const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/test/CesiumMan.glb");
+
+    #[test]
+    fn import_then_apply_a_draft_edit_through_the_bus_and_undo_it() {
+        let d = tempfile::tempdir().unwrap();
+        let mut panel = AssetPanel::new(BlobStore::open(d.path()).unwrap());
+        let mut live = LiveScene::new(AppState::default());
+        panel.import_path = FIXTURE.into();
+        panel.import_kind = AssetKind::Character;
+        panel.import(&mut live).unwrap();
+        let id = panel.selected.clone().unwrap();
+        assert_eq!(live.state.library[&id].kind, AssetKind::Character);
+
+        panel.draft.as_mut().unwrap().unit_scale = 0.5;
+        panel.apply(&mut live).unwrap();
+        assert_eq!(live.state.library[&id].unit_scale, 0.5);
+        live.dispatch(Diff::Undo).unwrap();
+        assert_eq!(live.state.library[&id].unit_scale, 1.0);
+
+        panel.import_path = "missing.glb".into();
+        assert!(panel.import(&mut live).is_err());
+    }
+
+    #[test]
+    fn hex_colours_parse_and_texture_paths_do_not() {
+        assert_eq!(parse_hex("#D9B8A0"), Some([0xD9, 0xB8, 0xA0]));
+        assert_eq!(parse_hex("textures/skin.png"), None);
+        assert_eq!(parse_hex("#12345"), None);
+    }
+}

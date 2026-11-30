@@ -4647,6 +4647,7 @@ dependencies = [
  "clap",
  "egui_dock",
  "ragatta-bus",
+ "ragatta-capture",
  "ragatta-core",
  "ragatta-runtime",
  "ragatta-sysmon",
@@ -4669,6 +4670,7 @@ dependencies = [
 name = "ragatta-capture"
 version = "0.1.0"
 dependencies = [
+ "gltf",
  "ragatta-core",
  "serde",
  "sha2",
