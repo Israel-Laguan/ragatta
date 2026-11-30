@@ -160,6 +160,13 @@ fn a_particles_beat_emits_only_inside_its_range_and_is_seeded() {
     let (a, b) = (at(&s, 4), at(&s, 4));
     assert!(!a.particles.is_empty() && a.particles == b.particles, "deterministic and non-empty");
     assert!(a.particles.iter().all(|p| p.size_m == 0.05 && p.color == [1.0; 3]));
+    let fast = state_with(json!([fx(json!({ "speedMetersPerSec": 4.0 }))]));
+    let far = |s: &AppState| at(s, 3).particles.iter().map(|p| (p.pos[0].powi(2) + (p.pos[1] - 1.0).powi(2) + p.pos[2].powi(2)).sqrt()).fold(0.0, f32::max);
+    assert!(far(&fast) > 2.0 * far(&s), "speedMetersPerSec must change the speed (it used to fall into `extra`)");
+    let cut = fast.active_scene().unwrap().cuts.iter().find(|c| c.id == CUT).unwrap();
+    assert_eq!(serde_json::to_value(&cut.beats).unwrap()[0].get("speedMS"), None);
+    let stale = at(&s, 4);
+    assert!(state_at(&stale, CUT, 9).unwrap().particles.is_empty(), "state_at must not keep particles of its input");
     assert_eq!(at(&s, 2).particles.len(), 1, "only particle 0 exists at the first frame");
     let mut other = state_with(json!([fx(json!({}))]));
     let scene_id = other.active_scene_id.clone().unwrap();

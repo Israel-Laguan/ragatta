@@ -204,14 +204,21 @@ impl Service {
         self.engine.shutdown();
     }
 
-    /// Latest telemetry. DRM sysfs VRAM wins when readable; otherwise the renderer's Vulkan memory budget (T-011) fills the VRAM fields.
-    fn snapshot(&self) -> ResourceSnapshot {
+    /// Latest telemetry and where its VRAM figures came from. DRM sysfs VRAM (device-wide) wins when readable; otherwise the
+    /// renderer's Vulkan memory budget (T-011, this process only, as of the last capture) fills the VRAM fields.
+    fn snapshot_with_source(&self) -> (ResourceSnapshot, Option<&'static str>) {
         let mut s = self.monitor.latest();
-        if let (None, Some((used, total))) = (s.vram_total_mb, self.engine.gpu_memory_mb()) {
-            (s.vram_used_mb, s.vram_total_mb) = (Some(used), Some(total));
-            s.pressure_level = s.classify();
+        if s.vram_total_mb.is_some() {
+            return (s, Some("drm"));
         }
-        s
+        let Some((used, total)) = self.engine.gpu_memory_mb() else { return (s, None) };
+        (s.vram_used_mb, s.vram_total_mb) = (Some(used), Some(total));
+        s.pressure_level = s.classify();
+        (s, Some("vulkan"))
+    }
+
+    fn snapshot(&self) -> ResourceSnapshot {
+        self.snapshot_with_source().0
     }
 
     pub fn dispatch(&self, diff: Diff) -> Result<Vec<SideEffect>, ApiError> {
@@ -461,7 +468,7 @@ impl Service {
     }
 
     pub fn get_resource_status(&self) -> ApiResult {
-        let s = self.snapshot();
+        let (s, vram_source) = self.snapshot_with_source();
         Ok(json!({
             "ram_used_mb": s.ram_used_mb(),
             "ram_available_mb": s.ram_available_mb,
@@ -469,8 +476,10 @@ impl Service {
             "rss_mb": s.rss_mb,
             "psi_memory_avg10": s.psi_memory_some_avg10,
             "psi_memory_full_avg10": s.psi_memory_full_avg10,
-            // B-003: false means RAM-only governance (the PSI values above are then a constant 0, not "no pressure").
-            "psi_available": std::path::Path::new("/proc/pressure/memory").exists(),
+            // B-003: false means the PSI stall values above are a constant 0, not "no pressure"; the ladder then runs on the RAM and VRAM ratios.
+            "psi_available": std::fs::read_to_string("/proc/pressure/memory").is_ok(),
+            // "drm" (device-wide sysfs), "vulkan" (this process, as of the last capture) or null (no VRAM figure).
+            "vram_source": vram_source,
             "vram_used_mb": s.vram_used_mb,
             "vram_total_mb": s.vram_total_mb,
             "pressure_level": s.pressure_level,

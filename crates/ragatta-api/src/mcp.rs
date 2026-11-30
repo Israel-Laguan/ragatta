@@ -130,7 +130,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Add or replace (same id) a beat on a cut. beat is one of {kind:'light',id,startFrame,endFrame,lightId,intensity:[from,to]?,colorHex:['#rrggbb','#rrggbb']?}, {kind:'camera_shake',id,startFrame,endFrame,amplitudeM,amplitudeRollDeg?,frequencyHz} (noise is seeded by the cut's deterministicSeed), {kind:'placement_path',id,startFrame,endFrame,placementId,waypoints:[[x,y,z],...],speedMetersPerSec} (holds at the last waypoint). Other kinds are stored but not rendered. Undoable."
+        description = "Add or replace (same id) a beat on a cut. beat is one of {kind:'light',id,startFrame,endFrame,lightId,intensity:[from,to]?,colorHex:['#rrggbb','#rrggbb']?}, {kind:'camera_shake',id,startFrame,endFrame,amplitudeM,amplitudeRollDeg?,frequencyHz} (noise is seeded by the cut's deterministicSeed), {kind:'placement_path',id,startFrame,endFrame,placementId,waypoints:[[x,y,z],...],speedMetersPerSec} (holds at the last waypoint), {kind:'particles',id,startFrame,endFrame,origin:[x,y,z],ratePerSec?,lifetimeSec?,speedMetersPerSec?,gravityMps2?,sizeM?,colorHex?} (seeded burst of camera-facing quads in the pbr pass, none outside the frame range). Other kinds are stored but not rendered. Undoable."
     )]
     async fn upsert_beat(&self, Parameters(r): Parameters<UpsertBeatReq>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.upsert_beat(r.cut_id, r.beat))

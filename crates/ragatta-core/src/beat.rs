@@ -76,7 +76,7 @@ pub enum KnownBeat {
         rate_per_sec: f32,
         #[serde(default = "d_one")]
         lifetime_sec: f32,
-        #[serde(default = "d_one")]
+        #[serde(default = "d_one", rename = "speedMetersPerSec")]
         speed_m_s: f32,
         /// Vertical acceleration in m/s² (negative falls).
         #[serde(default, rename = "gravityMps2")]

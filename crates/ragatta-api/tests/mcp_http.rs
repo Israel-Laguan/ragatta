@@ -8,6 +8,7 @@ use std::process::{Child, Command, Stdio};
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 const DUMMY_TOKEN: &str = "test-only-dummy-token";
+const SHORT_TOKEN: &str = "short";
 
 struct Server(Child);
 impl Drop for Server {
@@ -39,15 +40,24 @@ fn start(d: &std::path::Path, token: Option<&str>) -> (Server, String) {
     }
     let mut child = c.spawn().unwrap();
     let mut err = BufReader::new(child.stderr.take().unwrap());
+    // Other stderr lines (a panic message, a driver warning) may come first.
     let mut line = String::new();
-    err.read_line(&mut line).unwrap();
-    let addr = line.split("http://").nth(1).and_then(|s| s.split("/mcp").next()).unwrap_or_else(|| panic!("no banner: {line}")).to_string();
+    let addr = loop {
+        line.clear();
+        if err.read_line(&mut line).unwrap() == 0 {
+            let _ = child.kill();
+            panic!("server exited before printing its banner");
+        }
+        if let Some(a) = line.split("http://").nth(1).and_then(|s| s.split("/mcp").next()) {
+            break a.to_string();
+        }
+    };
     assert!(!line.contains(DUMMY_TOKEN), "banner must not print the token");
     (Server(child), addr)
 }
 
 /// POST JSON-RPC to /mcp. Returns (status, Mcp-Session-Id header, raw body).
-fn post(addr: &str, session: Option<&str>, bearer: Option<&str>, body: Value) -> (u16, Option<String>, String) {
+fn post(addr: &str, session: Option<&str>, authorization: Option<&str>, body: Value) -> (u16, Option<String>, String) {
     let mut s = TcpStream::connect(addr).unwrap();
     let body = body.to_string();
     let mut head = format!(
@@ -57,8 +67,8 @@ fn post(addr: &str, session: Option<&str>, bearer: Option<&str>, body: Value) ->
     if let Some(id) = session {
         head += &format!("Mcp-Session-Id: {id}\r\n");
     }
-    if let Some(t) = bearer {
-        head += &format!("Authorization: Bearer {t}\r\n");
+    if let Some(a) = authorization {
+        head += &format!("Authorization: {a}\r\n");
     }
     write!(s, "{head}\r\n{body}").unwrap();
     let mut resp = String::new();
@@ -92,16 +102,83 @@ fn http_handshake_and_tools_list() {
 fn token_is_enforced_when_set() {
     let d = tempfile::tempdir().unwrap();
     let (_srv, addr) = start(d.path(), Some(DUMMY_TOKEN));
-    assert_eq!(post(&addr, None, None, initialize()).0, 401);
-    assert_eq!(post(&addr, None, Some("wrong"), initialize()).0, 401);
-    assert_eq!(post(&addr, None, Some(DUMMY_TOKEN), initialize()).0, 200);
+    let (status, _, _) = post(&addr, None, None, initialize());
+    assert_eq!(status, 401);
+    assert_eq!(post(&addr, None, Some("Bearer wrong"), initialize()).0, 401);
+    assert_eq!(post(&addr, None, Some(&format!("Basic {DUMMY_TOKEN}")), initialize()).0, 401);
+    assert_eq!(post(&addr, None, Some(&format!("Bearer {DUMMY_TOKEN}")), initialize()).0, 200);
+    assert_eq!(post(&addr, None, Some(&format!("bearer {DUMMY_TOKEN}")), initialize()).0, 200, "the scheme name is case-insensitive");
+    assert_eq!(post(&addr, None, Some(&format!("Bearer {}", DUMMY_TOKEN.to_uppercase())), initialize()).0, 401, "the token is case-sensitive");
 }
 
 #[test]
-fn non_loopback_bind_needs_flag_and_token() {
+fn an_empty_token_never_authenticates() {
     let d = tempfile::tempdir().unwrap();
-    let refused = |c: &mut Command| !c.output().unwrap().status.success();
-    assert!(refused(&mut command(d.path(), "0.0.0.0:0")), "no flag, no token");
-    assert!(refused(command(d.path(), "0.0.0.0:0").arg("--allow-remote")), "flag without token");
-    assert!(refused(command(d.path(), "0.0.0.0:0").env("RAGATTA_MCP_TOKEN", DUMMY_TOKEN)), "token without flag");
+    // main treats an empty variable as no token, so the loopback server runs open rather than matching an empty credential.
+    let (_srv, addr) = start(d.path(), Some(""));
+    assert_eq!(post(&addr, None, None, initialize()).0, 200);
+}
+
+#[test]
+fn another_loopback_address_serves_its_own_url() {
+    let d = tempfile::tempdir().unwrap();
+    let mut c = command(d.path(), "127.0.0.2:0");
+    let mut child = c.spawn().unwrap();
+    let mut err = BufReader::new(child.stderr.take().unwrap());
+    let srv = Server(child);
+    let mut line = String::new();
+    while !line.contains("http://") {
+        line.clear();
+        assert!(err.read_line(&mut line).unwrap() > 0, "no banner");
+    }
+    let addr = line.split("http://").nth(1).and_then(|s| s.split("/mcp").next()).unwrap().to_string();
+    assert!(addr.starts_with("127.0.0.2:"), "{addr}");
+    assert_eq!(post(&addr, None, None, initialize()).0, 200, "the printed URL must work (Host check)");
+    drop(srv);
+}
+
+/// Runs a startup that must be refused: fails if it does not exit within 20 s (a regressed guard would keep serving).
+fn refusal(c: &mut Command) -> String {
+    let mut child = c.spawn().unwrap();
+    let start = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed() > std::time::Duration::from_secs(20) {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("the server kept running; the guard did not refuse the bind");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let status = child.wait().unwrap();
+    let mut msg = String::new();
+    child.stderr.take().unwrap().read_to_string(&mut msg).unwrap();
+    assert!(!status.success(), "{msg}");
+    msg
+}
+
+#[test]
+fn non_loopback_bind_needs_flag_and_a_long_token() {
+    let d = tempfile::tempdir().unwrap();
+    let guard = "needs --allow-remote";
+    assert!(refusal(&mut command(d.path(), "0.0.0.0:0")).contains(guard), "no flag, no token");
+    assert!(refusal(command(d.path(), "0.0.0.0:0").arg("--allow-remote")).contains(guard), "flag without token");
+    assert!(refusal(command(d.path(), "0.0.0.0:0").env("RAGATTA_MCP_TOKEN", DUMMY_TOKEN)).contains(guard), "token without flag");
+    assert!(refusal(command(d.path(), "0.0.0.0:0").arg("--allow-remote").env("RAGATTA_MCP_TOKEN", SHORT_TOKEN)).contains(guard), "token too short");
+}
+
+#[test]
+fn a_remote_bind_with_flag_and_token_starts() {
+    let d = tempfile::tempdir().unwrap();
+    let mut c = command(d.path(), "0.0.0.0:0");
+    c.arg("--allow-remote").env("RAGATTA_MCP_TOKEN", DUMMY_TOKEN);
+    let mut child = c.spawn().unwrap();
+    let mut err = BufReader::new(child.stderr.take().unwrap());
+    let srv = Server(child);
+    let mut line = String::new();
+    while !line.contains("listening") {
+        line.clear();
+        assert!(err.read_line(&mut line).unwrap() > 0, "the guard refused a valid remote bind");
+    }
+    assert!(!line.contains(DUMMY_TOKEN));
+    drop(srv);
 }

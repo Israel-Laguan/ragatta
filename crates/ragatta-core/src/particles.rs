@@ -6,7 +6,7 @@
 
 use crate::beat::noise;
 
-/// One live particle at the sampled time: world position, edge length in metres and linear RGB.
+/// One live particle at the sampled time: world position, edge length in metres and sRGB (0..1, as written in the hex colour).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Particle {
     pub pos: [f32; 3],

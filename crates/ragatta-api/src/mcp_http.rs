@@ -5,18 +5,27 @@ use crate::{mcp::RagattaMcp, service::Service};
 use axum::{
     Router,
     extract::{Request, State},
-    http::{StatusCode, header::AUTHORIZATION},
+    http::{
+        StatusCode,
+        header::{AUTHORIZATION, WWW_AUTHENTICATE},
+    },
     middleware::{self, Next},
-    response::Response,
+    response::{IntoResponse, Response},
 };
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager};
+use std::net::SocketAddr;
 use std::sync::Arc;
 
-/// `remote` turns off the loopback-only `Host` check (the token protects the endpoint instead).
-pub fn router(svc: Arc<Service>, token: Option<String>, remote: bool) -> Router {
+/// `addr` is the bound address: a non-loopback one switches off the loopback-only `Host` check, so it must come with a token
+/// (the caller enforces that; an empty token never authenticates anyone). A loopback address other than 127.0.0.1 is added to the
+/// allowed hosts, so the URL the banner prints works.
+pub fn router(svc: Arc<Service>, token: Option<String>, addr: SocketAddr) -> Router {
     let mut config = StreamableHttpServerConfig::default();
-    if remote {
+    if !addr.ip().is_loopback() {
+        assert!(token.as_deref().is_some_and(|t| !t.is_empty()), "a non-loopback MCP endpoint needs a token");
         config = config.disable_allowed_hosts();
+    } else {
+        config.allowed_hosts.push(addr.ip().to_string());
     }
     let mcp = StreamableHttpService::new(move || Ok(RagattaMcp::new(svc.clone())), Arc::new(LocalSessionManager::default()), config);
     let app = Router::new().nest_service("/mcp", mcp);
@@ -26,9 +35,20 @@ pub fn router(svc: Arc<Service>, token: Option<String>, remote: bool) -> Router 
     }
 }
 
-async fn require_bearer(State(token): State<Arc<str>>, req: Request, next: Next) -> Result<Response, StatusCode> {
-    let given = req.headers().get(AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("");
-    if ct_eq(given.as_bytes(), token.as_bytes()) { Ok(next.run(req).await) } else { Err(StatusCode::UNAUTHORIZED) }
+async fn require_bearer(State(token): State<Arc<str>>, req: Request, next: Next) -> Response {
+    // The scheme name is case-insensitive (RFC 9110); the token itself is not.
+    let given = req
+        .headers()
+        .get(AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split_once(' '))
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+        .map_or("", |(_, t)| t.trim());
+    if !token.is_empty() && ct_eq(given.as_bytes(), token.as_bytes()) {
+        next.run(req).await
+    } else {
+        (StatusCode::UNAUTHORIZED, [(WWW_AUTHENTICATE, "Bearer")]).into_response()
+    }
 }
 
 /// Constant-time equality, so response timing does not leak the token.
@@ -46,5 +66,6 @@ mod tests {
         assert!(!ct_eq(b"abc", b"abd"));
         assert!(!ct_eq(b"abc", b"ab"));
         assert!(!ct_eq(b"", b"x"));
+        assert!(ct_eq(b"", b""), "ct_eq alone accepts two empties; require_bearer rejects an empty token separately");
     }
 }

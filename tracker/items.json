@@ -803,6 +803,18 @@
       "notes": [],
       "created": "2026-11-29",
       "updated": "2026-11-29"
+    },
+    {
+      "id": "B-011",
+      "type": "bug",
+      "title": "PR #5 review (cubic, CodeRabbit) on m4-mcp-http-particles-psi-gpu: particles speed key, stale particles in state_at, MCP auth hardening, VRAM source, test robustness",
+      "status": "done",
+      "milestone": "M-004",
+      "notes": [
+        "2026-11-30: 33 inline comments (22 cubic, 11 CodeRabbit), several duplicates. FIXED after checking each against the code: (1) particles speedMetersPerSec was read as speedMS and silently ignored (real bug, my example hit it; rename plus test); (2) state_at kept particles from its input state (cleared) and overlapping particle beats had no aggregate cap (truncate to 5000); (3) Bearer scheme is now case-insensitive, 401 carries WWW-Authenticate, an empty token never authenticates, remote token must be 16+ chars; (4) router takes the bound address: a loopback address other than 127.0.0.1 (e.g. 127.0.0.2) is added to the allowed hosts, it returned 403 before; (5) bind failure joins the render thread first; (6) GPU (used, budget) is one mutex-guarded value, no torn pair; (7) get_resource_status: vram_source (drm|vulkan|null) so the two meanings are distinguishable, psi_available now means readable; (8) tests: capture errors no longer swallowed, used<=budget assertion dropped (Vulkan allows over-budget), refusal tests assert the guard message and time out instead of hanging, banner parser skips other stderr lines, added a positive remote-start case, a 127.0.0.2 case and bearer-case cases, speed and stale-particle assertions; (9) docs: MCP upsert_beat tool text now lists particles, particles are described as pbr plus the pbr layer of cel, example comment, particles.rs said linear RGB (it is sRGB), architecture.md lost the dev-machine anecdote and tracker id. NOT FIXED: cleartext HTTP with a remote token (cubic P1): real, but TLS is out of scope, remote needs an explicit flag and a 16+ char token, and the docs say to use a TLS proxy or tunnel; follow-up if remote use becomes real. NOT FIXED: GPU figures are as of the last capture, and unknown until the first capture (cubic P2 x2): documented, and unknown means no VRAM check, not a wrong one; a timed sampler would need a render-thread poll. The cel-versus-pbr-only comment (CodeRabbit) was resolved by correcting the docs, not by gating, since cel composes the pbr layer."
+      ],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
     }
   ]
 }

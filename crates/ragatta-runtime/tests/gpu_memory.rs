@@ -17,14 +17,20 @@ fn gpu_memory_is_consistent_after_a_capture() {
     let dir = tempfile::tempdir().unwrap();
     let engine = CaptureEngine::spawn(24);
     let req = CaptureRequest { width: 200, height: 150, pass: RenderPassMode::PbrLit, out_path: dir.path().join("a.png") };
-    if let Err(RuntimeError::EngineUnavailable(m)) = engine.capture(state, req) {
-        eprintln!("SKIP: no render engine: {m}");
-        return engine.shutdown();
+    match engine.capture(state, req) {
+        Err(RuntimeError::EngineUnavailable(m)) => {
+            eprintln!("SKIP: no render engine: {m}");
+            return engine.shutdown();
+        }
+        other => {
+            other.expect("capture");
+        }
     }
     let mem = Capturer::gpu_memory_mb(&engine);
     engine.shutdown();
     eprintln!("gpu_memory_mb after capture: {mem:?}");
-    if let Some((used, total)) = mem {
-        assert!(total > 0 && used <= total, "used {used} MB must not exceed the budget {total} MB");
+    // Vulkan lets usage pass the budget under pressure, so only the budget is asserted.
+    if let Some((_, total)) = mem {
+        assert!(total > 0, "a reported budget must be positive");
     }
 }

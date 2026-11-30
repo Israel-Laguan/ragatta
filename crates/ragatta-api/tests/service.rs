@@ -173,7 +173,7 @@ fn beats_are_edited_through_the_service_and_change_the_rendered_frames() {
 fn resource_status_says_whether_psi_is_readable() {
     let (svc, _d) = service(Fake::default());
     let r = svc.get_resource_status().unwrap();
-    assert_eq!(r["psi_available"], std::path::Path::new("/proc/pressure/memory").exists());
+    assert_eq!(r["psi_available"], std::fs::read_to_string("/proc/pressure/memory").is_ok());
 }
 
 #[test]
@@ -181,12 +181,14 @@ fn renderer_gpu_memory_fills_vram_only_when_sysfs_has_none() {
     let (svc, _d) = service(Fake { gpu_mb: Some((300, 1000)), ..Default::default() });
     let r = svc.get_resource_status().unwrap();
     if ragatta_sysmon::sample().vram_total_mb.is_none() {
-        assert_eq!((r["vram_used_mb"].as_u64(), r["vram_total_mb"].as_u64()), (Some(300), Some(1000)));
+        assert_eq!((r["vram_used_mb"].as_u64(), r["vram_total_mb"].as_u64(), r["vram_source"].as_str()), (Some(300), Some(1000), Some("vulkan")));
     } else {
-        assert_ne!(r["vram_total_mb"].as_u64(), Some(1000), "DRM sysfs VRAM takes precedence");
+        assert_eq!(r["vram_source"], "drm");
+        assert!(r["vram_total_mb"].as_u64().is_some(), "DRM sysfs VRAM takes precedence over the renderer's figure");
     }
     let (svc, _d) = service(Fake::default());
     if ragatta_sysmon::sample().vram_total_mb.is_none() {
-        assert!(svc.get_resource_status().unwrap()["vram_total_mb"].is_null(), "no source: stays unknown");
+        let r = svc.get_resource_status().unwrap();
+        assert!(r["vram_total_mb"].is_null() && r["vram_source"].is_null(), "no source: stays unknown");
     }
 }

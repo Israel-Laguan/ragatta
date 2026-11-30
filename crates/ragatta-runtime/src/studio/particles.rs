@@ -1,5 +1,5 @@
 //! F-009: particles as camera-facing unlit quads. One shared mesh and one material per distinct colour, so Bevy batches them.
-//! shortcut: pbr pass only (mask and depth stay particle-free: particles are not scene objects), and no soft edges or sorting;
+//! shortcut: the pbr pass and the pbr layer of cel only (mask and depth stay particle-free, so the cel outline ignores them: particles are not scene objects), and no soft edges or sorting;
 //! upgrade if a scene needs alpha-blended smoke.
 
 use super::Projected;
