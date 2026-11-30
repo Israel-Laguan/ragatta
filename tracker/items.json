@@ -741,9 +741,11 @@
       "id": "S-005",
       "type": "spike",
       "title": "C0 Particle spike: is a seeded bevy_hanabi 0.20 system byte-identical across 3 cold runs on llvmpipe and Intel, and what does it add to build time and dependencies? Rule: hanabi only if identical and under about +20% clean build, else CPU-seeded instanced quads",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-004",
-      "notes": [],
+      "notes": [
+        "2026-11-29: Result: NOT identical, so CPU-seeded instanced quads (decision rule). bevy_hanabi 0.20 (default-features off, 3d), seeded (prng_seed 1234), ManualDuration 1/24 s, 30 sim frames, 256x144, release, llvmpipe. Default threads: 8 cold runs gave 5 distinct hashes (same 639 lit pixels, so the difference is blend/draw order, not particle count). LP_NUM_THREADS=1: 6/6 identical, but that pins a llvmpipe env var and says nothing for Intel. Cost on ragatta-api release (isolated target, measured on the F-005 baseline): deps 456 to 487 (+31, hanabi pulls bevy_winit/winit), clean build 179.0 s to 196.4 s (+9.7%, under the 20% bar), binary 116.4 to 134.9 MB (+16%). Also noted: hanabi is a stateful GPU sim, so frame f needs a replay of f steps from the beat start; a CPU sim can be a pure function of (seed, t). Not tested: Intel iGPU. Scratch dirs deleted."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
