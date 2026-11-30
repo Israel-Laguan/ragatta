@@ -36,5 +36,9 @@ required-features = ["engine"]
 name = "smoke"
 required-features = ["engine"]
 
+[[test]]
+name = "mcp_http"
+required-features = ["engine"]
+
 [dev-dependencies]
 tempfile.workspace = true
