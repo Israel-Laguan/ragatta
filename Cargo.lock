@@ -3729,12 +3729,14 @@ dependencies = [
 name = "ragatta-runtime"
 version = "0.1.0"
 dependencies = [
+ "ash",
  "bevy",
  "image",
  "ragatta-capture",
  "ragatta-core",
  "serde_json",
  "tempfile",
+ "wgpu",
 ]
 
 [[package]]

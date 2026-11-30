@@ -204,8 +204,18 @@ impl Service {
         self.engine.shutdown();
     }
 
+    /// Latest telemetry. DRM sysfs VRAM wins when readable; otherwise the renderer's Vulkan memory budget (T-011) fills the VRAM fields.
+    fn snapshot(&self) -> ResourceSnapshot {
+        let mut s = self.monitor.latest();
+        if let (None, Some((used, total))) = (s.vram_total_mb, self.engine.gpu_memory_mb()) {
+            (s.vram_used_mb, s.vram_total_mb) = (Some(used), Some(total));
+            s.pressure_level = s.classify();
+        }
+        s
+    }
+
     pub fn dispatch(&self, diff: Diff) -> Result<Vec<SideEffect>, ApiError> {
-        Ok(self.bus.dispatch(diff, &self.monitor.latest())?)
+        Ok(self.bus.dispatch(diff, &self.snapshot())?)
     }
 
     fn scene_id(&self) -> Result<String, ApiError> {
@@ -451,7 +461,7 @@ impl Service {
     }
 
     pub fn get_resource_status(&self) -> ApiResult {
-        let s = self.monitor.latest();
+        let s = self.snapshot();
         Ok(json!({
             "ram_used_mb": s.ram_used_mb(),
             "ram_available_mb": s.ram_available_mb,

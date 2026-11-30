@@ -12,6 +12,7 @@ struct Fake {
     /// Camera x of every captured state, in call order.
     camera_x: Arc<Mutex<Vec<f32>>>,
     fail_with_unsupported: bool,
+    gpu_mb: Option<(u64, u64)>,
 }
 
 impl Capturer for Fake {
@@ -24,6 +25,9 @@ impl Capturer for Fake {
         Ok(CaptureResult { path: req.out_path, width: req.width, height: req.height, pass: req.pass, sha256: "fake".into() })
     }
     fn shutdown(&self) {}
+    fn gpu_memory_mb(&self) -> Option<(u64, u64)> {
+        self.gpu_mb
+    }
 }
 
 fn service(fake: Fake) -> (Service, tempfile::TempDir) {
@@ -170,4 +174,19 @@ fn resource_status_says_whether_psi_is_readable() {
     let (svc, _d) = service(Fake::default());
     let r = svc.get_resource_status().unwrap();
     assert_eq!(r["psi_available"], std::path::Path::new("/proc/pressure/memory").exists());
+}
+
+#[test]
+fn renderer_gpu_memory_fills_vram_only_when_sysfs_has_none() {
+    let (svc, _d) = service(Fake { gpu_mb: Some((300, 1000)), ..Default::default() });
+    let r = svc.get_resource_status().unwrap();
+    if ragatta_sysmon::sample().vram_total_mb.is_none() {
+        assert_eq!((r["vram_used_mb"].as_u64(), r["vram_total_mb"].as_u64()), (Some(300), Some(1000)));
+    } else {
+        assert_ne!(r["vram_total_mb"].as_u64(), Some(1000), "DRM sysfs VRAM takes precedence");
+    }
+    let (svc, _d) = service(Fake::default());
+    if ragatta_sysmon::sample().vram_total_mb.is_none() {
+        assert!(svc.get_resource_status().unwrap()["vram_total_mb"].is_null(), "no source: stays unknown");
+    }
 }

@@ -243,9 +243,11 @@
       "id": "T-011",
       "type": "task",
       "title": "E2 Read GPU memory through VK_EXT_memory_budget (Intel iGPU reports no DRM VRAM), feed ResourceSnapshot, clean fallback on llvmpipe",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-004",
-      "notes": [],
+      "notes": [
+        "2026-11-29: Shipped. ragatta-runtime/src/gpu_budget.rs reads VkPhysicalDeviceMemoryBudgetPropertiesEXT through wgpu's Vulkan hal (device-local heaps summed, none if the extension is not enabled); the render thread publishes (used, budget) after init and after every capture into atomics; Capturer::gpu_memory_mb (default None) hands it to Service::snapshot, which fills vram_used_mb/vram_total_mb only when DRM sysfs VRAM is None and reclassifies pressure. Measured with the new test (tests/gpu_memory.rs, --nocapture): Intel(R) Graphics (LNL) 256 of 8876 MB after one capture; llvmpipe 5930 of 15648 MB, so llvmpipe does NOT fall back to None here (it reports a RAM-derived budget, and its usage figure looks system-wide); the None path is covered only by the pure unit test and the extension check, not seen on a real adapter. Cost (ragatta-api release, isolated target): deps 456 to 457, clean build 179.0 s to 172.2 s (within machine noise, no real change), binary 116.4 to 116.5 MB; ash and wgpu are now direct runtime deps but were already in the tree (same versions, same features). Limits: the figure is as of the last capture or init, not a live 2 Hz poll; heaps are summed, so a discrete GPU with a second device-local heap is counted whole; no test on a discrete GPU. Follow-up to consider: if llvmpipe's RAM-derived budget double counts with the RAM ratio and raises pressure early, prefer ignoring the budget on software adapters."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
