@@ -643,11 +643,12 @@
     {
       "id": "T-034",
       "type": "task",
-      "title": "Re-compose docs/schemas/scene-manifest.example.json for the Sketchfab classroom: the two students were placed for the empty proxy and clip through desks",
+      "title": "Rebuild the classroom example from separate Sketchfab pieces (table, window, floor, wall...) or minimal boxes, replacing the single merged classroom model, so students can be placed without clipping",
       "status": "backlog",
       "milestone": "M-004",
       "notes": [
-        "2026-11-29: Attempted, not done, no manifest change. Findings: the classroom glTF merges meshes by material (54 unnamed nodes, no per-desk bounds), so desk and bench positions cannot be read from the file; layout has to come from renders. A below-ceiling top-down camera works (focalLengthMm 7-12, y 2.4, target offset 0.0001 in z; image right is -X, image down is +Z) and the students themselves can serve as calibration markers. Five renders gave inconsistent desk z values for the same desk (about 1 m apart between two views), so the map is not trustworthy yet; next step is a calibrated side-on view with markers at known coordinates, or measuring one desk with a placed marker per axis. Rough read: right-hand desk column centre x about -2.0, one desk at z about 2.3-2.7 with its bench just behind it; CUT-01 start/end both hide pl_subject. Moving students needs the cut cameras shifted too (they are absolute). Only placement transforms and cameras would change, not pose data or the library."
+        "2026-11-29: Attempted, not done, no manifest change. Findings: the classroom glTF merges meshes by material (54 unnamed nodes, no per-desk bounds), so desk and bench positions cannot be read from the file; layout has to come from renders. A below-ceiling top-down camera works (focalLengthMm 7-12, y 2.4, target offset 0.0001 in z; image right is -X, image down is +Z) and the students themselves can serve as calibration markers. Five renders gave inconsistent desk z values for the same desk (about 1 m apart between two views), so the map is not trustworthy yet; next step is a calibrated side-on view with markers at known coordinates, or measuring one desk with a placed marker per axis. Rough read: right-hand desk column centre x about -2.0, one desk at z about 2.3-2.7 with its bench just behind it; CUT-01 start/end both hide pl_subject. Moving students needs the cut cameras shifted too (they are absolute). Only placement transforms and cameras would change, not pose data or the library.",
+        "2026-11-29: Decision (owner): investigate next, with two options. (a) download separate pieces from Sketchfab (licence-filtered, attribution in the library and NOTICE, which needs owner approval before touching), or (b) minimal boxes standing in for table, window, floor and wall. Composition then uses known piece coordinates, which removes the guessing the merged model forced."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -771,9 +772,11 @@
       "id": "B-009",
       "type": "bug",
       "title": "CHAR-SKETCHFAB-A renders with the head floating ~22 cm above the jumpsuit and a cloth item flying off to one side, with or without the clip or resetToBindPose; mesh vertices place the head at y 185-220 cm vs the body ending at 162 cm. Needs a reference render (Sketchfab viewer) to tell a skinning bug from the model",
-      "status": "backlog",
+      "status": "dropped",
       "milestone": "M-004",
-      "notes": [],
+      "notes": [
+        "2026-11-29: Decision (owner): abandon CHAR-SKETCHFAB-A instead of diagnosing it; use another Sketchfab character. No reference render needed. Replacement tracked in the new item."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
@@ -788,6 +791,16 @@
         "2026-11-29: cubic: CLI sequence now stops at the first failed capture (was collecting every result, each later frame waiting out its own timeout).",
         "2026-11-29: CodeRabbit round 3: sequence CLI prints one progress line per image to stderr (stdout keeps the single JSON array) and a failure reports how many images were already written; camera-shake lattice index uses wrapping_add (frequencyHz 1e30 no longer overflows), with a test."
       ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-039",
+      "type": "task",
+      "title": "Replace CHAR-SKETCHFAB-A with another rigged Sketchfab character (walk clip, correct proportions) and update the clip-playback test and library",
+      "status": "backlog",
+      "milestone": "M-004",
+      "notes": [],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     }
