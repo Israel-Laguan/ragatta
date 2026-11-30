@@ -18,7 +18,7 @@ tokio.workspace = true
 axum.workspace = true
 gltf.workspace = true
 clap = { workspace = true, optional = true }
-rmcp = { version = "3", features = ["server", "transport-io", "macros"] }
+rmcp = { version = "3", features = ["server", "transport-io", "transport-streamable-http-server", "macros"] }
 schemars = "1"
 
 [features]

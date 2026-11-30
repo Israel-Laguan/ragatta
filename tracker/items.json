@@ -192,10 +192,11 @@
       "id": "F-005",
       "type": "feature",
       "title": "D1 MCP over streamable HTTP (rmcp transport-streamable-http-server) on the existing axum server, loopback by default, stdio kept",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-004",
       "notes": [
-        "2026-11-29: Was 'MCP over SSE'. rmcp 3.12 has no server-side SSE feature; streamable HTTP is the transport the MCP spec uses now. Any non-loopback bind needs an explicit flag plus a token. See docs/plan-m4.md."
+        "2026-11-29: Was 'MCP over SSE'. rmcp 3.12 has no server-side SSE feature; streamable HTTP is the transport the MCP spec uses now. Any non-loopback bind needs an explicit flag plus a token. See docs/plan-m4.md.",
+        "2026-11-29: Shipped: --mcp-http <addr> mounts /mcp; non-loopback needs --allow-remote plus RAGATTA_MCP_TOKEN (bearer, constant-time compare, never printed). Tests: crates/ragatta-api/tests/mcp_http.rs (handshake, tools/list, token, remote guard). Cost, ragatta-api release, isolated target dir: deps 451 to 456, clean build 169.6 s to 179.0 s (+5.5%), binary 112.1 to 116.4 MB. Limits: no TLS; no stateless-mode or SSE-resume tests; Host check disabled when remote."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"

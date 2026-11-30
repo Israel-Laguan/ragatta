@@ -18,6 +18,12 @@ struct Args {
     /// Serve MCP over stdin/stdout.
     #[arg(long)]
     mcp_stdio: bool,
+    /// Serve MCP over streamable HTTP at /mcp on this address. Loopback by default.
+    #[arg(long)]
+    mcp_http: Option<std::net::SocketAddr>,
+    /// Allow --mcp-http on a non-loopback address. Requires a bearer token in $RAGATTA_MCP_TOKEN.
+    #[arg(long)]
+    allow_remote: bool,
     #[arg(long, default_value = "assets/library.json")]
     library: PathBuf,
     /// Optional scene manifest to load at startup.
@@ -37,8 +43,14 @@ struct Args {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
-    if args.rest.is_none() && !args.mcp_stdio {
-        return Err("pass --rest <addr> and/or --mcp-stdio".into());
+    if args.rest.is_none() && !args.mcp_stdio && args.mcp_http.is_none() {
+        return Err("pass --rest <addr>, --mcp-stdio and/or --mcp-http <addr>".into());
+    }
+    // Never printed or logged.
+    let token = std::env::var("RAGATTA_MCP_TOKEN").ok().filter(|t| !t.is_empty());
+    let remote = args.mcp_http.is_some_and(|a| !a.ip().is_loopback());
+    if remote && !(args.allow_remote && token.is_some()) {
+        return Err("a non-loopback --mcp-http address needs --allow-remote and a non-empty RAGATTA_MCP_TOKEN".into());
     }
     if let Some(addr) = args.rest.filter(|a| !a.ip().is_loopback()) {
         return Err(format!("refusing to bind {addr}: the API is local-only (use a loopback address)").into());
@@ -61,6 +73,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let listener = tokio::net::TcpListener::bind(addr).await?;
         eprintln!("ragatta-api REST listening on http://{}", listener.local_addr()?);
         let app = rest::router(svc.clone());
+        tasks.spawn(async move { axum::serve(listener, app).await.map_err(|e| e.to_string()) });
+    }
+    if let Some(addr) = args.mcp_http {
+        let listener = tokio::net::TcpListener::bind(addr).await?;
+        eprintln!(
+            "ragatta-api MCP listening on http://{}/mcp (token: {})",
+            listener.local_addr()?,
+            if token.is_some() { "required" } else { "none, loopback" }
+        );
+        let app = ragatta_api::mcp_http::router(svc.clone(), token, remote);
         tasks.spawn(async move { axum::serve(listener, app).await.map_err(|e| e.to_string()) });
     }
     if args.mcp_stdio {

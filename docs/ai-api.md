@@ -1,6 +1,6 @@
 # AI Control Plane — MCP & Local REST API (`ragatta-api`)
 
-**Ragatta** is built to be **AI-controllable out of the box**. Both the **MCP server** (Model Context Protocol, `stdio` or HTTP/SSE) and the **local REST API** (`axum` on `127.0.0.1:<port>`) bind directly to `ragatta-bus` and the `CaptureEngine`, meaning AI agents operate on the exact same `AppState` and `Diff` pipeline as a human user in the GUI.
+**Ragatta** is built to be **AI-controllable out of the box**. Both the **MCP server** (Model Context Protocol, `stdio` or streamable HTTP) and the **local REST API** (`axum` on `127.0.0.1:<port>`) bind directly to `ragatta-bus` and the `CaptureEngine`, meaning AI agents operate on the exact same `AppState` and `Diff` pipeline as a human user in the GUI.
 
 ---
 
@@ -9,6 +9,15 @@
 1. **Same Transactional Bus:** Every AI mutation dispatches a typed `Diff` through `ResourcePolicy::can_accept_diff()` and `reconcile()`. Human Undo (`Ctrl+Z`) cleanly reverts AI edits, and the GUI viewport updates live when an agent moves a camera or poses a doll.
 2. **Deterministic Photo Capture:** Calling `capture_photo` awaits `seek_and_settle()` before reading back the Vulkan render target, guaranteeing the returned PNG matches the exact requested camera, pose, and render pass.
 3. **Safe Resource Boundaries:** If an AI agent attempts to spawn too many heavy glTFs under tight Linux RAM/VRAM, `can_accept_diff()` returns a structured `ResourceBlockReason` JSON error instead of crashing the app.
+
+---
+
+## 1b. MCP transports
+
+- **stdio:** `ragatta-api --mcp-stdio` (stdout is reserved for MCP).
+- **Streamable HTTP:** `ragatta-api --mcp-http 127.0.0.1:7979` serves the same tools at `http://127.0.0.1:7979/mcp`. It can run alongside `--rest` and `--mcp-stdio`. Loopback binds need no token.
+- **Token:** if `RAGATTA_MCP_TOKEN` is set, every request must send `Authorization: Bearer <token>` (401 otherwise). The token is never printed.
+- **Non-loopback bind:** refused unless you pass `--allow-remote` and set a non-empty `RAGATTA_MCP_TOKEN`. The loopback-only `Host` check is then off and the token is the only guard; there is no TLS, so put it behind a TLS proxy or a tunnel.
 
 ---
 
