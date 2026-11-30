@@ -11,7 +11,12 @@ use std::path::Path;
 pub struct Shell {
     pub path: String,
     pub status: String,
+    /// Loader overlay opacity: 1 while a scene loads, then fades to 0.
+    pub fade: f32,
 }
+
+/// Seconds the loader takes to fade out once the scene is ready.
+const FADE_SECS: f32 = 0.3;
 
 impl Shell {
     fn report(&mut self, ok: &str, result: Result<(), String>) {
@@ -35,7 +40,15 @@ impl Shell {
         self.report(label, result);
     }
 
+    /// Steps the loader fade by this frame's time.
+    pub fn update_fade(&mut self, ctx: &egui::Context, loading: bool) {
+        self.fade = if loading { 1.0 } else { (self.fade - ctx.input(|i| i.stable_dt) / FADE_SECS).max(0.0) };
+    }
+
     pub fn shortcuts(&mut self, ctx: &egui::Context, live: &mut LiveScene) {
+        if live.loading {
+            return; // edits wait until the scene is in
+        }
         let (undo, redo, save) = ctx.input_mut(|i| {
             let redo = i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::Z));
             let undo = i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Z));
@@ -55,20 +68,28 @@ impl Shell {
         ui.horizontal(|ui| {
             ui.label("Scene");
             ui.add(egui::TextEdit::singleline(&mut self.path).hint_text("path/to/scene.json").desired_width(360.0));
-            if ui.button("Open").clicked() {
-                self.open(live);
-            }
-            if ui.button("Save").on_hover_text("Ctrl+S").clicked() {
-                self.save(live);
-            }
+            // Blocked while a scene loads; unblocked once the projection reports it finished.
+            ui.add_enabled_ui(!live.loading, |ui| {
+                if ui.button("Open").clicked() {
+                    self.open(live);
+                }
+                if ui.button("Save").on_hover_text("Ctrl+S").clicked() {
+                    self.save(live);
+                }
+                ui.separator();
+                if ui.button("Undo").on_hover_text("Ctrl+Z").clicked() {
+                    self.step(live, Diff::Undo);
+                }
+                if ui.button("Redo").on_hover_text("Ctrl+Shift+Z").clicked() {
+                    self.step(live, Diff::Redo);
+                }
+            });
             ui.separator();
-            if ui.button("Undo").on_hover_text("Ctrl+Z").clicked() {
-                self.step(live, Diff::Undo);
+            if live.loading {
+                ui.spinner();
+                ui.label("Loading scene…");
+                return;
             }
-            if ui.button("Redo").on_hover_text("Ctrl+Shift+Z").clicked() {
-                self.step(live, Diff::Redo);
-            }
-            ui.separator();
             let color = if self.status.starts_with("Error") { egui::Color32::LIGHT_RED } else { ui.visuals().weak_text_color() };
             ui.colored_label(color, &self.status);
         });

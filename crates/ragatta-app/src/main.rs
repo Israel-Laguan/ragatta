@@ -96,6 +96,7 @@ fn dock_ui(
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
     rect.0 = None;
+    shell.update_fade(ctx, live.loading);
     shell.shortcuts(ctx, &mut live);
     // A root Ui on the background layer: the dock paints its own tab backgrounds, except the Viewport tab.
     let mut root = egui::Ui::new(ctx.clone(), "dock".into(), egui::UiBuilder::new().layer_id(egui::LayerId::background()).max_rect(ctx.viewport_rect()));
@@ -103,7 +104,7 @@ fn dock_ui(
     DockArea::new(&mut dock.0)
         .show_leaf_close_all_buttons(false)
         .show_leaf_collapse_buttons(false)
-        .show_inside(&mut root, &mut Viewer { viewport: &mut rect.0, error: live.error.as_deref() });
+        .show_inside(&mut root, &mut Viewer { viewport: &mut rect.0, error: live.error.as_deref(), overlay: shell.fade, loading: live.loading });
     Ok(())
 }
 

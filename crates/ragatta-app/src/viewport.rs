@@ -7,6 +7,10 @@ use ragatta_core::{AppState, Diff};
 use ragatta_runtime::live::{Resident, apply_ready_gltfs, project};
 use std::path::Path;
 
+/// Frames the loader stays up after the projection finishes, while Bevy compiles the new meshes' pipelines (they pop in otherwise).
+// shortcut: a frame count, not a pipeline-cache check; raise it (or query the render world) if objects still pop in.
+const SETTLE_FRAMES: u32 = 15;
+
 /// The app's `AppState` and projection bookkeeping. `state` is the bus state plus any camera navigation not yet committed.
 #[derive(Resource)]
 pub struct LiveScene {
@@ -17,13 +21,25 @@ pub struct LiveScene {
     pending: bool,
     /// The last projection error, shown in the UI; cleared by the next successful projection.
     pub error: Option<String>,
+    /// A scene load (startup or Open) whose projection has not finished: the UI shows the loader and blocks edits.
+    pub loading: bool,
+    settle: u32,
     resident: Resident,
     bus: DiffBus,
 }
 
 impl LiveScene {
     pub fn new(state: AppState) -> Self {
-        Self { bus: DiffBus::new(state.clone()), state, dirty: true, pending: false, error: None, resident: Resident::default() }
+        Self {
+            bus: DiffBus::new(state.clone()),
+            state,
+            dirty: true,
+            pending: false,
+            error: None,
+            loading: true,
+            settle: SETTLE_FRAMES,
+            resident: Resident::default(),
+        }
     }
 
     /// Applies `diff` through the bus. Camera navigation since the last edit is committed first as one `SetActiveCamera`,
@@ -31,6 +47,7 @@ impl LiveScene {
     pub fn dispatch(&mut self, diff: Diff) -> Result<(), String> {
         let snapshot = ragatta_sysmon::sample();
         let undo_redo = matches!(diff, Diff::Undo | Diff::Redo);
+        let load = matches!(diff, Diff::LoadScene { .. });
         let camera = self.state.active_camera.clone();
         let result = if !undo_redo && camera != self.bus.state().active_camera {
             self.bus.dispatch(Diff::SetActiveCamera { camera }, &snapshot).and_then(|_| self.bus.dispatch(diff, &snapshot))
@@ -39,6 +56,7 @@ impl LiveScene {
         };
         // shortcut: every edit re-projects the whole scene (residency keeps glTFs loaded); diff by SideEffect if edits feel slow.
         (self.state, self.dirty) = (self.bus.state(), true);
+        self.loading |= load && result.is_ok();
         result.map(|_| ()).map_err(|e| e.to_string())
     }
 
@@ -67,6 +85,13 @@ pub fn sync(world: &mut World) {
                 Err(e) => (live.pending, live.error) = (false, Some(e.to_string())),
             }
         }
+        // Done (or failed): every placement is posed and materialised; the loader goes after the settle frames.
+        if live.dirty || live.pending {
+            live.settle = SETTLE_FRAMES;
+        } else {
+            live.settle = live.settle.saturating_sub(1);
+        }
+        live.loading &= live.dirty || live.pending || live.settle > 0;
     });
 }
 
@@ -98,6 +123,19 @@ mod tests {
         assert_eq!(live.state.active_camera, start, "then the navigation, as one step");
         live.dispatch(Diff::Redo).unwrap();
         assert_eq!(live.state.active_camera, moved);
+    }
+
+    #[test]
+    fn only_scene_loads_raise_the_loader() {
+        let mut live = loaded();
+        assert!(live.loading, "a load shows the loader until sync finishes it");
+        live.loading = false; // as sync does once the projection is done
+        live.dispatch(Diff::SetRenderPass { pass: RenderPassMode::Depth }).unwrap();
+        assert!(!live.loading, "ordinary edits re-project without the loader");
+        let mut bad = load_scene_file(Path::new(EXAMPLE)).unwrap();
+        bad.cuts[0].start.camera.focal_length_mm = -1.0;
+        assert!(live.dispatch(Diff::LoadScene { scene: bad }).is_err());
+        assert!(!live.loading, "a rejected load does not block the UI");
     }
 
     #[test]

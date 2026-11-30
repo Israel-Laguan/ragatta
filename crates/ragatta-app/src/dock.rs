@@ -37,6 +37,9 @@ pub struct Viewer<'a> {
     pub viewport: &'a mut Option<egui::Rect>,
     /// Projection error, overlaid on the viewport.
     pub error: Option<&'a str>,
+    /// Loader opacity (0 = hidden); the spinner shows while `loading`.
+    pub overlay: f32,
+    pub loading: bool,
 }
 
 impl TabViewer for Viewer<'_> {
@@ -53,7 +56,26 @@ impl TabViewer for Viewer<'_> {
     fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Tab) {
         match tab {
             Tab::Viewport => {
-                *self.viewport = Some(ui.max_rect());
+                let rect = ui.max_rect();
+                *self.viewport = Some(rect);
+                if self.overlay > 0.0 {
+                    // shortcut: a dim, not a blur (egui and Bevy have no ready-made blur for this); a post-process pass would do it.
+                    let painter = ui.painter();
+                    painter.rect_filled(rect, 0.0, egui::Color32::from_black_alpha((self.overlay * 200.0) as u8));
+                    if self.loading {
+                        egui::Spinner::new()
+                            .size(36.0)
+                            .paint_at(ui, egui::Rect::from_center_size(rect.center() - egui::vec2(0.0, 14.0), egui::vec2(36.0, 36.0)));
+                        let text = egui::Color32::from_white_alpha((self.overlay * 230.0) as u8);
+                        painter.text(
+                            rect.center() + egui::vec2(0.0, 22.0),
+                            egui::Align2::CENTER_CENTER,
+                            "Loading scene…",
+                            egui::FontId::proportional(16.0),
+                            text,
+                        );
+                    }
+                }
                 if let Some(e) = self.error {
                     ui.colored_label(egui::Color32::LIGHT_RED, e);
                 }
