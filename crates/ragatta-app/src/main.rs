@@ -3,6 +3,7 @@
 
 mod camera;
 mod dock;
+mod shell;
 mod viewport;
 
 use bevy::{
@@ -17,6 +18,7 @@ use clap::Parser;
 use dock::{Dock, Viewer, ViewportRect};
 use egui_dock::DockArea;
 use ragatta_core::{AppState, Diff, load_library_file, load_scene_file, reconcile};
+use shell::Shell;
 use std::path::PathBuf;
 use viewport::LiveScene;
 
@@ -44,7 +46,9 @@ fn load(args: &Args) -> Result<AppState, String> {
 }
 
 fn main() -> Result<(), String> {
-    let state = load(&Args::parse())?;
+    let args = Args::parse();
+    let state = load(&args)?;
+    let shell = Shell { path: args.scene.map(|p| p.display().to_string()).unwrap_or_default(), ..default() };
     App::new()
         .insert_resource(ClearColor(Color::srgb(0.12, 0.12, 0.13)))
         .add_plugins(
@@ -57,6 +61,7 @@ fn main() -> Result<(), String> {
         .init_resource::<Dock>()
         .init_resource::<ViewportRect>()
         .insert_resource(LiveScene::new(state))
+        .insert_resource(shell)
         .add_systems(Startup, setup)
         .add_systems(Update, (camera::input, camera::apply, viewport::sync).chain())
         .add_systems(EguiPrimaryContextPass, (dock_ui, fit_camera_to_viewport).chain())
@@ -82,11 +87,19 @@ fn setup(mut commands: Commands, mut egui: ResMut<EguiGlobalSettings>) {
     ));
 }
 
-fn dock_ui(mut contexts: EguiContexts, mut dock: ResMut<Dock>, mut rect: ResMut<ViewportRect>, live: Res<LiveScene>) -> Result {
+fn dock_ui(
+    mut contexts: EguiContexts,
+    mut dock: ResMut<Dock>,
+    mut rect: ResMut<ViewportRect>,
+    mut live: ResMut<LiveScene>,
+    mut shell: ResMut<Shell>,
+) -> Result {
     let ctx = contexts.ctx_mut()?;
     rect.0 = None;
+    shell.shortcuts(ctx, &mut live);
     // A root Ui on the background layer: the dock paints its own tab backgrounds, except the Viewport tab.
     let mut root = egui::Ui::new(ctx.clone(), "dock".into(), egui::UiBuilder::new().layer_id(egui::LayerId::background()).max_rect(ctx.viewport_rect()));
+    egui::Panel::top("menu").show(&mut root, |ui| shell.menu_bar(ui, &mut live));
     DockArea::new(&mut dock.0)
         .show_leaf_close_all_buttons(false)
         .show_leaf_collapse_buttons(false)

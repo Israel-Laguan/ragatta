@@ -62,10 +62,12 @@ pub fn input(
     let cam = &mut live.state.active_camera;
     let d = motion.delta;
     let dist = (Vec3::from(cam.pos) - Vec3::from(cam.target)).length();
-    if buttons.pressed(MouseButton::Left) && d != Vec2::ZERO {
+    // A press frame's motion is the pointer arriving, not a drag.
+    let drag = |b: MouseButton| buttons.pressed(b) && !buttons.just_pressed(b);
+    if drag(MouseButton::Left) && d != Vec2::ZERO {
         orbit(cam, d.x, d.y);
     }
-    if (buttons.pressed(MouseButton::Right) || buttons.pressed(MouseButton::Middle)) && d != Vec2::ZERO {
+    if (drag(MouseButton::Right) || drag(MouseButton::Middle)) && d != Vec2::ZERO {
         // Pan speed scales with distance so the point under the cursor roughly follows it.
         translate(cam, Vec3::new(-d.x, d.y, 0.0) * dist * 0.0015);
     }

@@ -1,24 +1,52 @@
 //! Live viewport: the runtime's `AppState` projection, re-run in the app's own world whenever the state changes.
+//! F-013: every edit goes through `ragatta-bus` (resource policy, history, log), as MCP/REST edits do.
 
 use bevy::prelude::*;
-use ragatta_core::AppState;
+use ragatta_bus::DiffBus;
+use ragatta_core::{AppState, Diff};
 use ragatta_runtime::live::{Resident, apply_ready_gltfs, project};
+use std::path::Path;
 
-/// The app's `AppState` and projection bookkeeping. Setting `dirty` re-projects on the next frame.
-#[derive(Resource, Default)]
+/// The app's `AppState` and projection bookkeeping. `state` is the bus state plus any camera navigation not yet committed.
+#[derive(Resource)]
 pub struct LiveScene {
     pub state: AppState,
+    /// Set after each dispatch: the next frame re-projects.
     pub dirty: bool,
     /// glTF placements spawned but not yet posed/materialised.
     pending: bool,
     /// The last projection error, shown in the UI; cleared by the next successful projection.
     pub error: Option<String>,
     resident: Resident,
+    bus: DiffBus,
 }
 
 impl LiveScene {
     pub fn new(state: AppState) -> Self {
-        Self { state, dirty: true, ..default() }
+        Self { bus: DiffBus::new(state.clone()), state, dirty: true, pending: false, error: None, resident: Resident::default() }
+    }
+
+    /// Applies `diff` through the bus. Camera navigation since the last edit is committed first as one `SetActiveCamera`,
+    /// so orbiting never floods the undo history; Undo/Redo skip that and so also revert uncommitted navigation.
+    pub fn dispatch(&mut self, diff: Diff) -> Result<(), String> {
+        let snapshot = ragatta_sysmon::sample();
+        let undo_redo = matches!(diff, Diff::Undo | Diff::Redo);
+        let camera = self.state.active_camera.clone();
+        let result = if !undo_redo && camera != self.bus.state().active_camera {
+            self.bus.dispatch(Diff::SetActiveCamera { camera }, &snapshot).and_then(|_| self.bus.dispatch(diff, &snapshot))
+        } else {
+            self.bus.dispatch(diff, &snapshot)
+        };
+        // shortcut: every edit re-projects the whole scene (residency keeps glTFs loaded); diff by SideEffect if edits feel slow.
+        (self.state, self.dirty) = (self.bus.state(), true);
+        result.map(|_| ()).map_err(|e| e.to_string())
+    }
+
+    /// Writes the active scene as a manifest (the format `load_scene_file` reads).
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        let scene = self.state.active_scene().ok_or("no scene loaded")?;
+        let json = serde_json::to_string_pretty(scene).map_err(|e| e.to_string())?;
+        std::fs::write(path, json + "\n").map_err(|e| format!("{}: {e}", path.display()))
     }
 }
 
@@ -40,4 +68,55 @@ pub fn sync(world: &mut World) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ragatta_core::{RenderPassMode, load_scene_file};
+
+    const EXAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/schemas/scene-manifest.example.json");
+
+    fn loaded() -> LiveScene {
+        let mut live = LiveScene::new(AppState::default());
+        live.dispatch(Diff::LoadScene { scene: load_scene_file(Path::new(EXAMPLE)).unwrap() }).unwrap();
+        live
+    }
+
+    #[test]
+    fn navigation_is_committed_once_before_the_next_edit_and_undo_walks_back() {
+        let mut live = loaded();
+        let start = live.state.active_camera.clone();
+        live.state.active_camera.pos[0] += 1.0; // two frames of navigation, no dispatch
+        live.state.active_camera.pos[0] += 1.0;
+        let moved = live.state.active_camera.clone();
+        live.dispatch(Diff::SetRenderPass { pass: RenderPassMode::Depth }).unwrap();
+        assert_eq!((live.state.render_pass, &live.state.active_camera), (RenderPassMode::Depth, &moved));
+        live.dispatch(Diff::Undo).unwrap();
+        assert_eq!((live.state.render_pass, &live.state.active_camera), (RenderPassMode::CelOutline, &moved), "undo the edit first");
+        live.dispatch(Diff::Undo).unwrap();
+        assert_eq!(live.state.active_camera, start, "then the navigation, as one step");
+        live.dispatch(Diff::Redo).unwrap();
+        assert_eq!(live.state.active_camera, moved);
+    }
+
+    #[test]
+    fn a_rejected_edit_reports_and_keeps_the_state() {
+        let mut live = loaded();
+        let before = live.state.clone();
+        let mut bad = live.state.active_camera.clone();
+        bad.focal_length_mm = -1.0;
+        assert!(live.dispatch(Diff::SetActiveCamera { camera: bad }).is_err());
+        assert_eq!(live.state, before);
+    }
+
+    #[test]
+    fn save_writes_a_manifest_that_loads_back_identical() {
+        let live = loaded();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scene.json");
+        live.save(&path).unwrap();
+        assert_eq!(&load_scene_file(&path).unwrap(), live.state.active_scene().unwrap());
+        assert!(LiveScene::new(AppState::default()).save(&path).is_err(), "nothing to save without a scene");
+    }
 }

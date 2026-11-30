@@ -4646,8 +4646,12 @@ dependencies = [
  "bevy_egui",
  "clap",
  "egui_dock",
+ "ragatta-bus",
  "ragatta-core",
  "ragatta-runtime",
+ "ragatta-sysmon",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

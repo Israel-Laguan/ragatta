@@ -7,6 +7,9 @@ license.workspace = true
 
 [dependencies]
 ragatta-core.workspace = true
+ragatta-bus.workspace = true
+ragatta-sysmon.workspace = true
+serde_json.workspace = true
 clap.workspace = true
 # `winit`: the runtime's headless capture world switches winit off when this app compiles it into Bevy.
 ragatta-runtime = { workspace = true, features = ["winit"] }
@@ -16,3 +19,6 @@ bevy = { version = "0.20", default-features = false, features = ["std", "default
 # bevy_egui 0.43 and egui_dock 0.21 both target egui 0.36 (egui_dock 0.22 needs egui 0.37).
 bevy_egui = { version = "0.43", default-features = false, features = ["render", "default_fonts"] }
 egui_dock = "0.21"
+
+[dev-dependencies]
+tempfile.workspace = true
