@@ -896,10 +896,11 @@
       "id": "F-011",
       "type": "feature",
       "title": "ragatta-app scaffold: windowed Bevy 0.20 app with bevy_egui 0.43 + egui_dock 0.21 dock layout, workspace member, CI build",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-003",
       "notes": [
-        "Part of F-003. Est. 4-5 files (crate Cargo.toml, main.rs, root Cargo.toml if workspace deps, Cargo.lock, ci.yml)."
+        "Part of F-003. Est. 4-5 files (crate Cargo.toml, main.rs, root Cargo.toml if workspace deps, Cargo.lock, ci.yml).",
+        "2026-11-30: Done. crates/ragatta-app: Bevy window + bevy_egui 0.43 (render, default_fonts only) + egui_dock 0.21; dock Library | Viewport (+ Cuts/Photo below) | Outliner/Inspector; the scene camera's viewport follows the Viewport tab (checked on X11 with a temporary cube, also after resizing 1280x720 -> 900x600). Feature unification put bevy_winit into the headless runtime and its render thread panicked creating a winit event loop (cli cucumber failures); fixed with a runtime 'winit' feature (set by the app) that disables WinitPlugin in the capture world. No CI change: the renderer job's --workspace clippy/test builds the app; winit's X11/Wayland are dlopen'd. Cost: the unified Bevy rebuild took ~5.5 GB of disk (14 GB -> 8.5 GB free). Tests 119 passed / 0 failed (+1 dock layout test). Files: app Cargo.toml, main.rs, dock.rs, runtime Cargo.toml, studio.rs, Cargo.lock."
       ],
       "created": "2026-11-30",
       "updated": "2026-11-30"

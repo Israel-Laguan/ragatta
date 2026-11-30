@@ -64,6 +64,22 @@ pub struct Studio {
     resident: HashMap<String, UntypedHandle>,
 }
 
+/// Headless capture never opens a window; in a workspace build with ragatta-app, Bevy has winit compiled in.
+trait DisableWinit {
+    fn disable_winit(self) -> Self;
+}
+
+impl DisableWinit for bevy::app::PluginGroupBuilder {
+    #[cfg(feature = "winit")]
+    fn disable_winit(self) -> Self {
+        self.disable::<bevy::winit::WinitPlugin>()
+    }
+    #[cfg(not(feature = "winit"))]
+    fn disable_winit(self) -> Self {
+        self
+    }
+}
+
 impl Studio {
     pub fn new(fps: u32) -> Self {
         let mut app = App::new();
@@ -74,7 +90,9 @@ impl Studio {
                 // Absolute source paths are loaded relative to "/".
                 .set(AssetPlugin { file_path: "/".into(), ..default() })
                 // stdout belongs to CLI JSON output and the MCP stdio stream.
-                .disable::<LogPlugin>(),
+                .disable::<LogPlugin>()
+                .build()
+                .disable_winit(),
         );
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / fps.max(1) as f64)));
         app.finish();

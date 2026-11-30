@@ -1,0 +1,81 @@
+//! Dock layout (egui_dock): the Viewport tab is left transparent and its rect drives the 3D camera's viewport.
+
+use bevy::prelude::*;
+use bevy_egui::egui;
+use egui_dock::{DockState, NodeIndex, TabViewer};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Tab {
+    Viewport,
+    Library,
+    Outliner,
+    Inspector,
+    Cuts,
+    Photo,
+}
+
+#[derive(Resource)]
+pub struct Dock(pub DockState<Tab>);
+
+impl Default for Dock {
+    /// Library | Viewport | Outliner/Inspector, with Cuts and Photo below the viewport.
+    fn default() -> Self {
+        let mut state = DockState::new(vec![Tab::Viewport]);
+        let tree = state.main_surface_mut();
+        let [center, _] = tree.split_left(NodeIndex::root(), 0.2, vec![Tab::Library]);
+        let [center, _] = tree.split_right(center, 0.75, vec![Tab::Outliner, Tab::Inspector]);
+        tree.split_below(center, 0.72, vec![Tab::Cuts, Tab::Photo]);
+        Self(state)
+    }
+}
+
+/// Where the Viewport tab was drawn this frame, in egui points; `None` when it is hidden behind another tab.
+#[derive(Resource, Default)]
+pub struct ViewportRect(pub Option<egui::Rect>);
+
+pub struct Viewer<'a> {
+    pub viewport: &'a mut Option<egui::Rect>,
+}
+
+impl TabViewer for Viewer<'_> {
+    type Tab = Tab;
+
+    fn id(&mut self, tab: &mut Tab) -> egui::Id {
+        egui::Id::new(*tab)
+    }
+
+    fn title(&mut self, tab: &mut Tab) -> egui::WidgetText {
+        format!("{tab:?}").into()
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Tab) {
+        match tab {
+            Tab::Viewport => *self.viewport = Some(ui.max_rect()),
+            other => {
+                ui.label(format!("{other:?}: coming in a later M-003 item"));
+            }
+        }
+    }
+
+    // The 3D camera renders under the Viewport tab; painting a background there would hide it.
+    fn clear_background(&self, tab: &Tab) -> bool {
+        *tab != Tab::Viewport
+    }
+
+    fn is_closeable(&self, _tab: &Tab) -> bool {
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_layout_has_every_tab_once() {
+        let dock = Dock::default();
+        let mut tabs: Vec<Tab> = dock.0.iter_all_tabs().map(|(_, t)| *t).collect();
+        tabs.sort_by_key(|t| *t as u8);
+        assert_eq!(tabs, [Tab::Viewport, Tab::Library, Tab::Outliner, Tab::Inspector, Tab::Cuts, Tab::Photo]);
+    }
+}
