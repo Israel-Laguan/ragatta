@@ -83,8 +83,8 @@ fn rest_load_move_capture_deterministic() {
     assert_eq!(st, 200, "{v}");
     assert_eq!(v["missingAssets"], json!([]));
     let (st, v) = http(&addr, "GET", "/api/v1/assets", None);
-    // 3 M1 assets + 3 Sketchfab assets (see assets/library.json)
-    assert_eq!((st, v["assets"].as_array().unwrap().len()), (200, 6));
+    // 3 M1 assets + ENV-BOX + 3 Sketchfab assets (see assets/library.json)
+    assert_eq!((st, v["assets"].as_array().unwrap().len()), (200, 7));
     let (st, _) = http(&addr, "POST", "/api/v1/cuts/CUT-02/activate", Some(json!({ "anchor": "start" })));
     assert_eq!(st, 200);
     let cam = json!({ "pos": [-2.42, 1.24, 3.05], "target": [-2.6, 1.0, -1.6], "focal_length_mm": 85, "roll_deg": 0, "render_pass": "pbr" });

@@ -1,4 +1,4 @@
-//! MCP over streamable HTTP: handshake + tools/list, token enforcement, remote-bind guard.
+//! MCP over streamable HTTP: handshake + tools/list, token enforcement, remote-bind guard (HTTPS in `tls` builds).
 //! Needs no GPU work and no gitignored models (test library only).
 
 use serde_json::{Value, json};
@@ -8,6 +8,7 @@ use std::process::{Child, Command, Stdio};
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 const DUMMY_TOKEN: &str = "test-only-dummy-token";
+#[cfg(feature = "tls")]
 const SHORT_TOKEN: &str = "short";
 
 struct Server(Child);
@@ -47,7 +48,7 @@ fn banner(stderr: std::process::ChildStderr, needle: &'static str) -> String {
 }
 
 fn host_port(line: &str) -> String {
-    line.split("http://").nth(1).and_then(|s| s.split("/mcp").next()).unwrap_or_else(|| panic!("no address in: {line}")).to_string()
+    line.split("://").nth(1).and_then(|s| s.split("/mcp").next()).unwrap_or_else(|| panic!("no address in: {line}")).to_string()
 }
 
 /// Starts the server and returns it with its bound `host:port`, parsed from the stderr banner.
@@ -168,25 +169,89 @@ fn refusal(c: &mut Command) -> String {
     msg
 }
 
+/// T-040: the default build is local-only; no flag or token opens a remote bind.
+#[cfg(not(feature = "tls"))]
 #[test]
-fn non_loopback_bind_needs_flag_and_a_long_token() {
+fn default_build_refuses_every_non_loopback_bind() {
     let d = tempfile::tempdir().unwrap();
-    let guard = "needs --allow-remote";
-    assert!(refusal(&mut command(d.path(), "0.0.0.0:0")).contains(guard), "no flag, no token");
-    assert!(refusal(command(d.path(), "0.0.0.0:0").arg("--allow-remote")).contains(guard), "flag without token");
-    assert!(refusal(command(d.path(), "0.0.0.0:0").env("RAGATTA_MCP_TOKEN", DUMMY_TOKEN)).contains(guard), "token without flag");
-    assert!(refusal(command(d.path(), "0.0.0.0:0").arg("--allow-remote").env("RAGATTA_MCP_TOKEN", SHORT_TOKEN)).contains(guard), "token too short");
+    let guard = "needs a build with `--features tls`";
+    assert!(refusal(&mut command(d.path(), "0.0.0.0:0")).contains(guard), "no token");
+    assert!(refusal(command(d.path(), "0.0.0.0:0").env("RAGATTA_MCP_TOKEN", DUMMY_TOKEN)).contains(guard), "with a token");
 }
 
+/// Self-signed cert for 127.0.0.1/localhost in `d`, made with the openssl CLI so no private key is committed.
+#[cfg(feature = "tls")]
+fn test_cert(d: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    let (cert, key) = (d.join("cert.pem"), d.join("key.pem"));
+    let ok = Command::new("openssl")
+        .args(["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "1", "-subj", "/CN=ragatta-test"])
+        .args(["-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1", "-keyout"])
+        .arg(&key)
+        .arg("-out")
+        .arg(&cert)
+        .stderr(Stdio::null())
+        .status()
+        .expect("openssl CLI");
+    assert!(ok.success(), "openssl req failed");
+    (cert, key)
+}
+
+#[cfg(feature = "tls")]
 #[test]
-fn a_remote_bind_with_flag_and_token_starts() {
+fn non_loopback_bind_needs_flag_tls_and_a_long_token() {
     let d = tempfile::tempdir().unwrap();
+    let (cert, key) = test_cert(d.path());
+    let tls = |c: &mut Command| {
+        c.arg("--tls-cert").arg(&cert).arg("--tls-key").arg(&key);
+    };
+    let guard = "needs --allow-remote";
     let mut c = command(d.path(), "0.0.0.0:0");
-    c.arg("--allow-remote").env("RAGATTA_MCP_TOKEN", DUMMY_TOKEN);
+    tls(&mut c);
+    assert!(refusal(&mut c).contains(guard), "tls, no flag, no token");
+    let mut c = command(d.path(), "0.0.0.0:0");
+    tls(c.arg("--allow-remote"));
+    assert!(refusal(&mut c).contains(guard), "flag and tls without token");
+    let mut c = command(d.path(), "0.0.0.0:0");
+    tls(c.env("RAGATTA_MCP_TOKEN", DUMMY_TOKEN));
+    assert!(refusal(&mut c).contains(guard), "token and tls without flag");
+    let mut c = command(d.path(), "0.0.0.0:0");
+    tls(c.arg("--allow-remote").env("RAGATTA_MCP_TOKEN", SHORT_TOKEN));
+    assert!(refusal(&mut c).contains(guard), "token too short");
+    assert!(
+        refusal(command(d.path(), "0.0.0.0:0").arg("--allow-remote").env("RAGATTA_MCP_TOKEN", DUMMY_TOKEN)).contains(guard),
+        "flag and token without tls (cleartext)"
+    );
+}
+
+/// HTTPS status of an initialize POST via the curl CLI, trusting only `cert`; None when no HTTP response came back.
+#[cfg(feature = "tls")]
+fn https_status(url: &str, cert: &std::path::Path, token: Option<&str>) -> Option<u16> {
+    let mut c = Command::new("curl");
+    c.args(["-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "20", "--cacert"]).arg(cert);
+    c.args(["-H", "Content-Type: application/json", "-H", "Accept: application/json, text/event-stream", "-d", &initialize().to_string()]);
+    if let Some(t) = token {
+        c.args(["-H", &format!("Authorization: Bearer {t}")]);
+    }
+    let out = c.arg(url).output().expect("curl CLI");
+    String::from_utf8_lossy(&out.stdout).trim().parse().ok().filter(|s| *s != 0)
+}
+
+#[cfg(feature = "tls")]
+#[test]
+fn a_remote_bind_serves_https_and_enforces_the_token() {
+    let d = tempfile::tempdir().unwrap();
+    let (cert, key) = test_cert(d.path());
+    let mut c = command(d.path(), "0.0.0.0:0");
+    c.arg("--allow-remote").arg("--tls-cert").arg(&cert).arg("--tls-key").arg(&key).env("RAGATTA_MCP_TOKEN", DUMMY_TOKEN);
     let mut child = c.spawn().unwrap();
     let stderr = child.stderr.take().unwrap();
     let srv = Server(child);
     let line = banner(stderr, "listening");
-    assert!(!line.contains(DUMMY_TOKEN));
+    assert!(line.contains("https://") && !line.contains(DUMMY_TOKEN), "{line}");
+    let port = host_port(&line).rsplit(':').next().unwrap().to_string();
+    let url = format!("https://127.0.0.1:{port}/mcp");
+    assert_eq!(https_status(&url, &cert, Some(DUMMY_TOKEN)), Some(200), "token over TLS");
+    assert_eq!(https_status(&url, &cert, None), Some(401), "no token");
+    assert_eq!(https_status(&format!("http://127.0.0.1:{port}/mcp"), &cert, Some(DUMMY_TOKEN)), None, "cleartext must get no HTTP response");
     drop(srv);
 }

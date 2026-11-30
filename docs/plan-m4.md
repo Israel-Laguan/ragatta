@@ -22,7 +22,7 @@ Goal: a scene can be authored once and exported as a deterministic, animated fra
 M4 is done when all of these hold:
 1. `ragatta-cli sequence --cut <id> --fps 24 --out-dir ...` writes one PNG per frame (cel/pbr/depth/mask), and the SHA-256 of every frame is identical across 3 cold runs on llvmpipe (and across 3 on the Intel iGPU).
 2. A cut with one beat of each kind (light, camera shake, placement path, particles) renders, and its frames differ where the beat is active and match the no-beat render where it is not.
-3. A character plays a baked clip at a requested time deterministically (T-035's CHAR-SKETCHFAB-A walk cycle is the test).
+3. A character plays a baked clip at a requested time deterministically (CesiumMan in CI; T-039's CHAR-SKETCHFAB-A, Basic Human Male, `male_Walk` locally).
 4. MCP is reachable over HTTP with a smoke test, alongside stdio.
 5. GPU memory is read on the Intel iGPU and feeds `ResourcePolicy`; PSI either works or is documented as a kernel setting with a graceful fallback.
 6. CI is green and exercises 1 to 4 without gitignored models.
@@ -32,7 +32,7 @@ M4 is done when all of these hold:
 ### A. Frame sequences and clip playback (foundation, do first)
 Everything else (beats, particles) needs "state at frame f", so this comes first.
 - **A1 (M)** `state_at(cut, frame)` as a pure function in `ragatta-core`: interpolate camera and placement transforms between anchors over `durationFrames` (easing: linear first). Unit-tested without a GPU.
-- **A2 (M)** Clip playback in the runtime: add `bevy_animation`, sample a clip at `anim_time_sec` deterministically (seek, no wall clock). **Includes T-035** (CHAR-SKETCHFAB-A pose through its clip; the floating-head and cloth defects remain tracked in B-009).
+- **A2 (M)** Clip playback in the runtime: add `bevy_animation`, sample a clip at `anim_time_sec` deterministically (seek, no wall clock). **Includes T-035** (CHAR-SKETCHFAB-A pose through its clip; B-009's floating-head and cloth defects belonged to the tactical model, which T-039 replaced).
 - **A3 (S)** `ragatta-cli sequence` and a REST/MCP `render_sequence` over the warm engine, with a per-frame progress event on the bus. Output: PNG sequence. Video (ffmpeg) is out of scope unless you ask.
 - Risk: `bevy_animation` increases build cost and dependencies. T-026 trimmed 445 to 362 dependencies and 205 to 157 s clean build, so measure before and after and record both.
 

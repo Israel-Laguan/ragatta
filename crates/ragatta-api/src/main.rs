@@ -9,7 +9,8 @@ use service::{LoadSceneReq, Service};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-/// A remote bind is guarded by this token alone, so a short one is refused.
+/// A remote bind (`tls` builds only) is authenticated by this token alone, so a short one is refused.
+#[cfg(feature = "tls")]
 const MIN_REMOTE_TOKEN: usize = 16;
 
 #[derive(Parser)]
@@ -24,9 +25,18 @@ struct Args {
     /// Serve MCP over streamable HTTP at /mcp on this address. Loopback by default.
     #[arg(long)]
     mcp_http: Option<std::net::SocketAddr>,
-    /// Allow --mcp-http on a non-loopback address. Requires a bearer token in $RAGATTA_MCP_TOKEN.
+    /// Allow --mcp-http on a non-loopback address. Requires --tls-cert/--tls-key and a bearer token in $RAGATTA_MCP_TOKEN.
+    #[cfg(feature = "tls")]
     #[arg(long)]
     allow_remote: bool,
+    /// PEM certificate chain: serve --mcp-http over HTTPS.
+    #[cfg(feature = "tls")]
+    #[arg(long, requires = "tls_key")]
+    tls_cert: Option<PathBuf>,
+    /// PEM private key for --tls-cert.
+    #[cfg(feature = "tls")]
+    #[arg(long, requires = "tls_cert")]
+    tls_key: Option<PathBuf>,
     #[arg(long, default_value = "assets/library.json")]
     library: PathBuf,
     /// Optional scene manifest to load at startup.
@@ -53,8 +63,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Trimmed like the presented credential, so a trailing newline in the variable cannot lock every client out.
     let token = std::env::var("RAGATTA_MCP_TOKEN").ok().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
     let remote = args.mcp_http.is_some_and(|a| !a.ip().is_loopback());
-    if remote && !(args.allow_remote && token.as_deref().is_some_and(|t| t.len() >= MIN_REMOTE_TOKEN)) {
-        return Err(format!("a non-loopback --mcp-http address needs --allow-remote and a RAGATTA_MCP_TOKEN of at least {MIN_REMOTE_TOKEN} characters").into());
+    // T-040: a local tool by default. Remote MCP exists only in a `tls` build, so the bearer token never crosses the network in cleartext.
+    #[cfg(not(feature = "tls"))]
+    if remote {
+        return Err(
+            "a non-loopback --mcp-http address needs a build with `--features tls`; this build is local-only (use an SSH tunnel to a loopback bind)".into()
+        );
+    }
+    #[cfg(feature = "tls")]
+    let tls = match (&args.tls_cert, &args.tls_key) {
+        (Some(cert), Some(key)) => {
+            // ring is the only provider compiled in; a second install (tests in one process) is harmless.
+            let _ = rustls::crypto::ring::default_provider().install_default();
+            Some(axum_server::tls_rustls::RustlsConfig::from_pem_file(cert, key).await.map_err(|e| format!("--tls-cert/--tls-key: {e}"))?)
+        }
+        _ => None,
+    };
+    #[cfg(feature = "tls")]
+    if remote && !(args.allow_remote && tls.is_some() && token.as_deref().is_some_and(|t| t.chars().count() >= MIN_REMOTE_TOKEN)) {
+        return Err(format!(
+            "a non-loopback --mcp-http address needs --allow-remote, --tls-cert/--tls-key and a RAGATTA_MCP_TOKEN of at least {MIN_REMOTE_TOKEN} characters"
+        )
+        .into());
     }
     if let Some(addr) = args.rest.filter(|a| !a.ip().is_loopback()) {
         return Err(format!("refusing to bind {addr}: the API is local-only (use a loopback address)").into());
@@ -81,12 +111,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if let Some(addr) = args.mcp_http {
         let listener = bind(&svc, addr).await?;
+        #[cfg(feature = "tls")]
+        let scheme = if tls.is_some() { "https" } else { "http" };
+        #[cfg(not(feature = "tls"))]
+        let scheme = "http";
         eprintln!(
-            "ragatta-api MCP listening on http://{}/mcp (token: {})",
+            "ragatta-api MCP listening on {scheme}://{}/mcp (token: {})",
             listener.local_addr()?,
             if token.is_some() { "required" } else { "none, loopback" }
         );
         let app = ragatta_api::mcp_http::router(svc.clone(), token, addr);
+        #[cfg(feature = "tls")]
+        if let Some(config) = tls {
+            let server = listener.into_std().and_then(|l| axum_server::from_tcp_rustls(l, config)).inspect_err(|_| svc.shutdown())?;
+            tasks.spawn(async move { server.serve(app.into_make_service()).await.map_err(|e| e.to_string()) });
+        } else {
+            tasks.spawn(async move { axum::serve(listener, app).await.map_err(|e| e.to_string()) });
+        }
+        #[cfg(not(feature = "tls"))]
         tasks.spawn(async move { axum::serve(listener, app).await.map_err(|e| e.to_string()) });
     }
     if args.mcp_stdio {

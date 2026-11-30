@@ -169,7 +169,7 @@ pub struct AssetDef {
     #[serde(default)]
     pub kind: AssetKind,
     pub name: String,
-    /// `.glb`/`.gltf` path, or `builtin:<name>` for procedural proxies.
+    /// `.glb`/`.gltf` path, or a procedural proxy: `builtin:room` (floor + back wall) or `builtin:box` (unit cube on y=0, sized by the placement's scale).
     pub source_uri: String,
     /// Named top-level node to keep when the file holds several models.
     #[serde(default)]
