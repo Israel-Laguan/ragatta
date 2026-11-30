@@ -4,7 +4,7 @@
 mod sheet;
 
 use clap::{Parser, Subcommand};
-use ragatta_core::{AppState, CutAnchorMode, Diff, History, RenderPassMode, load_library_file, load_scene_file};
+use ragatta_core::{AppState, CutAnchorMode, Diff, History, RenderPassMode, load_library_file, load_scene_file, state_at};
 use ragatta_runtime::{CaptureEngine, CaptureRequest};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -62,6 +62,35 @@ enum Cmd {
         #[arg(long)]
         sheet: bool,
     },
+    /// Render the frames of one cut, interpolated between its start and end anchors, in one process with one warm renderer.
+    /// Frame 0 is the start anchor and the last frame the end anchor. Files: `<out-dir>/<CUT>-<frame, 5 digits>-<pass>.png`.
+    Sequence {
+        #[arg(long, default_value = "assets/library.json")]
+        library: PathBuf,
+        #[arg(long)]
+        scene: PathBuf,
+        /// Cut id to render.
+        #[arg(long, allow_hyphen_values = true)]
+        cut: String,
+        /// One or more of pbr | cel | depth | mask (repeat the flag); default: the scene's renderPass.
+        #[arg(long = "pass")]
+        passes: Vec<String>,
+        #[arg(long)]
+        out_dir: PathBuf,
+        /// First frame to render (default 0).
+        #[arg(long)]
+        from: Option<u32>,
+        /// Last frame to render, inclusive (default: the cut's last frame).
+        #[arg(long)]
+        to: Option<u32>,
+        /// Default: the scene's renderWidth/renderHeight.
+        #[arg(long)]
+        width: Option<u32>,
+        #[arg(long)]
+        height: Option<u32>,
+        #[arg(long)]
+        software: bool,
+    },
 }
 
 #[derive(Parser)]
@@ -103,36 +132,45 @@ enum Anchor {
     End,
 }
 
-/// Short pass name used in output file names; also accepted by `--pass`.
-fn pass_tag(p: RenderPassMode) -> &'static str {
-    match p {
-        RenderPassMode::PbrLit => "pbr",
-        RenderPassMode::CelOutline => "cel",
-        RenderPassMode::Depth => "depth",
-        RenderPassMode::SemanticMask => "mask",
-    }
-}
-
 fn vec3(s: &str) -> Result<[f32; 3], String> {
     let v: Vec<f32> = s.split(',').map(|p| p.trim().parse::<f32>().map_err(|e| e.to_string())).collect::<Result<_, _>>()?;
     v.try_into().map_err(|_| "expected x,y,z".to_string())
 }
 
+/// Library + scene loaded into a fresh `AppState` through `reconcile`, plus the scene's `(fps, width, height)`.
+fn load_state(library: &std::path::Path, scene: &std::path::Path) -> Result<(AppState, (u32, u32, u32)), String> {
+    let mut state = AppState::default();
+    for asset in load_library_file(library).map_err(|e| e.to_string())? {
+        state = ragatta_core::reconcile(&state, Diff::ImportAsset { asset }).map_err(|e| e.to_string())?.0;
+    }
+    let doc = load_scene_file(scene).map_err(|e| e.to_string())?;
+    let dims = (doc.fps, doc.render_width, doc.render_height);
+    state = ragatta_core::reconcile(&state, Diff::LoadScene { scene: doc }).map_err(|e| e.to_string())?.0;
+    Ok((state, dims))
+}
+
+/// Ids become file names: they must be a single path component so they cannot escape the output directory.
+fn single_component(id: &str) -> Result<(), String> {
+    let mut parts = std::path::Path::new(id).components();
+    match (parts.next(), parts.next()) {
+        (Some(std::path::Component::Normal(_)), None) => Ok(()),
+        _ => Err(format!("cut id `{id}` must be a single file name component")),
+    }
+}
+
+fn parse_pass(p: &str) -> Result<RenderPassMode, String> {
+    serde_json::from_value(serde_json::Value::String(p.to_string())).map_err(|e| format!("--pass: {e}"))
+}
+
 /// Build the `AppState` and capture request for one photo; every mutation goes through `History`.
 fn prepare(a: PhotoArgs) -> Result<(AppState, CaptureRequest, u32), String> {
     let PhotoArgs { library, scene, cut, anchor, pos, target, focal, roll, pass, width, height, out } = a;
-    let mut state = AppState::default();
+    let (mut state, (fps, w, h)) = load_state(&library, &scene)?;
     let mut history = History::default();
     let mut apply = |state: &mut AppState, diff: Diff| -> Result<(), String> {
         *state = history.apply(state, diff).map_err(|e| e.to_string())?.0;
         Ok(())
     };
-    for asset in load_library_file(&library).map_err(|e| e.to_string())? {
-        apply(&mut state, Diff::ImportAsset { asset })?;
-    }
-    let doc = load_scene_file(&scene).map_err(|e| e.to_string())?;
-    let (fps, w, h) = (doc.fps, doc.render_width, doc.render_height);
-    apply(&mut state, Diff::LoadScene { scene: doc })?;
     if let Some(cut_id) = cut {
         let anchor = match anchor {
             Anchor::Start => CutAnchorMode::Start,
@@ -154,11 +192,74 @@ fn prepare(a: PhotoArgs) -> Result<(AppState, CaptureRequest, u32), String> {
     Ok((state, req, fps))
 }
 
+/// One engine, every frame of `cut` (optionally `from..=to`) in every requested pass.
+#[allow(clippy::too_many_arguments)]
+fn run_sequence(
+    library: &std::path::Path,
+    scene: &std::path::Path,
+    cut: &str,
+    passes: &[String],
+    out_dir: &std::path::Path,
+    (from, to): (Option<u32>, Option<u32>),
+    (width, height): (Option<u32>, Option<u32>),
+    software: bool,
+) -> Result<serde_json::Value, String> {
+    single_component(cut)?;
+    let (state, (fps, w, h)) = load_state(library, scene)?;
+    let frames = state
+        .active_scene()
+        .and_then(|s| s.cuts.iter().find(|c| c.id == cut))
+        .map(|c| c.duration_frames.max(1))
+        .ok_or_else(|| format!("unknown cut `{cut}` in the scene"))?;
+    let (first, last) = (from.unwrap_or(0), to.unwrap_or(frames - 1));
+    if first > last || last >= frames {
+        return Err(format!("frame range {first}..={last} must lie inside 0..{frames} for cut `{cut}`"));
+    }
+    let passes = if passes.is_empty() { vec![state.render_pass] } else { passes.iter().map(|p| parse_pass(p)).collect::<Result<_, _>>()? };
+    std::fs::create_dir_all(out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
+    if software {
+        // SAFETY: set before any thread (render, sysmon) is spawned.
+        unsafe { std::env::set_var("WGPU_ADAPTER_NAME", "llvmpipe") };
+    }
+    let engine = CaptureEngine::spawn(fps);
+    let mut results = Vec::new();
+    for frame in first..=last {
+        let at = match state_at(&state, cut, frame) {
+            Ok(at) => at,
+            Err(e) => {
+                engine.shutdown();
+                return Err(e.to_string());
+            }
+        };
+        for &pass in &passes {
+            let out_path = out_dir.join(format!("{cut}-{frame:05}-{}.png", pass.tag()));
+            // Stop at the first failure: later frames would each wait out their own timeout.
+            match engine.capture(at.clone(), CaptureRequest { width: width.unwrap_or(w), height: height.unwrap_or(h), pass, out_path }) {
+                Ok(r) => {
+                    // Progress goes to stderr as each image lands, so stdout keeps its single JSON array and a later failure loses nothing.
+                    eprintln!("frame {frame}/{last} {}: {}", r.path.display(), r.sha256);
+                    results.push(r);
+                }
+                Err(e) => {
+                    engine.shutdown();
+                    return Err(format!("{e} ({} images already written to {})", results.len(), out_dir.display()));
+                }
+            }
+        }
+    }
+    engine.shutdown();
+    let out = results.into_iter().map(|r| serde_json::to_value(r).map_err(|e| e.to_string())).collect::<Result<Vec<_>, _>>()?;
+    Ok(serde_json::Value::Array(out))
+}
+
 fn run(cli: Cli) -> Result<serde_json::Value, String> {
     let is_batch = !matches!(cli.cmd, Cmd::Photo { .. });
     if let Cmd::Notice { library } = &cli.cmd {
         let assets = load_library_file(library).map_err(|e| e.to_string())?;
         return Ok(serde_json::Value::String(ragatta_core::attribution_notice(&assets)));
+    }
+    if let Cmd::Sequence { library, scene, cut, passes, out_dir, from, to, width, height, software } = cli.cmd {
+        return run_sequence(&library, &scene, &cut, &passes, &out_dir, (from, to), (width, height), software);
     }
     let mut sheet_job = None;
     let (software, jobs) = match cli.cmd {
@@ -167,18 +268,14 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
             let doc = load_scene_file(&scene).map_err(|e| e.to_string())?;
             std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
             // No --pass: use the scene's own pass, named like an explicit one (never a "default" file name).
-            let passes = if passes.is_empty() { vec![pass_tag(doc.render_pass).to_string()] } else { passes };
+            let passes = if passes.is_empty() { vec![doc.render_pass.tag().to_string()] } else { passes };
             if sheet {
                 sheet_job = Some((out_dir.clone(), doc.cuts.iter().map(|c| c.id.clone()).collect::<Vec<_>>(), passes[0].clone()));
             }
             let mut parsed = Vec::new();
             let mut seen = std::collections::HashSet::new();
             for cut in &doc.cuts {
-                // The id becomes part of a file name: it must not escape --out-dir.
-                let mut parts = std::path::Path::new(&cut.id).components();
-                if !matches!((parts.next(), parts.next()), (Some(std::path::Component::Normal(_)), None)) {
-                    return Err(format!("cut id `{}` must be a single file name component", cut.id));
-                }
+                single_component(&cut.id)?;
                 // Two cuts with one id would select the same cut and overwrite the same files.
                 if !seen.insert(cut.id.as_str()) {
                     return Err(format!("cut id `{}` is used by more than one cut", cut.id));
@@ -211,7 +308,7 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
             }
             (software, parsed)
         }
-        Cmd::Notice { .. } => unreachable!("handled above"),
+        Cmd::Notice { .. } | Cmd::Sequence { .. } => unreachable!("handled above"),
         Cmd::Batch { jobs, software } => {
             let text = std::fs::read_to_string(&jobs).map_err(|e| format!("{}: {e}", jobs.display()))?;
             let mut parsed = Vec::new();

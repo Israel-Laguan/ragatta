@@ -29,6 +29,7 @@ use std::time::Duration;
 
 mod bind;
 mod cel;
+mod clip;
 mod gltf_apply;
 mod util;
 
@@ -44,6 +45,11 @@ const MAX_CAPTURE_FRAMES: u32 = 30;
 // Depth pass: 16-bit grey PNG, value = 1 - distance / DEPTH_FAR_M (near white, far black), linear. Ray distance from the eye, not view-space z.
 // shortcut: fixed 30 m range (~0.5 mm per level); make it per-scene if a scene is larger.
 const DEPTH_FAR_M: f32 = 30.0;
+
+/// T-030: glTF textures are kept render-world only (no CPU copy after upload): -300 MB on the classroom, -1.3 GB with a 4k character, same PNG bytes.
+fn gltf_settings(s: &mut bevy::gltf::GltfLoaderSettings) {
+    s.load_materials = RenderAssetUsages::RENDER_WORLD;
+}
 
 /// Every entity spawned from `AppState`; despawned wholesale on the next capture.
 #[derive(Component)]
@@ -250,11 +256,14 @@ impl Studio {
                 let handle: Handle<_> = world
                     .resource::<AssetServer>()
                     .load_builder()
-                    .with_settings(|s: &mut bevy::gltf::GltfLoaderSettings| {
-                        s.load_materials = RenderAssetUsages::RENDER_WORLD;
-                    })
+                    .with_settings(gltf_settings)
                     // A PathBuf is never parsed for `#label` syntax, so a `#` in the model path stays part of the file name.
                     .load(bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Scene(0).to_string()));
+                // A named clip (not a joint-table pose): its position in `AssetDef.clips` is the glTF animation index.
+                let clip = p.pose_or_anim.as_ref().filter(|id| !a.poses.contains_key(*id)).and_then(|id| a.clips.iter().position(|c| c == id)).map(|i| {
+                    let path = bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Animation(i).to_string());
+                    (world.resource::<AssetServer>().load_builder().with_settings(gltf_settings).load::<AnimationClip>(path), p.anim_time_sec.unwrap_or(0.0))
+                });
                 self.resident.entry(path).or_insert_with(|| handle.clone().untyped());
                 let server = world.resource::<AssetServer>().clone();
                 let resident = &mut self.resident;
@@ -303,6 +312,7 @@ impl Studio {
                         colors,
                         mask: mask_c,
                         bind_reset: a.reset_to_bind_pose,
+                        clip,
                     },
                     Projected,
                 ));

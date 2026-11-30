@@ -167,7 +167,8 @@
       "sourceUrl": "https://sketchfab.com/3d-models/game-ready-low-poly-character-tactical-342501b0c84843a3a418319c31ea26fa"
     },
     "sourceUri": "../input/sketchfab/Game-Ready-low-poly-character-tactical-342501b0/scene.gltf",
-    "instancingMode": "CloneSkinned"
+    "instancingMode": "CloneSkinned",
+    "clips": ["Armature|Armature|mixamo.com|Layer0"]
   },
   {
     "id": "CHAR-SKETCHFAB-B",

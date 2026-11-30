@@ -6,7 +6,7 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::{get, patch, post, put},
+    routing::{delete, get, patch, post, put},
 };
 use serde_json::Value;
 use std::sync::Arc;
@@ -69,8 +69,18 @@ pub fn router(svc: Arc<Service>) -> Router {
             post(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.save_camera_to_cut(id, r))) }),
         )
         .route(
+            "/api/v1/cuts/{id}/beats",
+            get(|State(s): S, Path(id): Path<String>| async move { reply(s.list_beats(&id)) })
+                .post(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.upsert_beat(id, r))) }),
+        )
+        .route("/api/v1/cuts/{id}/beats/{beat}", delete(|State(s): S, Path((id, beat)): Path<(String, String)>| async move { reply(s.remove_beat(id, beat)) }))
+        .route(
             "/api/v1/capture/photo",
             post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| blocking(s, move |s| s.capture_photo(r)).await) }),
+        )
+        .route(
+            "/api/v1/capture/sequence",
+            post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| blocking(s, move |s| s.render_sequence(r)).await) }),
         )
         .route("/api/v1/system/resources", get(|State(s): S| async move { reply(s.get_resource_status()) }))
         .with_state(svc)

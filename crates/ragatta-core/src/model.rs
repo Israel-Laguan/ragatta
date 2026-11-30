@@ -311,9 +311,8 @@ pub struct CutDef {
     pub deterministic_seed: u64,
     pub start: CutAnchor,
     pub end: CutAnchor,
-    /// Phase 3 `CutBeat` tracks; kept opaque so manifests round-trip.
     #[serde(default)]
-    pub beats: Vec<serde_json::Value>,
+    pub beats: Vec<crate::beat::CutBeat>,
 }
 
 impl CutDef {
@@ -336,6 +335,18 @@ pub enum RenderPassMode {
     Depth,
     #[serde(alias = "mask")]
     SemanticMask,
+}
+
+impl RenderPassMode {
+    /// Short name used in file names and accepted by `--pass`: pbr | cel | depth | mask.
+    pub fn tag(self) -> &'static str {
+        match self {
+            Self::PbrLit => "pbr",
+            Self::CelOutline => "cel",
+            Self::Depth => "depth",
+            Self::SemanticMask => "mask",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

@@ -38,6 +38,8 @@ cargo run -p ragatta-cli -- photo --library assets/test/test-library.json --scen
 
 All cuts in one process (warm renderer): `ragatta-cli cuts --scene <manifest> --pass pbr --pass mask --out-dir renders/all --software`; arbitrary job lists: `ragatta-cli batch jobs.txt`.
 
+Frame sequences: `ragatta-cli sequence --scene <manifest> --cut CUT-01 --pass cel --out-dir renders/seq --software` renders every frame of a cut, linearly interpolated between its start and end anchors (frame 0 is the start anchor, the last frame the end anchor), as `<CUT>-<frame, 5 digits>-<pass>.png`; `--from`/`--to` pick a range. The same is available as `render_sequence` over REST and MCP.
+
 ## Documentation Index
 
 | Document | Contents |

@@ -16,11 +16,12 @@
       "id": "M-002",
       "type": "milestone",
       "title": "M2: CLI optimizations (immediate goal)",
-      "status": "backlog",
+      "status": "done",
       "milestone": null,
       "notes": [
         "Gated on the renderer decision in S-001.",
-        "2026-11-29: Immediate goal. The desktop app waits until these are done."
+        "2026-11-29: Immediate goal. The desktop app waits until these are done.",
+        "2026-11-29: Closed: PR #3 merged (fbe9781) on 2026-11-29. Remaining follow-ups T-034 and T-035 moved to M-004."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -28,12 +29,12 @@
     {
       "id": "M-003",
       "type": "milestone",
-      "title": "M3: Desktop app (ragatta-app), after M2",
+      "title": "M3: Desktop app (ragatta-app), after M4",
       "status": "backlog",
       "milestone": null,
       "notes": [
         "Phase 3 in docs/proposal.md.",
-        "2026-11-29: Deferred until the CLI work in M2 is done."
+        "2026-11-29: Now follows M-004 (owner decision), so the UI is built on the finished runtime and API."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -190,10 +191,12 @@
     {
       "id": "F-005",
       "type": "feature",
-      "title": "MCP over SSE transport",
+      "title": "D1 MCP over streamable HTTP (rmcp transport-streamable-http-server) on the existing axum server, loopback by default, stdio kept",
       "status": "backlog",
       "milestone": "M-004",
-      "notes": [],
+      "notes": [
+        "2026-11-29: Was 'MCP over SSE'. rmcp 3.12 has no server-side SSE feature; streamable HTTP is the transport the MCP spec uses now. Any non-loopback bind needs an explicit flag plus a token. See docs/plan-m4.md."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
@@ -238,7 +241,7 @@
     {
       "id": "T-011",
       "type": "task",
-      "title": "Read GPU memory through VK_EXT_memory_budget (Intel iGPU reports no DRM VRAM)",
+      "title": "E2 Read GPU memory through VK_EXT_memory_budget (Intel iGPU reports no DRM VRAM), feed ResourceSnapshot, clean fallback on llvmpipe",
       "status": "backlog",
       "milestone": "M-004",
       "notes": [],
@@ -248,7 +251,7 @@
     {
       "id": "B-003",
       "type": "bug",
-      "title": "PSI is unavailable on this kernel, so the pressure ladder uses RAM only",
+      "title": "E1 PSI is unavailable on this kernel: check /proc/pressure and the kernel config (CONFIG_PSI, psi=1) first; outcome is a documented setting or RAM-only as the supported mode",
       "status": "backlog",
       "milestone": "M-004",
       "notes": [
@@ -320,8 +323,8 @@
       "notes": [
         "Only if S-001 recommends it. Timebox: 3 days.",
         "2026-11-29: Retargeted by S-001 decision. Criteria: docs/spikes/001-research-results.md section 6. Baseline: T-025.",
-        "2026-11-29: 2026-11-29: NO-GO on the all-required rule. kiss3d 0.47 passes rendering: posed CUT-02 with shadows, JPEG+PNG textures, flat mask, 10/10 identical hashes per pass, pbr 0.35s/327MB (Bevy 0.95-1.00s/418MB), licenses OK, egui compiles. Fails two hard criteria: unique deps 311 literal / 252 normalized vs <=220 (Bevy 445/331), and clean release build 108-118s vs Bevy 199-208s = 0.54-0.57x vs <=0.5x (CPU time 0.50x). Findings: needs set_shadow_atlas_layers(4) (default 718MB), WGPU_ADAPTER_NAME ignored (inject via Context::init), snap_segmentation/AOV has no skinning so mask uses an emissive colour pass, post effects get no scene depth (hurts F-001/F-002), warm renderer and instancing untested. Option B (wgpu + gltf) not started: owner decision. Details: docs/spikes/002-kiss3d-prototype.md",
-        "2026-11-29: 2026-11-29: Closed on owner decision: keep Bevy 0.20 with S-004 config A (applied); own-renderer work parked as T-027 (blocked indefinitely). kiss3d result stays a documented NO-GO: docs/spikes/002-kiss3d-prototype.md, docs/spikes/004-bevy-tuning.md."
+        "2026-11-29: NO-GO on the all-required rule. kiss3d 0.47 passes rendering: posed CUT-02 with shadows, JPEG+PNG textures, flat mask, 10/10 identical hashes per pass, pbr 0.35s/327MB (Bevy 0.95-1.00s/418MB), licenses OK, egui compiles. Fails two hard criteria: unique deps 311 literal / 252 normalized vs <=220 (Bevy 445/331), and clean release build 108-118s vs Bevy 199-208s = 0.54-0.57x vs <=0.5x (CPU time 0.50x). Findings: needs set_shadow_atlas_layers(4) (default 718MB), WGPU_ADAPTER_NAME ignored (inject via Context::init), snap_segmentation/AOV has no skinning so mask uses an emissive colour pass, post effects get no scene depth (hurts F-001/F-002), warm renderer and instancing untested. Option B (wgpu + gltf) not started: owner decision. Details: docs/spikes/002-kiss3d-prototype.md",
+        "2026-11-29: Closed on owner decision: keep Bevy 0.20 with S-004 config A (applied); own-renderer work parked as T-027 (blocked indefinitely). kiss3d result stays a documented NO-GO: docs/spikes/002-kiss3d-prototype.md, docs/spikes/004-bevy-tuning.md."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -432,11 +435,12 @@
     {
       "id": "M-004",
       "type": "milestone",
-      "title": "M4: Later: Phase 3 timeline, particles, MCP over SSE, production polish",
+      "title": "M4: Functionality (immediate goal): timeline/beats and frame sequences, clip playback, particles, MCP over HTTP, resource governance, polish",
       "status": "backlog",
       "milestone": null,
       "notes": [
-        "2026-11-29: Phase 3 and infrastructure work deferred until after M3."
+        "2026-11-29: Phase 3 and infrastructure work deferred until after M3.",
+        "2026-11-29: Pulled ahead of M-003 by owner decision: build the functionality first, then the desktop app on top. Plan: docs/plan-m4.md."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -637,7 +641,7 @@
       "type": "task",
       "title": "Re-compose docs/schemas/scene-manifest.example.json for the Sketchfab classroom: the two students were placed for the empty proxy and clip through desks",
       "status": "backlog",
-      "milestone": "M-002",
+      "milestone": "M-004",
       "notes": [],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -645,10 +649,14 @@
     {
       "id": "T-035",
       "type": "task",
-      "title": "CHAR-SKETCHFAB-A (tactical): give it a pose (it ships a walk clip, joint tables do not fit its rest state) and fix the head that floats above the neck after resetToBindPose",
-      "status": "backlog",
-      "milestone": "M-002",
-      "notes": [],
+      "title": "CHAR-SKETCHFAB-A (tactical): expose its walk clip in the library (head/cloth defect split out to B-009)",
+      "status": "done",
+      "milestone": "M-004",
+      "notes": [
+        "2026-11-29: Folded into F-007 (clip playback): the walk clip is the test case. The floating head after resetToBindPose is part of this item.",
+        "2026-11-29: Clip part works: CHAR-SKETCHFAB-A's walk clip ('Armature|Armature|mixamo.com|Layer0', 2.78 s) plays at the requested time (3 times rendered, three different leg poses). Verified with a scratch library copy outside the repo. NOT applied: adding clips to assets/library.json for CHAR-SKETCHFAB-A needs the owner's OK (one-line change, an edit of the shipped library). The floating head and the flying cloth are NOT fixed: the mesh data itself puts the head at y 185-220 cm while the jumpsuit ends at 162 cm, the clip does not change it, so it is a model/skinning property that needs a reference viewer to settle; tracked as a separate bug.",
+        "2026-11-29: Library edit applied (approved): CHAR-SKETCHFAB-A clips = [Armature|Armature|mixamo.com|Layer0]. Head/cloth issue tracked in B-009."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
@@ -661,6 +669,115 @@
       "notes": [
         "2026-11-29: cubic review, 15 findings checked. FIXED: model.rs axes/duplicate-node validation (AssetDef::validate_rigging, run on ImportAsset and UpsertPose, covers the resolve_bones collision case too); diff.rs LoadScene now validates colour overrides; bind.rs frame per root joint (shortcut: a rig parented under a joint of another skin resolves in skin order, documented); gltf_apply reset now runs before the node/root offset edits; smoke.rs per-test model guards (skip_unless); cel.rs thick-outline + border-clip test; F-001 retitled, T-021 retitled with A split into T-035, F-002 correction note, T-010 example clipping tracked as T-034, T-033 CI note. NOT CHANGED: cel.rs grow rounding: round() is intended, grow is a radius (3 px lines at 1672 px); ceil() would give 5 px lines and change every cel hash; the comment claiming '2 at 1672' was wrong and is corrected. service.rs import: poses, clips and tags are not importable either; boneMap/resetToBindPose follow the library.json authoring path, documented in ai-api.md. bind.rs 'pass &bind for the frame': applied, with the order limitation above (a full two-phase solve for nested skins is not needed by any asset).",
         "2026-11-29: Second cubic pass (2 new findings, both valid): UpsertPose validates in place after the insert (reconcile already works on a cloned state that is dropped on Err), and validate_rigging now rejects bone-map signs other than -1 or 1 (test covers 0.5 and 2). The 2 'existing issues' it re-detected are the two findings left unchanged above (cel ceil(): round() is intended, comment corrected; import_asset: boneMap/resetToBindPose are library-authored like poses)."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-036",
+      "type": "task",
+      "title": "A1 state_at(cut, frame): pure interpolation of camera and placement transforms between the cut anchors over durationFrames (ragatta-core, no GPU)",
+      "status": "done",
+      "milestone": "M-004",
+      "notes": [
+        "2026-11-29: ragatta_core::state_at(state, cut_id, frame): pure, GPU-free. Frames 0..durationFrames; frame 0 = start anchor, last frame = end anchor (t = frame/(N-1); a one-frame cut is its start anchor). Linear interpolation of camera pos/target/roll/focal/sensor and placement pos/scale/Euler rot; visibility and pose switch at t=0.5. Returns a state with no active cut, input untouched. 4 tests, including: frame 0 and the last frame equal the SwitchCut start/end states exactly (camera and effective placements), midpoint values, purity, out-of-range/unknown cut/no scene, one-frame cut. shortcut (in code): linear easing and component-wise Euler lerp, no shortest-arc."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "F-007",
+      "type": "feature",
+      "title": "A2 Clip playback: sample a baked clip at anim_time_sec deterministically (bevy_animation, seek not wall clock); includes T-035",
+      "status": "done",
+      "milestone": "M-004",
+      "notes": [
+        "2026-11-29: Clip playback: a placement whose poseOrAnim names a clip in AssetDef.clips (list position = glTF animation index; unnamed animations import as clip<N>) shows that clip at animTimeSec. Loaded through GltfAssetLabel::Animation(i) with the same loader settings, bevy feature gltf_animation (NOT bevy_animation alone: bevy_gltf only loads clips with gltf_animation). The clip is paused and sought on the scene's AnimationPlayer (AnimationGraph::from_clip), never played, so the pose depends only on the time, not on frames or wall clock; time wraps modulo the clip duration (shortcut: every clip loops). state_at advances clip time through a cut: animTimeSec + frame/fps, only for clip placements. Tests: runtime (same time = same bytes on a warm engine, different time differs, 2.5 s on the 2.0 s CesiumMan clip equals 0.5 s), core (clip time advances, joint-table and pose-less placements untouched), CLI sequence (clip placement with a static camera: all 4 frames differ). Fixture library gained clips ['clip0'] for both test figures. Cost measured (isolated target dirs, single runs, release ragatta-cli, clean): dependencies 364 -> 377, build 163 s -> 178 s (+9%), binary 99.5 -> 105.2 MB (+5.6%). Limits: no blending or crossfade, one clip per placement, no per-placement loop flag, REST/MCP set the clip through the existing pose/anim_time_sec fields."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "F-008",
+      "type": "feature",
+      "title": "A3 ragatta-cli sequence and REST/MCP render_sequence: PNG frame sequences over the warm engine, per-frame bus progress",
+      "status": "done",
+      "milestone": "M-004",
+      "notes": [
+        "2026-11-29: Output is a PNG sequence only (owner decision 2026-11-29); no ffmpeg step. Depends on T-036 and F-007.",
+        "2026-11-29: First slice, without clip playback (that is F-007). ragatta-cli sequence (--cut, repeatable --pass, --from/--to inclusive, --width/--height, --software) and Service::render_sequence with REST POST /api/v1/capture/sequence and MCP tool render_sequence. Files <CUT>-<frame:05>-<pass>.png. Everything is interpolated and validated before the GPU starts; the API caps a request at 600 images (frames x passes), confines out_dir, validates the cut id as one path component, and logs one 'sequence frame' entry per frame (bus log; no new BusEvent variant). CLI tests on the committed fixtures (no input/): cold runs byte-identical, first/last frame hashes equal the start/end anchor photos, range and multi-pass, rejected requests write nothing. API tests use the fake capturer (order, interpolation, progress, range, cap, bad paths). Measured, release, 24 frames of the fixture scene at 836x470, 2 cold runs each, identical per-adapter hashes: Intel LNL pbr 1.06-1.46 s (~45-60 ms/frame), cel 2.52-2.76 s; llvmpipe pbr 2.21-2.44 s (~95 ms/frame), cel 4.98-5.23 s. Not covered: REST/MCP through the real engine (service level only with the fake capturer), 3 cold runs (2 measured), video output (PNG only by decision)."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-037",
+      "type": "task",
+      "title": "B1 Typed CutBeat in ragatta-core (light, camera_shake, placement_path); particles remain raw until C1",
+      "status": "done",
+      "milestone": "M-004",
+      "notes": [
+        "2026-11-29: Depends on T-036.",
+        "2026-11-29: Typed CutBeat (crates/ragatta-core/src/beat.rs): light, camera_shake, placement_path. Any other kind (particles included) stays raw JSON and round-trips byte for byte; a known kind with a missing field is rejected, not kept as unknown."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "T-038",
+      "type": "task",
+      "title": "B2 Evaluate beats inside state_at; undoable Diffs and API tools to list, upsert and delete beats",
+      "status": "done",
+      "milestone": "M-004",
+      "notes": [
+        "2026-11-29: Depends on T-037.",
+        "2026-11-29: Beats evaluated last in state_at (inclusive frame range, no effect outside it). Diffs UpsertBeat/RemoveBeat (undoable), REST GET/POST /cuts/:id/beats and DELETE /cuts/:id/beats/:beat, MCP list_beats/upsert_beat/remove_beat. Shake is a hash of (cut seed, beat id, sample), no RNG or clock. Limits: shake has no envelope (full amplitude across the range), path holds at the last waypoint, light colour is a linear lerp in sRGB bytes. Tests: 6 core integration, 4 unit, 1 service."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "S-005",
+      "type": "spike",
+      "title": "C0 Particle spike: is a seeded bevy_hanabi 0.20 system byte-identical across 3 cold runs on llvmpipe and Intel, and what does it add to build time and dependencies? Rule: hanabi only if identical and under about +20% clean build, else CPU-seeded instanced quads",
+      "status": "backlog",
+      "milestone": "M-004",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "F-009",
+      "type": "feature",
+      "title": "C1 Particle beat on the backend C0 chooses, plus an example",
+      "status": "backlog",
+      "milestone": "M-004",
+      "notes": [
+        "2026-11-29: Depends on S-005 and T-038."
+      ],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "B-009",
+      "type": "bug",
+      "title": "CHAR-SKETCHFAB-A renders with the head floating ~22 cm above the jumpsuit and a cloth item flying off to one side, with or without the clip or resetToBindPose; mesh vertices place the head at y 185-220 cm vs the body ending at 162 cm. Needs a reference render (Sketchfab viewer) to tell a skinning bug from the model",
+      "status": "backlog",
+      "milestone": "M-004",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "B-010",
+      "type": "bug",
+      "title": "PR review (CodeRabbit) on m4-frame-sequences: per-frame capture without state retention, duplicate beat ids rejected at load, every AnimationPlayer gets the clip, extra beat fields preserved, finite animTimeSec",
+      "status": "done",
+      "milestone": "M-004",
+      "notes": [
+        "2026-11-29: Fixed: sequences evaluate and capture one frame at a time (CLI and API); LoadScene rejects duplicate beat ids (beat::validate_all); play_clip seeks every AnimationPlayer in the scene; known beats keep unknown extra fields; non-finite animTimeSec rejected. Gate green, 98 tests.",
+        "2026-11-29: cubic: CLI sequence now stops at the first failed capture (was collecting every result, each later frame waiting out its own timeout).",
+        "2026-11-29: CodeRabbit round 3: sequence CLI prints one progress line per image to stderr (stdout keeps the single JSON array) and a failure reports how many images were already written; camera-shake lattice index uses wrapping_add (frequencyHz 1e30 no longer overflows), with a test."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
