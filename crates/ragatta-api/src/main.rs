@@ -50,7 +50,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("pass --rest <addr>, --mcp-stdio and/or --mcp-http <addr>".into());
     }
     // Never printed or logged.
-    let token = std::env::var("RAGATTA_MCP_TOKEN").ok().filter(|t| !t.is_empty());
+    // Trimmed like the presented credential, so a trailing newline in the variable cannot lock every client out.
+    let token = std::env::var("RAGATTA_MCP_TOKEN").ok().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
     let remote = args.mcp_http.is_some_and(|a| !a.ip().is_loopback());
     if remote && !(args.allow_remote && token.as_deref().is_some_and(|t| t.len() >= MIN_REMOTE_TOKEN)) {
         return Err(format!("a non-loopback --mcp-http address needs --allow-remote and a RAGATTA_MCP_TOKEN of at least {MIN_REMOTE_TOKEN} characters").into());
@@ -79,7 +80,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tasks.spawn(async move { axum::serve(listener, app).await.map_err(|e| e.to_string()) });
     }
     if let Some(addr) = args.mcp_http {
-        let listener = tokio::net::TcpListener::bind(addr).await?;
+        let listener = bind(&svc, addr).await?;
         eprintln!(
             "ragatta-api MCP listening on http://{}/mcp (token: {})",
             listener.local_addr()?,

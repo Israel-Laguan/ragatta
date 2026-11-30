@@ -32,6 +32,24 @@ fn command(d: &std::path::Path, addr: &str) -> Command {
     c
 }
 
+/// The first stderr line containing `needle`, read on a thread so a silent server fails the test after 30 s instead of hanging it.
+fn banner(stderr: std::process::ChildStderr, needle: &'static str) -> String {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            if line.contains(needle) {
+                let _ = tx.send(line);
+                return;
+            }
+        }
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap_or_else(|_| panic!("no stderr line containing `{needle}` within 30 s"))
+}
+
+fn host_port(line: &str) -> String {
+    line.split("http://").nth(1).and_then(|s| s.split("/mcp").next()).unwrap_or_else(|| panic!("no address in: {line}")).to_string()
+}
+
 /// Starts the server and returns it with its bound `host:port`, parsed from the stderr banner.
 fn start(d: &std::path::Path, token: Option<&str>) -> (Server, String) {
     let mut c = command(d, "127.0.0.1:0");
@@ -39,17 +57,10 @@ fn start(d: &std::path::Path, token: Option<&str>) -> (Server, String) {
         c.env("RAGATTA_MCP_TOKEN", t);
     }
     let mut child = c.spawn().unwrap();
-    let mut err = BufReader::new(child.stderr.take().unwrap());
+    let stderr = child.stderr.take().unwrap();
     let srv = Server(child); // from here on any panic below kills and reaps the child
-    // Other stderr lines (a panic message, a driver warning) may come first.
-    let mut line = String::new();
-    let addr = loop {
-        line.clear();
-        assert!(err.read_line(&mut line).unwrap() > 0, "server exited before printing its banner");
-        if let Some(a) = line.split("http://").nth(1).and_then(|s| s.split("/mcp").next()) {
-            break a.to_string();
-        }
-    };
+    let line = banner(stderr, "http://");
+    let addr = host_port(&line);
     assert!(!line.contains(DUMMY_TOKEN), "banner must not print the token");
     (srv, addr)
 }
@@ -110,6 +121,14 @@ fn token_is_enforced_when_set() {
 }
 
 #[test]
+fn a_token_with_a_trailing_newline_still_authenticates() {
+    let d = tempfile::tempdir().unwrap();
+    let (_srv, addr) = start(d.path(), Some(&format!("{DUMMY_TOKEN}\n")));
+    assert_eq!(post(&addr, None, Some(&format!("Bearer {DUMMY_TOKEN}")), initialize()).0, 200);
+    assert_eq!(post(&addr, None, None, initialize()).0, 401);
+}
+
+#[test]
 fn an_empty_token_never_authenticates() {
     let d = tempfile::tempdir().unwrap();
     // main treats an empty variable as no token, so the loopback server runs open rather than matching an empty credential.
@@ -122,14 +141,9 @@ fn another_loopback_address_serves_its_own_url() {
     let d = tempfile::tempdir().unwrap();
     let mut c = command(d.path(), "127.0.0.2:0");
     let mut child = c.spawn().unwrap();
-    let mut err = BufReader::new(child.stderr.take().unwrap());
+    let stderr = child.stderr.take().unwrap();
     let srv = Server(child);
-    let mut line = String::new();
-    while !line.contains("http://") {
-        line.clear();
-        assert!(err.read_line(&mut line).unwrap() > 0, "no banner");
-    }
-    let addr = line.split("http://").nth(1).and_then(|s| s.split("/mcp").next()).unwrap().to_string();
+    let addr = host_port(&banner(stderr, "http://"));
     assert!(addr.starts_with("127.0.0.2:"), "{addr}");
     assert_eq!(post(&addr, None, None, initialize()).0, 200, "the printed URL must work (Host check)");
     drop(srv);
@@ -170,13 +184,9 @@ fn a_remote_bind_with_flag_and_token_starts() {
     let mut c = command(d.path(), "0.0.0.0:0");
     c.arg("--allow-remote").env("RAGATTA_MCP_TOKEN", DUMMY_TOKEN);
     let mut child = c.spawn().unwrap();
-    let mut err = BufReader::new(child.stderr.take().unwrap());
+    let stderr = child.stderr.take().unwrap();
     let srv = Server(child);
-    let mut line = String::new();
-    while !line.contains("listening") {
-        line.clear();
-        assert!(err.read_line(&mut line).unwrap() > 0, "the guard refused a valid remote bind");
-    }
+    let line = banner(stderr, "listening");
     assert!(!line.contains(DUMMY_TOKEN));
     drop(srv);
 }
