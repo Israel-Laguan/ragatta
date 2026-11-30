@@ -34,10 +34,11 @@
       "milestone": null,
       "notes": [
         "Phase 3 in docs/proposal.md.",
-        "2026-11-29: Now follows M-004 (owner decision), so the UI is built on the finished runtime and API."
+        "2026-11-29: Now follows M-004 (owner decision), so the UI is built on the finished runtime and API.",
+        "2026-11-30: Est. 35-52 files depending on the viewport approach; likely 2 PRs (see tracker/prs/pr-m3-app-shell.md)."
       ],
       "created": "2026-11-29",
-      "updated": "2026-11-29"
+      "updated": "2026-11-30"
     },
     {
       "id": "T-001",
@@ -172,9 +173,11 @@
       "title": "ragatta-app: Asset Studio and Scene Compositor UI (framework follows the S-001 decision)",
       "status": "backlog",
       "milestone": "M-003",
-      "notes": [],
+      "notes": [
+        "2026-11-30: Est. files touched for all of M-003: 40-52 (windowed Bevy + bevy_egui + egui_dock, per docs/architecture.md) or 35-46 (egui shell showing frames from the headless CaptureEngine), incl. ~4 mechanical. Breakdown and proposed 2-PR split in tracker/prs/pr-m3-app-shell.md. Viewport approach to be decided before the first PR."
+      ],
       "created": "2026-11-29",
-      "updated": "2026-11-29"
+      "updated": "2026-11-30"
     },
     {
       "id": "F-004",
