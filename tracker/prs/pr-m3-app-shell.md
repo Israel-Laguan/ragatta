@@ -1,6 +1,8 @@
 # PR plan: m3-app-shell (planned)
 
-First M-003 PR (desktop app, F-003), plus housekeeping left over from PR #6.
+All of M-003 (desktop app, F-003 = F-011..F-016) in one PR, plus housekeeping left over from PR #6.
+
+**Decided 2026-11-30 (owner):** option A, windowed Bevy + `bevy_egui` 0.43 + `egui_dock` 0.21 (both on egui 0.36; `egui_dock` 0.22 needs egui 0.37); one PR of up to ~52 files.
 
 ## Housekeeping (from PR #6)
 
@@ -9,7 +11,7 @@ First M-003 PR (desktop app, F-003), plus housekeeping left over from PR #6.
 | Close M-004: milestone item -> done | tracker (mechanical) |
 | T-027 (own renderer, blocked indefinitely) out of M-004 -> no milestone | tracker (mechanical) |
 | `tracker/prs/README.md`: #6 -> merged 2026-11-30 | tracker (mechanical) |
-| F-003 title: framework follows `docs/architecture.md` (`bevy_egui` + `egui_dock`), not S-001 (S-001 decided the renderer) | tracker (mechanical) |
+| F-003 retitled (done): framework per `docs/architecture.md`, split into F-011..F-016 | tracker (mechanical) |
 
 ## M-003 estimate (all of F-003)
 
@@ -32,9 +34,16 @@ The runtime today is a headless, offscreen `CaptureEngine`; there is no live win
 
 These are estimates from the current crate layout and the architecture doc, not from a design; the gizmo and file dialog may each add a dependency.
 
-## Proposed PR split (25-60 files each)
+## Items and order (option A)
 
-1. **m3-app-shell** (this PR): housekeeping + scaffold + viewport + app shell + Photo-Mode HUD + their tests/docs. A: ~22-28 files; B: ~17-21 (fold in the Asset Studio panels to reach 25).
-2. **m3-studio-compositor**: Asset Studio + Scene Compositor panels, the core Diffs they need, tests, docs. ~20-28 files.
+| Item | Est. files |
+|---|---|
+| F-011 app scaffold, window + dock, CI | 4-5 |
+| F-012 live viewport (reusable projection) + orbit/fly camera | 5-7 |
+| F-013 app shell: bus dispatch, undo/redo, load/save | 3-4 |
+| F-014 Asset Studio panels | 5-7 |
+| F-015 Scene Compositor panels + core Diffs | 9-13 |
+| F-016 Photo-Mode HUD, capture/export, docs | 6-7 |
+| **Total (shared files counted once, + mechanical)** | **~40-52** |
 
-At the low end both fit in one PR; at the high end two PRs each land in range.
+If the count passes 60 during the build, split at F-014 into a second PR.
