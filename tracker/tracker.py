@@ -138,7 +138,8 @@ def main():
     elif args.cmd == "note":
         i = find(items, args.id)
         # The note gets today's date; a date the caller already typed is not repeated.
-        i["notes"].append(f"{today()}: {re.sub(r'^\d{4}-\d{2}-\d{2}: ', '', args.text)}")
+        text = re.sub(r"^\d{4}-\d{2}-\d{2}: ", "", args.text)  # outside the f-string: Python < 3.12 rejects a backslash there
+        i["notes"].append(f"{today()}: {text}")
         i["updated"] = today()
         save(items)
         print(f"{i['id']}: note added")
