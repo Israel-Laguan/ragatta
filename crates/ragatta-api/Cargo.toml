@@ -20,12 +20,17 @@ gltf.workspace = true
 clap = { workspace = true, optional = true }
 rmcp = { version = "3", features = ["server", "transport-io", "transport-streamable-http-server", "macros"] }
 schemars = "1"
+# `tls` (off by default): HTTPS for --mcp-http, needed for a non-loopback bind. ring, not aws-lc, so no cmake/C toolchain.
+axum-server = { version = "0.9", default-features = false, features = ["tls-rustls-no-provider"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 
 [features]
 # `engine` links the Bevy renderer (the `ragatta-api` binary). Without it the API library
 # builds and tests against any `Capturer` (e.g. a fake) with no Bevy or GPU.
 default = ["engine"]
 engine = ["dep:ragatta-runtime", "dep:clap"]
+# Opt-in HTTPS for MCP over HTTP; the default build is a local tool and refuses non-loopback binds.
+tls = ["engine", "dep:axum-server", "dep:rustls"]
 
 [[bin]]
 name = "ragatta-api"

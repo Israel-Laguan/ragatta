@@ -17,7 +17,12 @@
 - **stdio:** `ragatta-api --mcp-stdio` (stdout is reserved for MCP).
 - **Streamable HTTP:** `ragatta-api --mcp-http 127.0.0.1:7979` serves the same tools at `http://127.0.0.1:7979/mcp`. It can run alongside `--rest` and `--mcp-stdio`. Loopback binds need no token.
 - **Token:** if `RAGATTA_MCP_TOKEN` is set, every request must send `Authorization: Bearer <token>` (401 otherwise). The token is never printed.
-- **Non-loopback bind:** refused unless you pass `--allow-remote` and set `RAGATTA_MCP_TOKEN` to at least 16 characters. The loopback-only `Host` check is then off and the token is the only guard; there is no TLS, so put it behind a TLS proxy or a tunnel.
+- **Non-loopback bind:** Ragatta is a local tool, so the default build refuses it. For remote use, either tunnel to a loopback bind (`ssh -L 7979:127.0.0.1:7979 host`) or build with HTTPS support (T-040):
+  ```bash
+  cargo build -p ragatta-api --features tls
+  RAGATTA_MCP_TOKEN=... ragatta-api --mcp-http 0.0.0.0:7979 --allow-remote --tls-cert cert.pem --tls-key key.pem
+  ```
+  A `tls` build still refuses a non-loopback bind without `--allow-remote`, `--tls-cert`/`--tls-key` and a token of at least 16 characters, so the token never travels in cleartext. The loopback-only `Host` check is then off and the token is the only guard. `--tls-cert`/`--tls-key` also work on a loopback bind.
 
 ---
 

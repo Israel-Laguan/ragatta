@@ -95,6 +95,8 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: "Tests: CLI/API smoke + Gherkin features (repro: WGPU_ADAPTER_NAME=llvmpipe cargo test --workspace)"
         run: cargo test --workspace
+      - name: "Opt-in HTTPS for MCP (repro: cargo clippy -p ragatta-api --features tls --all-targets -- -D warnings && cargo test -p ragatta-api --features tls --test mcp_http)"
+        run: cargo clippy -p ragatta-api --features tls --all-targets -- -D warnings && cargo test -p ragatta-api --features tls --test mcp_http
 
   coverage:
     name: "Coverage report (main only, informational)"
