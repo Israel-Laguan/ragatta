@@ -646,7 +646,9 @@
       "title": "Re-compose docs/schemas/scene-manifest.example.json for the Sketchfab classroom: the two students were placed for the empty proxy and clip through desks",
       "status": "backlog",
       "milestone": "M-004",
-      "notes": [],
+      "notes": [
+        "2026-11-29: Attempted, not done, no manifest change. Findings: the classroom glTF merges meshes by material (54 unnamed nodes, no per-desk bounds), so desk and bench positions cannot be read from the file; layout has to come from renders. A below-ceiling top-down camera works (focalLengthMm 7-12, y 2.4, target offset 0.0001 in z; image right is -X, image down is +Z) and the students themselves can serve as calibration markers. Five renders gave inconsistent desk z values for the same desk (about 1 m apart between two views), so the map is not trustworthy yet; next step is a calibrated side-on view with markers at known coordinates, or measuring one desk with a placed marker per axis. Rough read: right-hand desk column centre x about -2.0, one desk at z about 2.3-2.7 with its bench just behind it; CUT-01 start/end both hide pl_subject. Moving students needs the cut cameras shifted too (they are absolute). Only placement transforms and cameras would change, not pose data or the library."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
