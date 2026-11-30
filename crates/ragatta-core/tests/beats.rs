@@ -111,7 +111,7 @@ fn beat_diffs_upsert_replace_remove_and_undo() {
     assert!(reconcile(&s3, Diff::RemoveBeat { cut_id: CUT.into(), beat_id: "b".into() }).is_err());
     let mut h = History::default();
     let after =
-        h.apply(&s, Diff::UpsertBeat { cut_id: CUT.into(), beat: serde_json::from_value(json!({ "kind": "particles", "id": "fx" })).unwrap() }).unwrap().0;
+        h.apply(&s, Diff::UpsertBeat { cut_id: CUT.into(), beat: serde_json::from_value(json!({ "kind": "sparkle", "id": "fx" })).unwrap() }).unwrap().0;
     assert_eq!(beats(&after).len(), 1);
     assert!(beats(&h.apply(&after, Diff::Undo).unwrap().0).is_empty());
 }
@@ -143,4 +143,43 @@ fn a_manifest_with_two_beats_sharing_an_id_is_rejected_at_load() {
     let light = json!({ "kind": "light", "id": "b", "startFrame": 0, "endFrame": 3, "lightId": "key", "intensity": [0.0, 1.0] });
     scene.cuts.iter_mut().find(|c| c.id == CUT).unwrap().beats = serde_json::from_value(json!([light, light])).unwrap();
     assert!(reconcile(&s, Diff::LoadScene { scene }).unwrap_err().to_string().contains("more than once"));
+}
+
+fn fx(extra: serde_json::Value) -> serde_json::Value {
+    let mut b = json!({ "kind": "particles", "id": "fx", "startFrame": 2, "endFrame": 6, "origin": [0.0, 1.0, 0.0], "ratePerSec": 48.0, "lifetimeSec": 0.5 });
+    b.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    b
+}
+
+#[test]
+fn a_particles_beat_emits_only_inside_its_range_and_is_seeded() {
+    let s = state_with(json!([fx(json!({}))]));
+    for f in [0, 1, 7, 9] {
+        assert!(at(&s, f).particles.is_empty(), "frame {f} is outside the beat");
+    }
+    let (a, b) = (at(&s, 4), at(&s, 4));
+    assert!(!a.particles.is_empty() && a.particles == b.particles, "deterministic and non-empty");
+    assert!(a.particles.iter().all(|p| p.size_m == 0.05 && p.color == [1.0; 3]));
+    let fast = state_with(json!([fx(json!({ "speedMetersPerSec": 4.0 }))]));
+    let far = |s: &AppState| at(s, 3).particles.iter().map(|p| (p.pos[0].powi(2) + (p.pos[1] - 1.0).powi(2) + p.pos[2].powi(2)).sqrt()).fold(0.0, f32::max);
+    assert!(far(&fast) > 2.0 * far(&s), "speedMetersPerSec must change the speed (it used to fall into `extra`)");
+    let cut = fast.active_scene().unwrap().cuts.iter().find(|c| c.id == CUT).unwrap();
+    assert_eq!(serde_json::to_value(&cut.beats).unwrap()[0].get("speedMS"), None);
+    let stale = at(&s, 4);
+    assert!(state_at(&stale, CUT, 9).unwrap().particles.is_empty(), "state_at must not keep particles of its input");
+    assert_eq!(at(&s, 2).particles.len(), 1, "only particle 0 exists at the first frame");
+    let mut other = state_with(json!([fx(json!({}))]));
+    let scene_id = other.active_scene_id.clone().unwrap();
+    other.scenes.get_mut(&scene_id).unwrap().cuts.iter_mut().find(|c| c.id == CUT).unwrap().deterministic_seed = 43;
+    assert_ne!(at(&other, 4).particles, a.particles, "the cut seed changes the particles");
+    assert_eq!(serde_json::to_value(&s).unwrap().get("particles"), None, "particles are never serialised");
+}
+
+#[test]
+fn invalid_particle_beats_are_rejected() {
+    let s = state_with(json!([]));
+    for bad in [json!({ "ratePerSec": 0.0 }), json!({ "colorHex": "red" }), json!({ "ratePerSec": 1e6 }), json!({ "sizeM": -1.0 })] {
+        let beat: CutBeat = serde_json::from_value(fx(bad)).unwrap();
+        assert!(reconcile(&s, Diff::UpsertBeat { cut_id: CUT.into(), beat }).is_err());
+    }
 }

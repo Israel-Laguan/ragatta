@@ -55,4 +55,8 @@ pub trait Capturer: Send + Sync {
     fn capture(&self, state: AppState, req: CaptureRequest) -> Result<CaptureResult, RuntimeError>;
     /// Release the renderer before process exit (Vulkan teardown). Idempotent.
     fn shutdown(&self);
+    /// GPU memory `(used_mb, budget_mb)` as last seen by the renderer; `None` when it cannot tell (no Vulkan memory budget).
+    fn gpu_memory_mb(&self) -> Option<(u64, u64)> {
+        None
+    }
 }

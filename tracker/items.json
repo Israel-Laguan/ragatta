@@ -192,10 +192,11 @@
       "id": "F-005",
       "type": "feature",
       "title": "D1 MCP over streamable HTTP (rmcp transport-streamable-http-server) on the existing axum server, loopback by default, stdio kept",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-004",
       "notes": [
-        "2026-11-29: Was 'MCP over SSE'. rmcp 3.12 has no server-side SSE feature; streamable HTTP is the transport the MCP spec uses now. Any non-loopback bind needs an explicit flag plus a token. See docs/plan-m4.md."
+        "2026-11-29: Was 'MCP over SSE'. rmcp 3.12 has no server-side SSE feature; streamable HTTP is the transport the MCP spec uses now. Any non-loopback bind needs an explicit flag plus a token. See docs/plan-m4.md.",
+        "2026-11-29: Shipped: --mcp-http <addr> mounts /mcp; non-loopback needs --allow-remote plus RAGATTA_MCP_TOKEN (bearer, constant-time compare, never printed). Tests: crates/ragatta-api/tests/mcp_http.rs (handshake, tools/list, token, remote guard). Cost, ragatta-api release, isolated target dir: deps 451 to 456, clean build 169.6 s to 179.0 s (+5.5%), binary 112.1 to 116.4 MB. Limits: no TLS; no stateless-mode or SSE-resume tests; Host check disabled when remote."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -242,9 +243,11 @@
       "id": "T-011",
       "type": "task",
       "title": "E2 Read GPU memory through VK_EXT_memory_budget (Intel iGPU reports no DRM VRAM), feed ResourceSnapshot, clean fallback on llvmpipe",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-004",
-      "notes": [],
+      "notes": [
+        "2026-11-29: Shipped. ragatta-runtime/src/gpu_budget.rs reads VkPhysicalDeviceMemoryBudgetPropertiesEXT through wgpu's Vulkan hal (device-local heaps summed, none if the extension is not enabled); the render thread publishes (used, budget) after init and after every capture into atomics; Capturer::gpu_memory_mb (default None) hands it to Service::snapshot, which fills vram_used_mb/vram_total_mb only when DRM sysfs VRAM is None and reclassifies pressure. Measured with the new test (tests/gpu_memory.rs, --nocapture): Intel(R) Graphics (LNL) 256 of 8876 MB after one capture; llvmpipe 5930 of 15648 MB, so llvmpipe does NOT fall back to None here (it reports a RAM-derived budget, and its usage figure looks system-wide); the None path is covered only by the pure unit test and the extension check, not seen on a real adapter. Cost (ragatta-api release, isolated target): deps 456 to 457, clean build 179.0 s to 172.2 s (within machine noise, no real change), binary 116.4 to 116.5 MB; ash and wgpu are now direct runtime deps but were already in the tree (same versions, same features). Limits: the figure is as of the last capture or init, not a live 2 Hz poll; heaps are summed, so a discrete GPU with a second device-local heap is counted whole; no test on a discrete GPU. Follow-up to consider: if llvmpipe's RAM-derived budget double counts with the RAM ratio and raises pressure early, prefer ignoring the budget on software adapters."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
@@ -252,10 +255,11 @@
       "id": "B-003",
       "type": "bug",
       "title": "E1 PSI is unavailable on this kernel: check /proc/pressure and the kernel config (CONFIG_PSI, psi=1) first; outcome is a documented setting or RAM-only as the supported mode",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-004",
       "notes": [
-        "Check /proc/pressure on another kernel config before calling it a code bug."
+        "Check /proc/pressure on another kernel config before calling it a code bug.",
+        "2026-11-29: Checked: kernel 7.3.5-2-liquorix has CONFIG_PSI=y and CONFIG_PSI_DEFAULT_DISABLED=y, /proc/cmdline has no psi=1, /proc/pressure does not exist. Outcome: documented setting (boot with psi=1, steps in docs/architecture.md section 5) and RAM-only is a supported mode. Fallback already worked (sysmon read of a missing file gives 0, ladder falls back to RAM/VRAM ratios); new: get_resource_status returns psi_available so a 0 is not read as no pressure (test in ragatta-api/tests/service.rs). Not done: I did not change the boot parameters or enable PSI on this machine, so the PSI-on path is covered only by the existing parse_psi unit test."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -639,10 +643,13 @@
     {
       "id": "T-034",
       "type": "task",
-      "title": "Re-compose docs/schemas/scene-manifest.example.json for the Sketchfab classroom: the two students were placed for the empty proxy and clip through desks",
+      "title": "Rebuild the classroom example from separate Sketchfab pieces (table, window, floor, wall...) or minimal boxes, replacing the single merged classroom model, so students can be placed without clipping",
       "status": "backlog",
       "milestone": "M-004",
-      "notes": [],
+      "notes": [
+        "2026-11-29: Attempted, not done, no manifest change. Findings: the classroom glTF merges meshes by material (54 unnamed nodes, no per-desk bounds), so desk and bench positions cannot be read from the file; layout has to come from renders. A below-ceiling top-down camera works (focalLengthMm 7-12, y 2.4, target offset 0.0001 in z; image right is -X, image down is +Z) and the students themselves can serve as calibration markers. Five renders gave inconsistent desk z values for the same desk (about 1 m apart between two views), so the map is not trustworthy yet; next step is a calibrated side-on view with markers at known coordinates, or measuring one desk with a placed marker per axis. Rough read: right-hand desk column centre x about -2.0, one desk at z about 2.3-2.7 with its bench just behind it; CUT-01 start/end both hide pl_subject. Moving students needs the cut cameras shifted too (they are absolute). Only placement transforms and cameras would change, not pose data or the library.",
+        "2026-11-29: Decision (owner): investigate next, with two options. (a) download separate pieces from Sketchfab (licence-filtered, attribution in the library and NOTICE, which needs owner approval before touching), or (b) minimal boxes standing in for table, window, floor and wall. Composition then uses known piece coordinates, which removes the guessing the merged model forced."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
@@ -740,9 +747,11 @@
       "id": "S-005",
       "type": "spike",
       "title": "C0 Particle spike: is a seeded bevy_hanabi 0.20 system byte-identical across 3 cold runs on llvmpipe and Intel, and what does it add to build time and dependencies? Rule: hanabi only if identical and under about +20% clean build, else CPU-seeded instanced quads",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-004",
-      "notes": [],
+      "notes": [
+        "2026-11-29: Result: NOT identical, so CPU-seeded instanced quads (decision rule). bevy_hanabi 0.20 (default-features off, 3d), seeded (prng_seed 1234), ManualDuration 1/24 s, 30 sim frames, 256x144, release, llvmpipe. Default threads: 8 cold runs gave 5 distinct hashes (same 639 lit pixels, so the difference is blend/draw order, not particle count). LP_NUM_THREADS=1: 6/6 identical, but that pins a llvmpipe env var and says nothing for Intel. Cost on ragatta-api release (isolated target, measured on the F-005 baseline): deps 456 to 487 (+31, hanabi pulls bevy_winit/winit), clean build 179.0 s to 196.4 s (+9.7%, under the 20% bar), binary 116.4 to 134.9 MB (+16%). Also noted: hanabi is a stateful GPU sim, so frame f needs a replay of f steps from the beat start; a CPU sim can be a pure function of (seed, t). Not tested: Intel iGPU. Scratch dirs deleted."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
@@ -750,10 +759,11 @@
       "id": "F-009",
       "type": "feature",
       "title": "C1 Particle beat on the backend C0 chooses, plus an example",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-004",
       "notes": [
-        "2026-11-29: Depends on S-005 and T-038."
+        "2026-11-29: Depends on S-005 and T-038.",
+        "2026-11-29: Shipped on the CPU backend chosen by S-005. KnownBeat::Particles (origin, ratePerSec, lifetimeSec, speedMetersPerSec, gravityMps2, sizeM, colorHex) in beat.rs; emitter in ragatta-core/src/particles.rs is a pure function of (cut seed, beat id, time), so a frame never replays earlier frames. state_at fills AppState.particles (serde-skipped); runtime draws camera-facing unlit quads (studio/particles.rs, one mesh, one material per colour). Tests: core unit + beats.rs (range, seed, validation), runtime tests/particles.rs on llvmpipe (frame differs while active, matches the no-beat render before and after). Example: docs/schemas/particles-beat.example.json. Cost: no new crates, so no build-time or dependency change measured (serde_json is a runtime dev-dependency only). Behaviour change: kind particles is now validated (was stored raw), so a particles beat missing origin or startFrame/endFrame is rejected. Limits: pbr pass only (not in mask or depth, so the cel outline ignores them); opaque quads, no sorting or soft edges; particles die at endFrame; camera roll ignored for billboarding; live count capped at 5000 (rate x lifetime); not run on the Intel iGPU; output not eyeballed, only hashed."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
@@ -762,9 +772,11 @@
       "id": "B-009",
       "type": "bug",
       "title": "CHAR-SKETCHFAB-A renders with the head floating ~22 cm above the jumpsuit and a cloth item flying off to one side, with or without the clip or resetToBindPose; mesh vertices place the head at y 185-220 cm vs the body ending at 162 cm. Needs a reference render (Sketchfab viewer) to tell a skinning bug from the model",
-      "status": "backlog",
+      "status": "dropped",
       "milestone": "M-004",
-      "notes": [],
+      "notes": [
+        "2026-11-29: Decision (owner): abandon CHAR-SKETCHFAB-A instead of diagnosing it; use another Sketchfab character. No reference render needed. Replacement tracked in the new item."
+      ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
     },
@@ -781,6 +793,39 @@
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
+    },
+    {
+      "id": "T-039",
+      "type": "task",
+      "title": "Replace CHAR-SKETCHFAB-A with another rigged Sketchfab character (walk clip, correct proportions) and update the clip-playback test and library",
+      "status": "backlog",
+      "milestone": "M-004",
+      "notes": [],
+      "created": "2026-11-29",
+      "updated": "2026-11-29"
+    },
+    {
+      "id": "B-011",
+      "type": "bug",
+      "title": "PR #5 review (cubic, CodeRabbit) on m4-mcp-http-particles-psi-gpu: particles speed key, stale particles in state_at, MCP auth hardening, VRAM source, test robustness",
+      "status": "done",
+      "milestone": "M-004",
+      "notes": [
+        "2026-11-30: 33 inline comments (22 cubic, 11 CodeRabbit), several duplicates. FIXED after checking each against the code: (1) particles speedMetersPerSec was read as speedMS and silently ignored (real bug, my example hit it; rename plus test); (2) state_at kept particles from its input state (cleared) and overlapping particle beats had no aggregate cap (truncate to 5000); (3) Bearer scheme is now case-insensitive, 401 carries WWW-Authenticate, an empty token never authenticates, remote token must be 16+ chars; (4) router takes the bound address: a loopback address other than 127.0.0.1 (e.g. 127.0.0.2) is added to the allowed hosts, it returned 403 before; (5) bind failure joins the render thread first; (6) GPU (used, budget) is one mutex-guarded value, no torn pair; (7) get_resource_status: vram_source (drm|vulkan|null) so the two meanings are distinguishable, psi_available now means readable; (8) tests: capture errors no longer swallowed, used<=budget assertion dropped (Vulkan allows over-budget), refusal tests assert the guard message and time out instead of hanging, banner parser skips other stderr lines, added a positive remote-start case, a 127.0.0.2 case and bearer-case cases, speed and stale-particle assertions; (9) docs: MCP upsert_beat tool text now lists particles, particles are described as pbr plus the pbr layer of cel, example comment, particles.rs said linear RGB (it is sRGB), architecture.md lost the dev-machine anecdote and tracker id. NOT FIXED: cleartext HTTP with a remote token (cubic P1): real, but TLS is out of scope, remote needs an explicit flag and a 16+ char token, and the docs say to use a TLS proxy or tunnel; follow-up if remote use becomes real. NOT FIXED: GPU figures are as of the last capture, and unknown until the first capture (cubic P2 x2): documented, and unknown means no VRAM check, not a wrong one; a timed sampler would need a render-thread poll. The cel-versus-pbr-only comment (CodeRabbit) was resolved by correcting the docs, not by gating, since cel composes the pbr layer.",
+        "2026-11-30: Second review round on bd2ef11 (cubic 2, CodeRabbit 4), all valid and fixed: the MCP listener still used the plain bind (render thread not joined on a bind failure; I had only changed the REST one); a RAGATTA_MCP_TOKEN with a trailing newline could never authenticate (the configured token is now trimmed like the presented one, test added); gpu_memory test now joins the render thread before asserting; banner waits in mcp_http tests have a 30 s deadline instead of blocking forever; the MCP upsert_beat text documents the shared 5000-particle cap and that later overlapping beats lose first. TLS follow-up for remote binds is now tracked as T-040."
+      ],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "T-040",
+      "type": "task",
+      "title": "MCP over HTTP: TLS or a transport guard for non-loopback binds (a remote bearer token currently travels in cleartext; docs say to use a TLS proxy or tunnel)",
+      "status": "backlog",
+      "milestone": "M-004",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
     }
   ]
 }

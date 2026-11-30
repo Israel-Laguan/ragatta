@@ -31,6 +31,7 @@ mod bind;
 mod cel;
 mod clip;
 mod gltf_apply;
+mod particles;
 mod util;
 
 use gltf_apply::PendingGltf;
@@ -84,6 +85,11 @@ impl Studio {
     fn update(&mut self) {
         self.apps.update();
         let _ = self.apps.main.world().resource::<RenderDevice>().wgpu_device().poll(PollType::Wait { submission_index: None, timeout: None });
+    }
+
+    /// Device-local GPU memory in bytes `(used, budget)`; see `gpu_budget`.
+    pub fn gpu_memory(&mut self) -> Option<(u64, u64)> {
+        crate::gpu_budget::read(self.apps.main.world().resource::<RenderDevice>())
     }
 
     fn world(&mut self) -> &mut World {
@@ -219,6 +225,9 @@ impl Studio {
 
         for p in state.effective_placements().into_iter().filter(|p| p.visible) {
             self.spawn_placement(state.library.get(&p.asset_id), &p, req.pass)?;
+        }
+        if !mask {
+            particles::spawn(self.world(), &state.particles, Vec3::from(cam.pos));
         }
         Ok(target)
     }

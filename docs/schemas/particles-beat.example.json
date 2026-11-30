@@ -1,0 +1,14 @@
+{
+  "$comment": "A `particles` beat for CutDef.beats: a red burst at the origin from frame 8 to 16 of a 24 fps cut. Seeded by the cut's deterministicSeed; no particles exist outside startFrame..endFrame. The fields and frame range are validated, and ratePerSec * lifetimeSec is capped at 5000 live particles.",
+  "kind": "particles",
+  "id": "burst",
+  "startFrame": 8,
+  "endFrame": 16,
+  "origin": [0.0, 1.0, 1.5],
+  "ratePerSec": 60.0,
+  "lifetimeSec": 0.5,
+  "speedMetersPerSec": 0.6,
+  "gravityMps2": -2.0,
+  "sizeM": 0.12,
+  "colorHex": "#ff2020"
+}

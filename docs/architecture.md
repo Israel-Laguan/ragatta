@@ -223,7 +223,8 @@ Continuous subsystems (`AnimationDirector`, `ParticleDirector`, `LightingDirecto
 - **Real Linux Kernel & GPU Telemetry Thread (`2 Hz`):**
   - `/proc/meminfo` + `/proc/self/statm` (OS RAM & process RSS)
   - Linux PSI `/proc/pressure/memory` & `/proc/pressure/cpu` (`some avg10`, `full avg10`)
-  - Vulkan `VK_EXT_memory_budget` / DRM `sysfs` VRAM
+  - Vulkan `VK_EXT_memory_budget` (read by the render thread through wgpu's Vulkan hal after init and after every capture; used = this process, total = the driver's budget for it) / DRM `sysfs` VRAM. DRM VRAM wins when readable; otherwise the Vulkan budget fills `vram_used_mb` / `vram_total_mb`. On an iGPU the budget is shared system RAM; with no source the fields stay `null` and governance is RAM-only.
+- **PSI is optional.** `/proc/pressure/*` exists only if the kernel was built with `CONFIG_PSI=y` and PSI is enabled. Some kernels build it with `CONFIG_PSI_DEFAULT_DISABLED=y`, so `/proc/pressure` is missing until you boot with `psi=1` on the kernel command line. Without PSI, sysmon reports 0 for the stall values and the ladder is driven by the RAM and (when readable) VRAM ratios. **Running without PSI is supported**; `get_resource_status` exposes `psi_available` so a 0 is not mistaken for "no pressure". To enable PSI: add `psi=1` to `GRUB_CMDLINE_LINUX_DEFAULT`, run `update-grub`, reboot, and check `cat /proc/pressure/memory`.
 - **Preventive Gate (`can_accept_diff`):** Blocks heavy imports/spawns before allocation if projected RAM or VRAM exceeds `85%` safe headroom.
 - **Degradation Ladder:** `Normal` $\to$ `Soft` (50% particles, 0.75x scale) $\to$ `Hard` (LRU-evict off-screen textures, freeze distant rigs) $\to$ `Emergency` (freeze directors + atomic `fsync` checkpoint + calm recovery modal).
 - **Watchdog & 3-Tier Recovery:** Lock-free `AtomicU64` heartbeat (`> 2.5s` stall triggers checkpoint + **Soft Restart**, **Reload Checkpoint**, or **Full Reset**).

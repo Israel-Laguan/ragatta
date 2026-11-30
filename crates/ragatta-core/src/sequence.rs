@@ -80,10 +80,14 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
     }
     // Beats last, in list order, so they act on the interpolated frame. Outside their frame range they do nothing.
     let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::NoActiveScene)?;
+    s.particles.clear(); // frame-local: never carry over particles from the input state
     for beat in &cut.beats {
         if let CutBeat::Known(b) = beat {
             b.apply(frame, fps, cut.deterministic_seed, &mut s.active_camera, &mut scene.lights, &mut scene.placements);
+            b.emit(frame, fps, cut.deterministic_seed, &mut s.particles);
         }
     }
+    // Each beat is capped on its own; this bounds overlapping beats too (deterministic: list order wins).
+    s.particles.truncate(crate::particles::MAX_LIVE as usize);
     Ok(s)
 }

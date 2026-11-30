@@ -12,6 +12,7 @@ struct Fake {
     /// Camera x of every captured state, in call order.
     camera_x: Arc<Mutex<Vec<f32>>>,
     fail_with_unsupported: bool,
+    gpu_mb: Option<(u64, u64)>,
 }
 
 impl Capturer for Fake {
@@ -24,6 +25,9 @@ impl Capturer for Fake {
         Ok(CaptureResult { path: req.out_path, width: req.width, height: req.height, pass: req.pass, sha256: "fake".into() })
     }
     fn shutdown(&self) {}
+    fn gpu_memory_mb(&self) -> Option<(u64, u64)> {
+        self.gpu_mb
+    }
 }
 
 fn service(fake: Fake) -> (Service, tempfile::TempDir) {
@@ -153,7 +157,7 @@ fn beats_are_edited_through_the_service_and_change_the_rendered_frames() {
     assert_eq!((x[0], x[2]), (0.0, 2.0), "frames outside the beat are unchanged");
     assert_ne!(x[1], 1.0, "the shaken frame moved off the interpolated 1.0");
     assert_eq!(
-        svc.upsert_beat("CUT-A".into(), json!({ "kind": "particles", "id": "p" })).unwrap()["beats"].as_array().unwrap().len(),
+        svc.upsert_beat("CUT-A".into(), json!({ "kind": "sparkle", "id": "p" })).unwrap()["beats"].as_array().unwrap().len(),
         2,
         "unknown kinds are stored"
     );
@@ -163,4 +167,28 @@ fn beats_are_edited_through_the_service_and_change_the_rendered_frames() {
     assert_eq!(bad("CUT-A", json!({ "kind": "camera_shake", "id": "s" })), 422, "malformed known kind");
     assert!((400..500).contains(&bad("NOPE", shake)));
     assert_eq!(svc.list_beats("NOPE").unwrap_err().status, 404);
+}
+
+#[test]
+fn resource_status_says_whether_psi_is_readable() {
+    let (svc, _d) = service(Fake::default());
+    let r = svc.get_resource_status().unwrap();
+    assert_eq!(r["psi_available"], std::fs::read_to_string("/proc/pressure/memory").is_ok());
+}
+
+#[test]
+fn renderer_gpu_memory_fills_vram_only_when_sysfs_has_none() {
+    let (svc, _d) = service(Fake { gpu_mb: Some((300, 1000)), ..Default::default() });
+    let r = svc.get_resource_status().unwrap();
+    if ragatta_sysmon::sample().vram_total_mb.is_none() {
+        assert_eq!((r["vram_used_mb"].as_u64(), r["vram_total_mb"].as_u64(), r["vram_source"].as_str()), (Some(300), Some(1000), Some("vulkan")));
+    } else {
+        assert_eq!(r["vram_source"], "drm");
+        assert!(r["vram_total_mb"].as_u64().is_some(), "DRM sysfs VRAM takes precedence over the renderer's figure");
+    }
+    let (svc, _d) = service(Fake::default());
+    if ragatta_sysmon::sample().vram_total_mb.is_none() {
+        let r = svc.get_resource_status().unwrap();
+        assert!(r["vram_total_mb"].is_null() && r["vram_source"].is_null(), "no source: stays unknown");
+    }
 }
