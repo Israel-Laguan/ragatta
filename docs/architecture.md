@@ -224,6 +224,7 @@ Continuous subsystems (`AnimationDirector`, `ParticleDirector`, `LightingDirecto
   - `/proc/meminfo` + `/proc/self/statm` (OS RAM & process RSS)
   - Linux PSI `/proc/pressure/memory` & `/proc/pressure/cpu` (`some avg10`, `full avg10`)
   - Vulkan `VK_EXT_memory_budget` / DRM `sysfs` VRAM
+- **PSI is optional (B-003).** `/proc/pressure/*` exists only if the kernel was built with `CONFIG_PSI=y` and PSI is enabled. Some kernels build it but ship `CONFIG_PSI_DEFAULT_DISABLED=y` (the Liquorix 7.3 kernel on the dev machine does), so `/proc/pressure` is missing until you boot with `psi=1` on the kernel command line. Without PSI, sysmon reports 0 for the stall values and the ladder is driven by the RAM (and VRAM, when readable) ratios alone. **RAM-only is a supported mode**; `get_resource_status` exposes `psi_available` so a 0 is not mistaken for "no pressure". To enable PSI: add `psi=1` to `GRUB_CMDLINE_LINUX_DEFAULT`, run `update-grub`, reboot, and check `cat /proc/pressure/memory`.
 - **Preventive Gate (`can_accept_diff`):** Blocks heavy imports/spawns before allocation if projected RAM or VRAM exceeds `85%` safe headroom.
 - **Degradation Ladder:** `Normal` $\to$ `Soft` (50% particles, 0.75x scale) $\to$ `Hard` (LRU-evict off-screen textures, freeze distant rigs) $\to$ `Emergency` (freeze directors + atomic `fsync` checkpoint + calm recovery modal).
 - **Watchdog & 3-Tier Recovery:** Lock-free `AtomicU64` heartbeat (`> 2.5s` stall triggers checkpoint + **Soft Restart**, **Reload Checkpoint**, or **Full Reset**).

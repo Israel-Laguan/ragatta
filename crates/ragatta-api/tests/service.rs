@@ -164,3 +164,10 @@ fn beats_are_edited_through_the_service_and_change_the_rendered_frames() {
     assert!((400..500).contains(&bad("NOPE", shake)));
     assert_eq!(svc.list_beats("NOPE").unwrap_err().status, 404);
 }
+
+#[test]
+fn resource_status_says_whether_psi_is_readable() {
+    let (svc, _d) = service(Fake::default());
+    let r = svc.get_resource_status().unwrap();
+    assert_eq!(r["psi_available"], std::path::Path::new("/proc/pressure/memory").exists());
+}

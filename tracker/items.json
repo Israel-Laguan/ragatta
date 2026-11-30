@@ -253,10 +253,11 @@
       "id": "B-003",
       "type": "bug",
       "title": "E1 PSI is unavailable on this kernel: check /proc/pressure and the kernel config (CONFIG_PSI, psi=1) first; outcome is a documented setting or RAM-only as the supported mode",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-004",
       "notes": [
-        "Check /proc/pressure on another kernel config before calling it a code bug."
+        "Check /proc/pressure on another kernel config before calling it a code bug.",
+        "2026-11-29: Checked: kernel 7.3.5-2-liquorix has CONFIG_PSI=y and CONFIG_PSI_DEFAULT_DISABLED=y, /proc/cmdline has no psi=1, /proc/pressure does not exist. Outcome: documented setting (boot with psi=1, steps in docs/architecture.md section 5) and RAM-only is a supported mode. Fallback already worked (sysmon read of a missing file gives 0, ladder falls back to RAM/VRAM ratios); new: get_resource_status returns psi_available so a 0 is not read as no pressure (test in ragatta-api/tests/service.rs). Not done: I did not change the boot parameters or enable PSI on this machine, so the PSI-on path is covered only by the existing parse_psi unit test."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"

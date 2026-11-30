@@ -459,6 +459,8 @@ impl Service {
             "rss_mb": s.rss_mb,
             "psi_memory_avg10": s.psi_memory_some_avg10,
             "psi_memory_full_avg10": s.psi_memory_full_avg10,
+            // B-003: false means RAM-only governance (the PSI values above are then a constant 0, not "no pressure").
+            "psi_available": std::path::Path::new("/proc/pressure/memory").exists(),
             "vram_used_mb": s.vram_used_mb,
             "vram_total_mb": s.vram_total_mb,
             "pressure_level": s.pressure_level,
