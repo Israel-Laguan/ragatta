@@ -130,7 +130,7 @@ fn noise(seed: u64, id: &str, axis: u64, n: i64) -> f32 {
 /// Value noise: one random value per `1/frequency` seconds, linearly blended between, so the shake is smooth rather than white.
 fn smooth_noise(seed: u64, id: &str, axis: u64, x: f32) -> f32 {
     let (i, f) = (x.floor(), x - x.floor());
-    let (a, b) = (noise(seed, id, axis, i as i64), noise(seed, id, axis, i as i64 + 1));
+    let (a, b) = (noise(seed, id, axis, i as i64), noise(seed, id, axis, (i as i64).wrapping_add(1)));
     a + (b - a) * f
 }
 
@@ -290,6 +290,12 @@ mod tests {
         assert!(validate_all(&ok).is_ok());
         let dup: Vec<CutBeat> = serde_json::from_value(json!([light("a"), light("a")])).unwrap();
         assert!(validate_all(&dup).unwrap_err().contains("more than once"));
+    }
+
+    #[test]
+    fn a_huge_frequency_does_not_overflow_the_sample_index() {
+        let v = smooth_noise(1, "s", 0, 1e30);
+        assert!((-1.0..=1.0).contains(&v));
     }
 
     #[test]

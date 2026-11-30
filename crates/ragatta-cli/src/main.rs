@@ -235,10 +235,14 @@ fn run_sequence(
             let out_path = out_dir.join(format!("{cut}-{frame:05}-{}.png", pass.tag()));
             // Stop at the first failure: later frames would each wait out their own timeout.
             match engine.capture(at.clone(), CaptureRequest { width: width.unwrap_or(w), height: height.unwrap_or(h), pass, out_path }) {
-                Ok(r) => results.push(r),
+                Ok(r) => {
+                    // Progress goes to stderr as each image lands, so stdout keeps its single JSON array and a later failure loses nothing.
+                    eprintln!("frame {frame}/{last} {}: {}", r.path.display(), r.sha256);
+                    results.push(r);
+                }
                 Err(e) => {
                     engine.shutdown();
-                    return Err(e.to_string());
+                    return Err(format!("{e} ({} images already written to {})", results.len(), out_dir.display()));
                 }
             }
         }

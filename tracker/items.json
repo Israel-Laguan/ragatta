@@ -776,7 +776,8 @@
       "milestone": "M-004",
       "notes": [
         "2026-11-29: Fixed: sequences evaluate and capture one frame at a time (CLI and API); LoadScene rejects duplicate beat ids (beat::validate_all); play_clip seeks every AnimationPlayer in the scene; known beats keep unknown extra fields; non-finite animTimeSec rejected. Gate green, 98 tests.",
-        "2026-11-29: cubic: CLI sequence now stops at the first failed capture (was collecting every result, each later frame waiting out its own timeout)."
+        "2026-11-29: cubic: CLI sequence now stops at the first failed capture (was collecting every result, each later frame waiting out its own timeout).",
+        "2026-11-29: CodeRabbit round 3: sequence CLI prints one progress line per image to stderr (stdout keeps the single JSON array) and a failure reports how many images were already written; camera-shake lattice index uses wrapping_add (frequencyHz 1e30 no longer overflows), with a test."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"
