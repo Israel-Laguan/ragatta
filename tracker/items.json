@@ -649,11 +649,11 @@
       "notes": [
         "2026-11-29: Attempted, not done, no manifest change. Findings: the classroom glTF merges meshes by material (54 unnamed nodes, no per-desk bounds), so desk and bench positions cannot be read from the file; layout has to come from renders. A below-ceiling top-down camera works (focalLengthMm 7-12, y 2.4, target offset 0.0001 in z; image right is -X, image down is +Z) and the students themselves can serve as calibration markers. Five renders gave inconsistent desk z values for the same desk (about 1 m apart between two views), so the map is not trustworthy yet; next step is a calibrated side-on view with markers at known coordinates, or measuring one desk with a placed marker per axis. Rough read: right-hand desk column centre x about -2.0, one desk at z about 2.3-2.7 with its bench just behind it; CUT-01 start/end both hide pl_subject. Moving students needs the cut cameras shifted too (they are absolute). Only placement transforms and cameras would change, not pose data or the library.",
         "2026-11-29: Decision (owner): investigate next, with two options. (a) download separate pieces from Sketchfab (licence-filtered, attribution in the library and NOTICE, which needs owner approval before touching), or (b) minimal boxes standing in for table, window, floor and wall. Composition then uses known piece coordinates, which removes the guessing the merged model forced.",
-        "2026-11-30: 2026-11-30: Going with minimal boxes. Split into F-010 (builtin:box runtime primitive), T-041 (ENV-BOX library entry, blocked on owner approval) and T-042 (seated-pose calibration render). Proposed layout: pl_room -> ENV-CLASSROOM-LOWPOLY (floor + back wall z=-4.5); desks 1.2x0.75x0.6 at z -2.2 / 2.6, benches 1.2x0.42x0.35 under the students at z -1.6 / 3.2, x -2.6; window box on the x=-4 side wall facing the sun. Students and cut cameras keep their coordinates. Dimensions are estimates until T-042.",
-        "2026-11-30: 2026-11-30: Est. files touched: 2-10. docs/schemas/scene-manifest.example.json always. If placement ids stay (pl_room/pl_subject/pl_observer) the tests should be unchanged; if ids or the room asset break assertions: crates/ragatta-core/tests/{core,beats}.rs, crates/ragatta-cli/tests/{smoke,sequence,cucumber}.rs + features/cli.feature, crates/ragatta-api/tests/smoke.rs, crates/ragatta-runtime/tests/particles.rs, README.md.",
-        "2026-11-30: 2026-11-30: Planned PR: tracker/prs/pr-m4-boxes-character.md (branch m4-boxes-character).",
-        "2026-11-30: 2026-11-30: Layout validated in a scratch scene (needs ENV-BOX, T-041): pl_room -> ENV-CLASSROOM-LOWPOLY; per student bench + desk top + 2 desk sides rotated with the student (subject yaw -0.35, seat 0.42; observer yaw 0, seat 0.37); window wall at x -4.6..-4.5 from 4 boxes around an opening z -3.4..0.2, y 0.9..2.6, so the sun lights the room through it. 15 placements; students and cut cameras unchanged.",
-        "2026-11-30: 2026-11-30: Done. Example manifest: pl_room -> ENV-CLASSROOM-LOWPOLY plus 12 ENV-BOX placements (2 x bench/desk top/2 desk sides, 4 window-wall pieces), 15 placements total; students, lights and cut cameras unchanged. CUT-01 (722218be...) and CUT-02 (c1de4192...) at 836x470 on llvmpipe are byte-identical to the validated scratch renders. tests/core.rs placement count 3 -> 15. Open, not changed: pl_observer faces +Z (away from the subject, hidden in both cuts); CUT-02 frames the head slightly below centre as before."
+        "2026-11-30: Going with minimal boxes. Split into F-010 (builtin:box runtime primitive), T-041 (ENV-BOX library entry, blocked on owner approval) and T-042 (seated-pose calibration render). Proposed layout: pl_room -> ENV-CLASSROOM-LOWPOLY (floor + back wall z=-4.5); desks 1.2x0.75x0.6 at z -2.2 / 2.6, benches 1.2x0.42x0.35 under the students at z -1.6 / 3.2, x -2.6; window box on the x=-4 side wall facing the sun. Students and cut cameras keep their coordinates. Dimensions are estimates until T-042.",
+        "2026-11-30: Est. files touched: 2-10. docs/schemas/scene-manifest.example.json always. If placement ids stay (pl_room/pl_subject/pl_observer) the tests should be unchanged; if ids or the room asset break assertions: crates/ragatta-core/tests/{core,beats}.rs, crates/ragatta-cli/tests/{smoke,sequence,cucumber}.rs + features/cli.feature, crates/ragatta-api/tests/smoke.rs, crates/ragatta-runtime/tests/particles.rs, README.md.",
+        "2026-11-30: Planned PR: tracker/prs/pr-m4-boxes-character.md (branch m4-boxes-character).",
+        "2026-11-30: Layout validated in a scratch scene (needs ENV-BOX, T-041): pl_room -> ENV-CLASSROOM-LOWPOLY; per student bench + desk top + 2 desk sides rotated with the student (subject yaw -0.35, seat 0.42; observer yaw 0, seat 0.37); window wall at x -4.6..-4.5 from 4 boxes around an opening z -3.4..0.2, y 0.9..2.6, so the sun lights the room through it. 15 placements; students and cut cameras unchanged.",
+        "2026-11-30: Done. Example manifest: pl_room -> ENV-CLASSROOM-LOWPOLY plus 12 ENV-BOX placements (2 x bench/desk top/2 desk sides, 4 window-wall pieces), 15 placements total; students, lights and cut cameras unchanged. CUT-01 (722218be...) and CUT-02 (c1de4192...) at 836x470 on llvmpipe are byte-identical to the validated scratch renders. tests/core.rs placement count 3 -> 15. Open, not changed: pl_observer faces +Z (away from the subject, hidden in both cuts); CUT-02 frames the head slightly below centre as before."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-30"
@@ -781,7 +781,7 @@
       "milestone": "M-004",
       "notes": [
         "2026-11-29: Decision (owner): abandon CHAR-SKETCHFAB-A instead of diagnosing it; use another Sketchfab character. No reference render needed. Replacement tracked in the new item.",
-        "2026-11-30: 2026-11-30: Confirmed moot: T-039 replaced the tactical model; the replacement renders with the head attached and no stray cloth. Stays dropped."
+        "2026-11-30: Confirmed moot: T-039 replaced the tactical model; the replacement renders with the head attached and no stray cloth. Stays dropped."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-30"
@@ -807,10 +807,10 @@
       "status": "done",
       "milestone": "M-004",
       "notes": [
-        "2026-11-30: 2026-11-30: Est. files touched: 4-6 (needs owner approval for library/NOTICE). assets/library.json, NOTICE, clip-playback test in crates/ragatta-core/tests/core.rs and/or crates/ragatta-cli/tests/smoke.rs, docs/plan-m4.md. The .glb itself lives in ../input, outside the repo.",
-        "2026-11-30: 2026-11-30: Planned PR: tracker/prs/pr-m4-boxes-character.md (branch m4-boxes-character).",
-        "2026-11-30: 2026-11-30: Owner approved T-039: Sketchfab downloads (no limit beyond the API limits), library.json and NOTICE changes.",
-        "2026-11-30: 2026-11-30: Done. CHAR-SKETCHFAB-A is now 'Basic Human Male' by enzinogenie (CC-BY 4.0, f1775be7b1b94e4ea40d25287585ee69): Mixamo rig, 66 joints, 3170 faces, 8 clips (male_Idle, male_Walk 1.07 s, male_Run, male_Attack, male_Death, male_SitIdle, male_StandUp, male_SitDown). Its Sketchfab_model root bakes a 2.006x scale (3.41 m rendered), so unitScale 0.4984 gives 1.70 m, checked against the 1.70 m placeholder capsule on llvmpipe. Rest pose shows no detached head or cloth. New test clip_playback::library_walker_plays_named_clips (skips without input/): repeat identical, walk 0.3 s != 0.8 s, male_Walk != male_Idle. Runner-up kept on disk, not in the library: Low poly ordinary man (Agor_2012, f658b9e1, 11 clips, non-Mixamo rig). Old tactical model folder (111 MB) left in input/, unreferenced."
+        "2026-11-30: Est. files touched: 4-6 (needs owner approval for library/NOTICE). assets/library.json, NOTICE, clip-playback test in crates/ragatta-core/tests/core.rs and/or crates/ragatta-cli/tests/smoke.rs, docs/plan-m4.md. The .glb itself lives in ../input, outside the repo.",
+        "2026-11-30: Planned PR: tracker/prs/pr-m4-boxes-character.md (branch m4-boxes-character).",
+        "2026-11-30: Owner approved T-039: Sketchfab downloads (no limit beyond the API limits), library.json and NOTICE changes.",
+        "2026-11-30: Done. CHAR-SKETCHFAB-A is now 'Basic Human Male' by enzinogenie (CC-BY 4.0, f1775be7b1b94e4ea40d25287585ee69): Mixamo rig, 66 joints, 3170 faces, 8 clips (male_Idle, male_Walk 1.07 s, male_Run, male_Attack, male_Death, male_SitIdle, male_StandUp, male_SitDown). Its Sketchfab_model root bakes a 2.006x scale (3.41 m rendered), so unitScale 0.4984 gives 1.70 m, checked against the 1.70 m placeholder capsule on llvmpipe. Rest pose shows no detached head or cloth. New test clip_playback::library_walker_plays_named_clips (skips without input/): repeat identical, walk 0.3 s != 0.8 s, male_Walk != male_Idle. Runner-up kept on disk, not in the library: Low poly ordinary man (Agor_2012, f658b9e1, 11 clips, non-Mixamo rig). Old tactical model folder (111 MB) left in input/, unreferenced."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-30"
@@ -835,10 +835,10 @@
       "status": "done",
       "milestone": "M-004",
       "notes": [
-        "2026-11-30: 2026-11-30: Est. files touched: 5-7. crates/ragatta-api/src/{mcp_http,main,lib}.rs, crates/ragatta-api/Cargo.toml (+Cargo.lock if a TLS dep), crates/ragatta-api/tests/mcp_http.rs, docs/ai-api.md.",
-        "2026-11-30: 2026-11-30: Optional in tracker/prs/pr-m4-boxes-character.md; joins it only if that PR is under 25 files, else next milestone PR.",
-        "2026-11-30: 2026-11-30: Done. Owner decision: Ragatta is a local tool, so no TLS by default; HTTPS is an opt-in cargo feature. Default build: a non-loopback --mcp-http is always refused (use an SSH tunnel), so the cleartext remote path is gone and --allow-remote/--tls-* do not exist. 'tls' feature (axum-server 0.9 + rustls 0.23 with ring, no aws-lc/cmake): --tls-cert/--tls-key serve HTTPS; a non-loopback bind needs --allow-remote + TLS + a 16+ char token. Default dependency tree unchanged (0 TLS crates); Cargo.lock gains 20 packages, all behind the feature. Tests: default build refuses every remote bind; tls build refuses each missing piece incl. flag+token without TLS, and over HTTPS token -> 200, no token -> 401, cleartext to the TLS port -> no HTTP response (cert made at test time with the openssl CLI, no key committed; curl as the client). CI renderer job runs clippy + the mcp_http test with --features tls. 6 files.",
-        "2026-11-30: 2026-11-30: Correction: Cargo.lock gains 23 packages (not 20), all behind the feature; 11 distinct TLS-related entries in the tls dependency tree."
+        "2026-11-30: Est. files touched: 5-7. crates/ragatta-api/src/{mcp_http,main,lib}.rs, crates/ragatta-api/Cargo.toml (+Cargo.lock if a TLS dep), crates/ragatta-api/tests/mcp_http.rs, docs/ai-api.md.",
+        "2026-11-30: Optional in tracker/prs/pr-m4-boxes-character.md; joins it only if that PR is under 25 files, else next milestone PR.",
+        "2026-11-30: Done. Owner decision: Ragatta is a local tool, so no TLS by default; HTTPS is an opt-in cargo feature. Default build: a non-loopback --mcp-http is always refused (use an SSH tunnel), so the cleartext remote path is gone and --allow-remote/--tls-* do not exist. 'tls' feature (axum-server 0.9 + rustls 0.23 with ring, no aws-lc/cmake): --tls-cert/--tls-key serve HTTPS; a non-loopback bind needs --allow-remote + TLS + a 16+ char token. Default dependency tree unchanged (0 TLS crates); Cargo.lock gains 20 packages, all behind the feature. Tests: default build refuses every remote bind; tls build refuses each missing piece incl. flag+token without TLS, and over HTTPS token -> 200, no token -> 401, cleartext to the TLS port -> no HTTP response (cert made at test time with the openssl CLI, no key committed; curl as the client). CI renderer job runs clippy + the mcp_http test with --features tls. 6 files.",
+        "2026-11-30: Correction: Cargo.lock gains 23 packages (not 20), all behind the feature; 11 distinct TLS-related entries in the tls dependency tree."
       ],
       "created": "2026-11-30",
       "updated": "2026-11-30"
@@ -851,9 +851,9 @@
       "milestone": "M-004",
       "notes": [
         "Needed by T-034. Add a match arm in studio.rs spawn_placement next to builtin:room; honour mask passes like the room does. Test: a builtin:box placement renders, and is not the magenta unknown-asset capsule.",
-        "2026-11-30: 2026-11-30: Est. files touched: 3-5. crates/ragatta-runtime/src/studio.rs (match arm), one runtime test (new or next to tests/particles.rs), possibly crates/ragatta-core/src/lib.rs (builtin handling), docs/architecture.md.",
-        "2026-11-30: 2026-11-30: Planned PR: tracker/prs/pr-m4-boxes-character.md (branch m4-boxes-character).",
-        "2026-11-30: 2026-11-30: Done. builtin:box arm in studio.rs (unit Cuboid, child at y 0.5 so the base sits on y=0, wall material, mask passes inherit the placement mask colour). Test tests/builtin_box.rs: deterministic repeat, box != empty, box != unknown-asset capsule, scale changes the render. AssetDef.source_uri doc lists both builtins. 3 files."
+        "2026-11-30: Est. files touched: 3-5. crates/ragatta-runtime/src/studio.rs (match arm), one runtime test (new or next to tests/particles.rs), possibly crates/ragatta-core/src/lib.rs (builtin handling), docs/architecture.md.",
+        "2026-11-30: Planned PR: tracker/prs/pr-m4-boxes-character.md (branch m4-boxes-character).",
+        "2026-11-30: Done. builtin:box arm in studio.rs (unit Cuboid, child at y 0.5 so the base sits on y=0, wall material, mask passes inherit the placement mask colour). Test tests/builtin_box.rs: deterministic repeat, box != empty, box != unknown-asset capsule, scale changes the render. AssetDef.source_uri doc lists both builtins. 3 files."
       ],
       "created": "2026-11-30",
       "updated": "2026-11-30"
@@ -866,9 +866,9 @@
       "milestone": "M-004",
       "notes": [
         "Blocked: library.json changes need owner approval. Needed by T-034; depends on the builtin:box feature.",
-        "2026-11-30: 2026-11-30: Est. files touched: 1-2. assets/library.json, possibly one doc line listing builtins.",
-        "2026-11-30: 2026-11-30: Planned PR: tracker/prs/pr-m4-boxes-character.md (branch m4-boxes-character).",
-        "2026-11-30: 2026-11-30: Done (owner approved). ENV-BOX added to assets/library.json; library is 7 entries, asset-count assertions in ragatta-core tests/core.rs and ragatta-api tests/smoke.rs updated 6 -> 7. NOTICE unchanged."
+        "2026-11-30: Est. files touched: 1-2. assets/library.json, possibly one doc line listing builtins.",
+        "2026-11-30: Planned PR: tracker/prs/pr-m4-boxes-character.md (branch m4-boxes-character).",
+        "2026-11-30: Done (owner approved). ENV-BOX added to assets/library.json; library is 7 entries, asset-count assertions in ragatta-core tests/core.rs and ragatta-api tests/smoke.rs updated 6 -> 7. NOTICE unchanged."
       ],
       "created": "2026-11-30",
       "updated": "2026-11-30"
@@ -881,9 +881,9 @@
       "milestone": "M-004",
       "notes": [
         "Needed by T-034 before the box layout is final. Use WGPU_ADAPTER_NAME=llvmpipe. Report measured numbers in a note.",
-        "2026-11-30: 2026-11-30: Est. files touched: 0-1. Measurements go in a tracker note; optionally a docs line. Renders stay out of the repo.",
-        "2026-11-30: 2026-11-30: Planned PR: tracker/prs/pr-m4-boxes-character.md (branch m4-boxes-character).",
-        "2026-11-30: 2026-11-30: Done. Side-on llvmpipe renders (camera +X, 120 mm, 25 cm box ruler, ~199 px/m at the student, +/-3 cm). Both students FACE +Z at rot 0 (front render shows the face), not -Z as first assumed. CHAR-STUDENT-A seated_sketching: seat (buttocks) y 0.37, knee y 0.55 z +0.48, hands y ~0.85 z +0.3..+0.48, feet on the floor z +0.55..+0.70, back z -0.08. CHAR-STUDENT-B seated_chin_on_right_palm: seat y 0.42, knee y 0.57 z +0.53, elbow y ~0.88 z +0.2, feet z +0.45..+0.68. Consequence: a solid 0.75 m desk box clips the knees, so the desk is a 0.04 m top at y 0.76 on two side panels at x +/-0.48, depth z +0.275..+0.825; bench 0.5 x seat_h x 0.35 centred z -0.03. Scratch scene with this layout rendered from CUT-01/CUT-02 and an overview: no visible clipping. 0 repo files."
+        "2026-11-30: Est. files touched: 0-1. Measurements go in a tracker note; optionally a docs line. Renders stay out of the repo.",
+        "2026-11-30: Planned PR: tracker/prs/pr-m4-boxes-character.md (branch m4-boxes-character).",
+        "2026-11-30: Done. Side-on llvmpipe renders (camera +X, 120 mm, 25 cm box ruler, ~199 px/m at the student, +/-3 cm). Both students FACE +Z at rot 0 (front render shows the face), not -Z as first assumed. CHAR-STUDENT-A seated_sketching: seat (buttocks) y 0.37, knee y 0.55 z +0.48, hands y ~0.85 z +0.3..+0.48, feet on the floor z +0.55..+0.70, back z -0.08. CHAR-STUDENT-B seated_chin_on_right_palm: seat y 0.42, knee y 0.57 z +0.53, elbow y ~0.88 z +0.2, feet z +0.45..+0.68. Consequence: a solid 0.75 m desk box clips the knees, so the desk is a 0.04 m top at y 0.76 on two side panels at x +/-0.48, depth z +0.275..+0.825; bench 0.5 x seat_h x 0.35 centred z -0.03. Scratch scene with this layout rendered from CUT-01/CUT-02 and an overview: no visible clipping. 0 repo files."
       ],
       "created": "2026-11-30",
       "updated": "2026-11-30"

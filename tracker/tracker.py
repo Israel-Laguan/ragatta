@@ -12,6 +12,7 @@ Stdlib only. Examples:
 
 import argparse
 import datetime
+import re
 import json
 import sys
 from pathlib import Path
@@ -136,7 +137,8 @@ def main():
         print(f"{i['id']}: {old} -> {args.status}")
     elif args.cmd == "note":
         i = find(items, args.id)
-        i["notes"].append(f"{today()}: {args.text}")
+        # The note gets today's date; a date the caller already typed is not repeated.
+        i["notes"].append(f"{today()}: {re.sub(r'^\d{4}-\d{2}-\d{2}: ', '', args.text)}")
         i["updated"] = today()
         save(items)
         print(f"{i['id']}: note added")

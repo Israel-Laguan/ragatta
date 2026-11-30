@@ -80,7 +80,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         _ => None,
     };
     #[cfg(feature = "tls")]
-    if remote && !(args.allow_remote && tls.is_some() && token.as_deref().is_some_and(|t| t.len() >= MIN_REMOTE_TOKEN)) {
+    if remote && !(args.allow_remote && tls.is_some() && token.as_deref().is_some_and(|t| t.chars().count() >= MIN_REMOTE_TOKEN)) {
         return Err(format!(
             "a non-loopback --mcp-http address needs --allow-remote, --tls-cert/--tls-key and a RAGATTA_MCP_TOKEN of at least {MIN_REMOTE_TOKEN} characters"
         )
