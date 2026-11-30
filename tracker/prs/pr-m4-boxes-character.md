@@ -1,0 +1,18 @@
+# PR plan: m4-boxes-character (planned)
+
+Closes the remaining M-004 work: box-built classroom and a replacement walking character.
+
+| Item | Est. files | Gate |
+|---|---|---|
+| F-010 builtin:box primitive | 3-5 | none |
+| T-041 ENV-BOX library entry | 1-2 | owner approval (library.json) |
+| T-042 seated-pose calibration | 0-1 | none |
+| T-034 box-built classroom example | 2-10 | T-041, T-042 |
+| T-039 replace CHAR-SKETCHFAB-A | 4 actual (library.json, NOTICE, clip_playback.rs, plan-m4.md) | done 2026-11-30 |
+| T-040 MCP TLS / transport guard (optional) | 5-7 | moved here only if the PR is still under 25 files |
+
+**Estimate:** 10-24 code/doc files + 3 mechanical (`tracker/items.json`, `tracker/BOARD.md`, this file) = 13-27.
+With T-040: 18-34. The estimates are greps of current references, not counts from a real diff.
+
+**Order:** F-010 -> T-042 -> T-041 -> T-034 -> T-039 (-> T-040).
+**Before each commit:** `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`.

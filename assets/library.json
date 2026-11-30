@@ -160,15 +160,16 @@
   {
     "id": "CHAR-SKETCHFAB-A",
     "kind": "Character",
-    "name": "Game Ready low poly character tactical (Sketchfab, 1799danly, CC-BY)",
+    "name": "Basic Human Male (Sketchfab, enzinogenie, CC-BY)",
     "attribution": {
-      "author": "DanlyVostok",
+      "author": "enzinogenie",
       "license": "CC Attribution",
-      "sourceUrl": "https://sketchfab.com/3d-models/game-ready-low-poly-character-tactical-342501b0c84843a3a418319c31ea26fa"
+      "sourceUrl": "https://sketchfab.com/3d-models/basic-human-male-f1775be7b1b94e4ea40d25287585ee69"
     },
-    "sourceUri": "../input/sketchfab/Game-Ready-low-poly-character-tactical-342501b0/scene.gltf",
+    "sourceUri": "../input/sketchfab/Basic-Human-Male-f1775be7/scene.gltf",
+    "unitScale": 0.4984,
     "instancingMode": "CloneSkinned",
-    "clips": ["Armature|Armature|mixamo.com|Layer0"]
+    "clips": ["male_Idle", "male_Walk", "male_Run", "male_Attack", "male_Death", "male_SitIdle", "male_StandUp", "male_SitDown"]
   },
   {
     "id": "CHAR-SKETCHFAB-B",
