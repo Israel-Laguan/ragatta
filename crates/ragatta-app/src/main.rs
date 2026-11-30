@@ -1,7 +1,9 @@
 //! `ragatta-app`: native Linux desktop UI (Asset Studio, Scene Compositor, Photo-Mode HUD) over the shared runtime.
-//! F-011 scaffold: a window, the dock layout and a 3D camera confined to the Viewport tab.
+//! The scene camera renders the live `AppState` projection inside the dock's Viewport tab.
 
+mod camera;
 mod dock;
+mod viewport;
 
 use bevy::{
     camera::{CameraOutputMode, Viewport, visibility::RenderLayers},
@@ -10,30 +12,63 @@ use bevy::{
     window::PrimaryWindow,
 };
 use bevy_egui::{EguiContexts, EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryEguiContext, egui};
+use camera::SceneCamera;
+use clap::Parser;
 use dock::{Dock, Viewer, ViewportRect};
 use egui_dock::DockArea;
+use ragatta_core::{AppState, Diff, load_library_file, load_scene_file, reconcile};
+use std::path::PathBuf;
+use viewport::LiveScene;
 
-/// The 3D Photo-Mode camera (the egui camera is separate and draws on top).
-#[derive(Component)]
-struct SceneCamera;
+#[derive(Parser)]
+#[command(version, about = "Ragatta desktop app: Asset Studio, Scene Compositor and Photo-Mode")]
+struct Args {
+    #[arg(long, default_value = "assets/library.json")]
+    library: PathBuf,
+    /// Scene manifest to open.
+    #[arg(long)]
+    scene: Option<PathBuf>,
+}
 
-fn main() {
+/// Library and optional scene, through the same Diffs the API uses.
+fn load(args: &Args) -> Result<AppState, String> {
+    let mut state = AppState::default();
+    for asset in load_library_file(&args.library).map_err(|e| format!("{}: {e}", args.library.display()))? {
+        state = reconcile(&state, Diff::ImportAsset { asset }).map_err(|e| e.to_string())?.0;
+    }
+    if let Some(path) = &args.scene {
+        let scene = load_scene_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        state = reconcile(&state, Diff::LoadScene { scene }).map_err(|e| e.to_string())?.0;
+    }
+    Ok(state)
+}
+
+fn main() -> Result<(), String> {
+    let state = load(&Args::parse())?;
     App::new()
         .insert_resource(ClearColor(Color::srgb(0.12, 0.12, 0.13)))
-        .add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(Window { title: "Ragatta".into(), ..default() }), ..default() }))
+        .add_plugins(
+            DefaultPlugins
+                .set(WindowPlugin { primary_window: Some(Window { title: "Ragatta".into(), ..default() }), ..default() })
+                // Library source paths are absolute (resolved at load), as in the capture engine.
+                .set(AssetPlugin { file_path: "/".into(), ..default() }),
+        )
         .add_plugins(EguiPlugin::default())
         .init_resource::<Dock>()
         .init_resource::<ViewportRect>()
+        .insert_resource(LiveScene::new(state))
         .add_systems(Startup, setup)
+        .add_systems(Update, (camera::input, camera::apply, viewport::sync).chain())
         .add_systems(EguiPrimaryContextPass, (dock_ui, fit_camera_to_viewport).chain())
         .run();
+    Ok(())
 }
 
 fn setup(mut commands: Commands, mut egui: ResMut<EguiGlobalSettings>) {
     // The primary egui context goes on its own UI camera, so the scene camera can be resized freely.
     egui.auto_create_primary_context = false;
-    commands.spawn((SceneCamera, Camera3d::default(), Transform::from_xyz(0.0, 1.6, 4.0).looking_at(Vec3::new(0.0, 1.0, 0.0), Vec3::Y)));
-    commands.spawn((DirectionalLight::default(), Transform::from_xyz(-4.0, 6.0, 2.0).looking_at(Vec3::ZERO, Vec3::Y)));
+    // Same sky colour as captures; the scene's own lights come from the projection.
+    commands.spawn((SceneCamera, Camera3d::default(), Camera { clear_color: ClearColorConfig::Custom(Color::srgb(0.62, 0.68, 0.74)), ..default() }));
     commands.spawn((
         PrimaryEguiContext,
         Camera2d,
@@ -47,7 +82,7 @@ fn setup(mut commands: Commands, mut egui: ResMut<EguiGlobalSettings>) {
     ));
 }
 
-fn dock_ui(mut contexts: EguiContexts, mut dock: ResMut<Dock>, mut rect: ResMut<ViewportRect>) -> Result {
+fn dock_ui(mut contexts: EguiContexts, mut dock: ResMut<Dock>, mut rect: ResMut<ViewportRect>, live: Res<LiveScene>) -> Result {
     let ctx = contexts.ctx_mut()?;
     rect.0 = None;
     // A root Ui on the background layer: the dock paints its own tab backgrounds, except the Viewport tab.
@@ -55,7 +90,7 @@ fn dock_ui(mut contexts: EguiContexts, mut dock: ResMut<Dock>, mut rect: ResMut<
     DockArea::new(&mut dock.0)
         .show_leaf_close_all_buttons(false)
         .show_leaf_collapse_buttons(false)
-        .show_inside(&mut root, &mut Viewer { viewport: &mut rect.0 });
+        .show_inside(&mut root, &mut Viewer { viewport: &mut rect.0, error: live.error.as_deref() });
     Ok(())
 }
 

@@ -909,10 +909,11 @@
       "id": "F-012",
       "type": "feature",
       "title": "Live viewport: reuse the runtime's AppState projection in the windowed app (respawn on state change, not per capture), orbit/fly Photo-Mode camera input",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-003",
       "notes": [
-        "Part of F-003. Est. 5-7 files (runtime studio.rs split into a reusable projection, lib.rs exports, app viewport + camera modules, test)."
+        "Part of F-003. Est. 5-7 files (runtime studio.rs split into a reusable projection, lib.rs exports, app viewport + camera modules, test).",
+        "2026-11-30: Done. Runtime: scene projection split out of Studio::rebuild into clear_projected/spawn_content (capture keeps camera-before-content order; CUT-01/CUT-02 836x470 llvmpipe hashes unchanged, 722218be/c1de4192); public ragatta_runtime::live::{project, apply_ready_gltfs, Resident}. App: LiveScene resource (AppState + dirty flag), exclusive sync system re-projects on change and finishes glTF placements over later frames; scene camera follows AppState.active_camera (pos, target, roll, focal); viewport input: left drag orbit, right/middle drag pan, scroll dolly, WASD/QE fly (Shift faster), only with the cursor over the Viewport tab; --library/--scene args; projection errors shown in the viewport. Checked on X11: the example opens at the CUT-01 camera matching the capture, and a drag + scroll moves it. 3 camera math tests; workspace 122 passed / 0 failed. Files: runtime lib.rs, studio.rs, gltf_apply.rs; app Cargo.toml, main.rs, dock.rs, camera.rs, viewport.rs, Cargo.lock."
       ],
       "created": "2026-11-30",
       "updated": "2026-11-30"

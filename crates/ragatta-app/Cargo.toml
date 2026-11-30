@@ -6,6 +6,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+ragatta-core.workspace = true
+clap.workspace = true
 # `winit`: the runtime's headless capture world switches winit off when this app compiles it into Bevy.
 ragatta-runtime = { workspace = true, features = ["winit"] }
 # The runtime's Bevy feature set plus windowing, so app-only and workspace builds share one Bevy build.

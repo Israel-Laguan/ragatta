@@ -35,6 +35,8 @@ pub struct ViewportRect(pub Option<egui::Rect>);
 
 pub struct Viewer<'a> {
     pub viewport: &'a mut Option<egui::Rect>,
+    /// Projection error, overlaid on the viewport.
+    pub error: Option<&'a str>,
 }
 
 impl TabViewer for Viewer<'_> {
@@ -50,7 +52,12 @@ impl TabViewer for Viewer<'_> {
 
     fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Tab) {
         match tab {
-            Tab::Viewport => *self.viewport = Some(ui.max_rect()),
+            Tab::Viewport => {
+                *self.viewport = Some(ui.max_rect());
+                if let Some(e) = self.error {
+                    ui.colored_label(egui::Color32::LIGHT_RED, e);
+                }
+            }
             other => {
                 ui.label(format!("{other:?}: coming in a later M-003 item"));
             }

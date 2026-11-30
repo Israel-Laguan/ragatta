@@ -4644,7 +4644,9 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "bevy_egui",
+ "clap",
  "egui_dock",
+ "ragatta-core",
  "ragatta-runtime",
 ]
 
