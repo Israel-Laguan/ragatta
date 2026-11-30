@@ -40,6 +40,7 @@ pub struct Viewer<'a> {
     /// Loader opacity (0 = hidden); the spinner shows while `loading`.
     pub overlay: f32,
     pub loading: bool,
+    pub hud: &'a mut crate::hud::Hud,
 }
 
 impl TabViewer for Viewer<'_> {
@@ -58,6 +59,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Viewport => {
                 let rect = ui.max_rect();
                 *self.viewport = Some(rect);
+                crate::hud::draw(ui, rect, self.hud);
                 if self.overlay > 0.0 {
                     // shortcut: a dim, not a blur (egui and Bevy have no ready-made blur for this); a post-process pass would do it.
                     let painter = ui.painter();

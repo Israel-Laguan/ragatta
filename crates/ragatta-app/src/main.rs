@@ -3,6 +3,7 @@
 
 mod camera;
 mod dock;
+mod hud;
 mod shell;
 mod viewport;
 
@@ -60,11 +61,12 @@ fn main() -> Result<(), String> {
         .add_plugins(EguiPlugin::default())
         .init_resource::<Dock>()
         .init_resource::<ViewportRect>()
+        .init_resource::<hud::Hud>()
         .insert_resource(LiveScene::new(state))
         .insert_resource(shell)
         .add_systems(Startup, setup)
         .add_systems(Update, (camera::input, camera::apply, viewport::sync).chain())
-        .add_systems(EguiPrimaryContextPass, (dock_ui, fit_camera_to_viewport).chain())
+        .add_systems(EguiPrimaryContextPass, (hud::compute, dock_ui, fit_camera_to_viewport).chain())
         .run();
     Ok(())
 }
@@ -93,6 +95,7 @@ fn dock_ui(
     mut rect: ResMut<ViewportRect>,
     mut live: ResMut<LiveScene>,
     mut shell: ResMut<Shell>,
+    mut hud: ResMut<hud::Hud>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
     rect.0 = None;
@@ -104,7 +107,7 @@ fn dock_ui(
     DockArea::new(&mut dock.0)
         .show_leaf_close_all_buttons(false)
         .show_leaf_collapse_buttons(false)
-        .show_inside(&mut root, &mut Viewer { viewport: &mut rect.0, error: live.error.as_deref(), overlay: shell.fade, loading: live.loading });
+        .show_inside(&mut root, &mut Viewer { viewport: &mut rect.0, error: live.error.as_deref(), overlay: shell.fade, loading: live.loading, hud: &mut hud });
     Ok(())
 }
 
