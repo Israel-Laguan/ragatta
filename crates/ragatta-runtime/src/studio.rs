@@ -259,6 +259,13 @@ impl Studio {
                     c.spawn((Mesh3d(wall), MeshMaterial3d(wall_m), Transform::from_xyz(0.0, 2.0, -4.5)));
                 });
             }
+            Some(a) if a.source_uri == "builtin:box" => {
+                // F-010: unit cube resting on y=0; the placement's scale is its size in metres (furniture stand-ins).
+                let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
+                world.spawn((tf, Visibility::default(), Projected)).with_children(|c| {
+                    c.spawn((Mesh3d(cube), MeshMaterial3d(wall_m), Transform::from_xyz(0.0, 0.5, 0.0)));
+                });
+            }
             Some(a) if !a.source_uri.starts_with("builtin:") => {
                 let path = a.source_uri.trim_start_matches('/').to_string();
                 // T-030: glTF textures are kept render-world only (no CPU copy after upload): -300 MB on the classroom, -1.3 GB with a 4k character, same PNG bytes.

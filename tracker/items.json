@@ -651,7 +651,8 @@
         "2026-11-29: Decision (owner): investigate next, with two options. (a) download separate pieces from Sketchfab (licence-filtered, attribution in the library and NOTICE, which needs owner approval before touching), or (b) minimal boxes standing in for table, window, floor and wall. Composition then uses known piece coordinates, which removes the guessing the merged model forced.",
         "2026-11-30: 2026-11-30: Going with minimal boxes. Split into F-010 (builtin:box runtime primitive), T-041 (ENV-BOX library entry, blocked on owner approval) and T-042 (seated-pose calibration render). Proposed layout: pl_room -> ENV-CLASSROOM-LOWPOLY (floor + back wall z=-4.5); desks 1.2x0.75x0.6 at z -2.2 / 2.6, benches 1.2x0.42x0.35 under the students at z -1.6 / 3.2, x -2.6; window box on the x=-4 side wall facing the sun. Students and cut cameras keep their coordinates. Dimensions are estimates until T-042.",
         "2026-11-30: 2026-11-30: Est. files touched: 2-10. docs/schemas/scene-manifest.example.json always. If placement ids stay (pl_room/pl_subject/pl_observer) the tests should be unchanged; if ids or the room asset break assertions: crates/ragatta-core/tests/{core,beats}.rs, crates/ragatta-cli/tests/{smoke,sequence,cucumber}.rs + features/cli.feature, crates/ragatta-api/tests/smoke.rs, crates/ragatta-runtime/tests/particles.rs, README.md.",
-        "2026-11-30: 2026-11-30: Planned PR: tracker/prs/pr-m4-boxes-character.md (branch m4-boxes-character)."
+        "2026-11-30: 2026-11-30: Planned PR: tracker/prs/pr-m4-boxes-character.md (branch m4-boxes-character).",
+        "2026-11-30: 2026-11-30: Layout validated in a scratch scene (needs ENV-BOX, T-041): pl_room -> ENV-CLASSROOM-LOWPOLY; per student bench + desk top + 2 desk sides rotated with the student (subject yaw -0.35, seat 0.42; observer yaw 0, seat 0.37); window wall at x -4.6..-4.5 from 4 boxes around an opening z -3.4..0.2, y 0.9..2.6, so the sun lights the room through it. 15 placements; students and cut cameras unchanged."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-30"
@@ -843,12 +844,13 @@
       "id": "F-010",
       "type": "feature",
       "title": "builtin:box primitive in the runtime: unit cube sized by placement scale, base on y=0, so scenes can compose furniture from boxes",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-004",
       "notes": [
         "Needed by T-034. Add a match arm in studio.rs spawn_placement next to builtin:room; honour mask passes like the room does. Test: a builtin:box placement renders, and is not the magenta unknown-asset capsule.",
         "2026-11-30: 2026-11-30: Est. files touched: 3-5. crates/ragatta-runtime/src/studio.rs (match arm), one runtime test (new or next to tests/particles.rs), possibly crates/ragatta-core/src/lib.rs (builtin handling), docs/architecture.md.",
-        "2026-11-30: 2026-11-30: Planned PR: tracker/prs/pr-m4-boxes-character.md (branch m4-boxes-character)."
+        "2026-11-30: 2026-11-30: Planned PR: tracker/prs/pr-m4-boxes-character.md (branch m4-boxes-character).",
+        "2026-11-30: 2026-11-30: Done. builtin:box arm in studio.rs (unit Cuboid, child at y 0.5 so the base sits on y=0, wall material, mask passes inherit the placement mask colour). Test tests/builtin_box.rs: deterministic repeat, box != empty, box != unknown-asset capsule, scale changes the render. AssetDef.source_uri doc lists both builtins. 3 files."
       ],
       "created": "2026-11-30",
       "updated": "2026-11-30"
@@ -871,12 +873,13 @@
       "id": "T-042",
       "type": "task",
       "title": "Calibrate the seated poses against box furniture: one side-on render to read the seat height and desk offset implied by the seated_* rootOffset, and the facing direction of the students",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-004",
       "notes": [
         "Needed by T-034 before the box layout is final. Use WGPU_ADAPTER_NAME=llvmpipe. Report measured numbers in a note.",
         "2026-11-30: 2026-11-30: Est. files touched: 0-1. Measurements go in a tracker note; optionally a docs line. Renders stay out of the repo.",
-        "2026-11-30: 2026-11-30: Planned PR: tracker/prs/pr-m4-boxes-character.md (branch m4-boxes-character)."
+        "2026-11-30: 2026-11-30: Planned PR: tracker/prs/pr-m4-boxes-character.md (branch m4-boxes-character).",
+        "2026-11-30: 2026-11-30: Done. Side-on llvmpipe renders (camera +X, 120 mm, 25 cm box ruler, ~199 px/m at the student, +/-3 cm). Both students FACE +Z at rot 0 (front render shows the face), not -Z as first assumed. CHAR-STUDENT-A seated_sketching: seat (buttocks) y 0.37, knee y 0.55 z +0.48, hands y ~0.85 z +0.3..+0.48, feet on the floor z +0.55..+0.70, back z -0.08. CHAR-STUDENT-B seated_chin_on_right_palm: seat y 0.42, knee y 0.57 z +0.53, elbow y ~0.88 z +0.2, feet z +0.45..+0.68. Consequence: a solid 0.75 m desk box clips the knees, so the desk is a 0.04 m top at y 0.76 on two side panels at x +/-0.48, depth z +0.275..+0.825; bench 0.5 x seat_h x 0.35 centred z -0.03. Scratch scene with this layout rendered from CUT-01/CUT-02 and an overview: no visible clipping. 0 repo files."
       ],
       "created": "2026-11-30",
       "updated": "2026-11-30"
