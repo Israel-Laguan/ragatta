@@ -1,12 +1,13 @@
 //! Timeline beats: effects that run over a frame range of a cut, on top of the start/end interpolation.
 //!
 //! A beat is active for `startFrame <= frame <= endFrame` (inclusive) and has no effect outside that range, so a frame outside every
-//! beat renders exactly like the same cut without beats. Three kinds are typed (`light`, `camera_shake`, `placement_path`). Any other
-//! `kind` (the planned `particles` included) is kept as raw JSON so a manifest written by a newer version round-trips untouched.
+//! beat renders exactly like the same cut without beats. Four kinds are typed (`light`, `camera_shake`, `placement_path`, `particles`). Any other
+//! `kind` is kept as raw JSON so a manifest written by a newer version round-trips untouched.
 //!
 //! Everything here is pure and wall-clock free: camera shake is a hash of (cut seed, beat id, sample index), never a thread RNG.
 
 use crate::model::{CameraDef, LightDef, Placement};
+use crate::particles::{Emitter, MAX_LIVE, Particle};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -63,9 +64,46 @@ pub enum KnownBeat {
         #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
         extra: serde_json::Map<String, Value>,
     },
+    /// A burst of seeded particles from `origin`, flying out in random directions (see `particles.rs`). They exist only inside the
+    /// frame range, so the frames outside it match the cut without the beat.
+    #[serde(rename_all = "camelCase")]
+    Particles {
+        id: String,
+        start_frame: u32,
+        end_frame: u32,
+        origin: [f32; 3],
+        #[serde(default = "d_rate")]
+        rate_per_sec: f32,
+        #[serde(default = "d_one")]
+        lifetime_sec: f32,
+        #[serde(default = "d_one")]
+        speed_m_s: f32,
+        /// Vertical acceleration in m/s² (negative falls).
+        #[serde(default, rename = "gravityMps2")]
+        gravity_m_s2: f32,
+        #[serde(default = "d_size")]
+        size_m: f32,
+        #[serde(default = "d_white")]
+        color_hex: String,
+        #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
+        extra: serde_json::Map<String, Value>,
+    },
 }
 
-const KNOWN_KINDS: [&str; 3] = ["light", "camera_shake", "placement_path"];
+fn d_rate() -> f32 {
+    30.0
+}
+fn d_one() -> f32 {
+    1.0
+}
+fn d_size() -> f32 {
+    0.05
+}
+fn d_white() -> String {
+    "#ffffff".into()
+}
+
+const KNOWN_KINDS: [&str; 4] = ["light", "camera_shake", "placement_path", "particles"];
 
 impl CutBeat {
     pub fn id(&self) -> Option<&str> {
@@ -118,7 +156,7 @@ fn rgb_hex(c: [f32; 3]) -> String {
 }
 
 /// Deterministic value in [-1, 1] from the cut seed, the beat id, an axis and a sample index (splitmix64 finaliser).
-fn noise(seed: u64, id: &str, axis: u64, n: i64) -> f32 {
+pub(crate) fn noise(seed: u64, id: &str, axis: u64, n: i64) -> f32 {
     let name = id.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
     let mut z = seed ^ name ^ axis.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ (n as u64).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -153,7 +191,7 @@ fn along(points: &[[f32; 3]], mut dist: f32) -> [f32; 3] {
 impl KnownBeat {
     pub fn id(&self) -> &str {
         match self {
-            KnownBeat::Light { id, .. } | KnownBeat::CameraShake { id, .. } | KnownBeat::PlacementPath { id, .. } => id,
+            KnownBeat::Light { id, .. } | KnownBeat::CameraShake { id, .. } | KnownBeat::PlacementPath { id, .. } | KnownBeat::Particles { id, .. } => id,
         }
     }
 
@@ -161,7 +199,8 @@ impl KnownBeat {
         match self {
             KnownBeat::Light { start_frame, end_frame, .. }
             | KnownBeat::CameraShake { start_frame, end_frame, .. }
-            | KnownBeat::PlacementPath { start_frame, end_frame, .. } => (*start_frame, *end_frame),
+            | KnownBeat::PlacementPath { start_frame, end_frame, .. }
+            | KnownBeat::Particles { start_frame, end_frame, .. } => (*start_frame, *end_frame),
         }
     }
 
@@ -195,6 +234,20 @@ impl KnownBeat {
             KnownBeat::PlacementPath { waypoints, speed_m_s, .. } => {
                 if waypoints.is_empty() || waypoints.iter().any(|w| !finite(w)) || !speed_m_s.is_finite() || *speed_m_s < 0.0 {
                     return Err(format!("beat `{id}`: needs finite waypoints (at least one) and a speed of 0 or more"));
+                }
+            }
+            KnownBeat::Particles { origin, rate_per_sec, lifetime_sec, speed_m_s, gravity_m_s2, size_m, color_hex, .. } => {
+                let ok = finite(origin) && finite(&[*rate_per_sec, *lifetime_sec, *speed_m_s, *gravity_m_s2, *size_m]);
+                if !ok || *rate_per_sec <= 0.0 || *lifetime_sec <= 0.0 || *speed_m_s < 0.0 || *size_m <= 0.0 {
+                    return Err(format!(
+                        "beat `{id}`: origin and numbers must be finite; ratePerSec, lifetimeSec and sizeM above 0, speedMetersPerSec not negative"
+                    ));
+                }
+                if rate_per_sec * lifetime_sec > MAX_LIVE {
+                    return Err(format!("beat `{id}`: ratePerSec * lifetimeSec must not exceed {MAX_LIVE} live particles"));
+                }
+                if hex_rgb(color_hex).is_none() {
+                    return Err(format!("beat `{id}`: colorHex must be `#rrggbb`"));
                 }
             }
         }
@@ -244,7 +297,26 @@ impl KnownBeat {
                 let Some(p) = placements.get_mut(placement_id) else { return };
                 p.transform.pos = along(waypoints, speed_m_s * local as f32 / fps);
             }
+            // Spawns no scene change; `emit` adds the particles.
+            KnownBeat::Particles { .. } => {}
         }
+    }
+
+    /// Adds the particles of a `particles` beat live at `frame` (none outside its range or for other kinds).
+    pub fn emit(&self, frame: u32, fps: f32, seed: u64, out: &mut Vec<Particle>) {
+        let KnownBeat::Particles { id, origin, rate_per_sec, lifetime_sec, speed_m_s, gravity_m_s2, size_m, color_hex, .. } = self else { return };
+        let (start, end) = self.range();
+        let Some(color) = hex_rgb(color_hex).filter(|_| (start..=end).contains(&frame)) else { return };
+        let e = Emitter {
+            origin: *origin,
+            rate_per_sec: *rate_per_sec,
+            lifetime_sec: *lifetime_sec,
+            speed_m_s: *speed_m_s,
+            gravity_m_s2: *gravity_m_s2,
+            size_m: *size_m,
+            color,
+        };
+        e.sample(seed, id, (frame - start) as f32 / fps, (end - start) as f32 / fps, out);
     }
 }
 
@@ -255,7 +327,7 @@ mod tests {
 
     #[test]
     fn unknown_kinds_round_trip_byte_for_byte_and_known_kinds_parse() {
-        let raw = json!([{ "kind": "particles", "id": "p1", "startFrame": 2, "extra": { "n": [1, 2] } }, { "kind": "light", "id": "l", "startFrame": 0, "endFrame": 3, "lightId": "key", "intensity": [1.0, 2.0] }]);
+        let raw = json!([{ "kind": "sparkle", "id": "p1", "startFrame": 2, "extra": { "n": [1, 2] } }, { "kind": "light", "id": "l", "startFrame": 0, "endFrame": 3, "lightId": "key", "intensity": [1.0, 2.0] }]);
         let beats: Vec<CutBeat> = serde_json::from_value(raw.clone()).unwrap();
         assert!(matches!(beats[0], CutBeat::Unknown(_)) && matches!(beats[1], CutBeat::Known(KnownBeat::Light { .. })));
         assert_eq!(serde_json::to_value(&beats).unwrap(), raw);

@@ -3733,6 +3733,7 @@ dependencies = [
  "image",
  "ragatta-capture",
  "ragatta-core",
+ "serde_json",
  "tempfile",
 ]
 

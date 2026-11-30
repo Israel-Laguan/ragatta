@@ -83,6 +83,7 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
     for beat in &cut.beats {
         if let CutBeat::Known(b) = beat {
             b.apply(frame, fps, cut.deterministic_seed, &mut s.active_camera, &mut scene.lights, &mut scene.placements);
+            b.emit(frame, fps, cut.deterministic_seed, &mut s.particles);
         }
     }
     Ok(s)

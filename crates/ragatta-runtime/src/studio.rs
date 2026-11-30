@@ -31,6 +31,7 @@ mod bind;
 mod cel;
 mod clip;
 mod gltf_apply;
+mod particles;
 mod util;
 
 use gltf_apply::PendingGltf;
@@ -219,6 +220,9 @@ impl Studio {
 
         for p in state.effective_placements().into_iter().filter(|p| p.visible) {
             self.spawn_placement(state.library.get(&p.asset_id), &p, req.pass)?;
+        }
+        if !mask {
+            particles::spawn(self.world(), &state.particles, Vec3::from(cam.pos));
         }
         Ok(target)
     }

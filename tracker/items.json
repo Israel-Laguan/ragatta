@@ -753,10 +753,11 @@
       "id": "F-009",
       "type": "feature",
       "title": "C1 Particle beat on the backend C0 chooses, plus an example",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-004",
       "notes": [
-        "2026-11-29: Depends on S-005 and T-038."
+        "2026-11-29: Depends on S-005 and T-038.",
+        "2026-11-29: Shipped on the CPU backend chosen by S-005. KnownBeat::Particles (origin, ratePerSec, lifetimeSec, speedMetersPerSec, gravityMps2, sizeM, colorHex) in beat.rs; emitter in ragatta-core/src/particles.rs is a pure function of (cut seed, beat id, time), so a frame never replays earlier frames. state_at fills AppState.particles (serde-skipped); runtime draws camera-facing unlit quads (studio/particles.rs, one mesh, one material per colour). Tests: core unit + beats.rs (range, seed, validation), runtime tests/particles.rs on llvmpipe (frame differs while active, matches the no-beat render before and after). Example: docs/schemas/particles-beat.example.json. Cost: no new crates, so no build-time or dependency change measured (serde_json is a runtime dev-dependency only). Behaviour change: kind particles is now validated (was stored raw), so a particles beat missing origin or startFrame/endFrame is rejected. Limits: pbr pass only (not in mask or depth, so the cel outline ignores them); opaque quads, no sorting or soft edges; particles die at endFrame; camera roll ignored for billboarding; live count capped at 5000 (rate x lifetime); not run on the Intel iGPU; output not eyeballed, only hashed."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-29"

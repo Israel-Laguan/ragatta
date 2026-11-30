@@ -4,6 +4,7 @@ pub mod beat;
 pub mod diff;
 pub mod history;
 pub mod model;
+pub mod particles;
 pub mod policy;
 pub mod sequence;
 
@@ -11,6 +12,7 @@ pub use beat::{CutBeat, KnownBeat};
 pub use diff::{Diff, ReconcileError, SideEffect, reconcile};
 pub use history::History;
 pub use model::*;
+pub use particles::Particle;
 pub use policy::{PressureLevel, ResourceBlockReason, ResourcePolicy, ResourceSnapshot};
 pub use sequence::state_at;
 

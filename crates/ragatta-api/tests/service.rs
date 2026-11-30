@@ -153,7 +153,7 @@ fn beats_are_edited_through_the_service_and_change_the_rendered_frames() {
     assert_eq!((x[0], x[2]), (0.0, 2.0), "frames outside the beat are unchanged");
     assert_ne!(x[1], 1.0, "the shaken frame moved off the interpolated 1.0");
     assert_eq!(
-        svc.upsert_beat("CUT-A".into(), json!({ "kind": "particles", "id": "p" })).unwrap()["beats"].as_array().unwrap().len(),
+        svc.upsert_beat("CUT-A".into(), json!({ "kind": "sparkle", "id": "p" })).unwrap()["beats"].as_array().unwrap().len(),
         2,
         "unknown kinds are stored"
     );

@@ -416,6 +416,9 @@ pub struct AppState {
     /// Live Photo-Mode camera (free-move or synced to a Cut anchor).
     pub active_camera: CameraDef,
     pub render_pass: RenderPassMode,
+    /// Particles live at the rendered frame; filled by `state_at` from `particles` beats, never saved.
+    #[serde(skip)]
+    pub particles: Vec<crate::particles::Particle>,
 }
 
 impl AppState {
