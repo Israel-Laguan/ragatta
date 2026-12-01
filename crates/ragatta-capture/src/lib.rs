@@ -2,6 +2,8 @@
 //! so `ragatta-api` and tests can compile and run without building the renderer.
 
 pub mod blob;
+pub mod ingest;
+pub mod sheet;
 
 use ragatta_core::{AppState, RenderPassMode};
 use serde::{Deserialize, Serialize};

@@ -1,4 +1,4 @@
-//! `cuts --sheet`: contact sheet of every cut (start | end) as `contact-sheet.png` + `contact-sheet.html`.
+//! Contact sheet (CLI `cuts --sheet`, the app's Photo tab) of every cut (start | end) as `contact-sheet.png` + `contact-sheet.html`.
 //! The PNG has no text (no font dependency); the HTML carries the labels.
 
 use image::{Rgba, RgbaImage, imageops};

@@ -84,8 +84,15 @@ impl ResourcePolicy {
             (total, total)
         };
         match diff {
-            Diff::ImportAsset { asset } => Some(bytes(asset, false)),
-            Diff::AddPlacement { scene_id, placement } => {
+            // Re-importing the same content (an Inspector edit) loads no new geometry or textures.
+            Diff::ImportAsset { asset } => Some(bytes(asset, state.library.get(&asset.id).is_some_and(|old| old.content_hash == asset.content_hash))),
+            // Editing a placement in place (same id, same asset) loads nothing new: no estimate, like UpdateTransform.
+            Diff::UpsertPlacement { scene_id, placement }
+                if state.scenes.get(scene_id).and_then(|s| s.placements.get(&placement.id)).is_some_and(|p| p.asset_id == placement.asset_id) =>
+            {
+                None
+            }
+            Diff::AddPlacement { scene_id, placement } | Diff::UpsertPlacement { scene_id, placement } => {
                 let asset = state.library.get(&placement.asset_id)?;
                 let resident = state.scenes.get(scene_id).is_some_and(|s| s.placements.values().any(|p| p.asset_id == placement.asset_id));
                 Some(bytes(asset, resident))

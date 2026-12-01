@@ -21,6 +21,7 @@ cargo run -p ragatta-cli -- photo --scene docs/schemas/scene-manifest.example.js
 
 cargo run -p ragatta-api -- --rest 127.0.0.1:7878 --scene docs/schemas/scene-manifest.example.json   # REST
 cargo run -p ragatta-api -- --mcp-stdio --scene docs/schemas/scene-manifest.example.json            # MCP
+cargo run -p ragatta-app -- --scene docs/schemas/scene-manifest.example.json                        # desktop app
 ```
 
 The library lives in `assets/library.json`. Render passes: `pbr`, `mask`, `depth` (16-bit grey PNG, near white, linear over 30 m) and `cel` (two-tone shade + outline, composed on the CPU from the pbr, depth and mask renders: about 1.5x the time of `pbr` on llvmpipe, about the same on an Intel iGPU).
@@ -46,6 +47,7 @@ Frame sequences: `ragatta-cli sequence --scene <manifest> --cut CUT-01 --pass ce
 | --- | --- |
 | [docs/proposal.md](docs/proposal.md) | Vision, native Linux Rust rationale, `Create3D` extraction plan, and phased roadmap. |
 | [docs/architecture.md](docs/architecture.md) | Cargo workspace (`ragatta-core`, `ragatta-bus`, `ragatta-sysmon`, `ragatta-runtime`, `ragatta-api`, `ragatta-app`, `ragatta-cli`), `State + Diff + reconcile()`, Runtime Directors, and Linux PSI/VRAM governance. |
+| [docs/app.md](docs/app.md) | The desktop app: layout, panels, viewport controls and limits. |
 | [docs/ai-api.md](docs/ai-api.md) | **MCP Tools & Local REST API** specification for AI-driven scene composition, camera movement, and photo-mode capture. |
 | [docs/references.md](docs/references.md) | Evaluated Rust & 3D ecosystem references (`Create3D`, `super-terrain`, `Pascal`, `awplanet`, Bevy/wgpu/MCP crates). |
 | [docs/schemas/scene-manifest.example.json](docs/schemas/scene-manifest.example.json) | Example Ragatta scene manifest demonstrating library placements, optical cameras, cuts, and photo-mode capture settings. |

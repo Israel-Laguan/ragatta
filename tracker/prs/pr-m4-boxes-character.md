@@ -1,4 +1,4 @@
-# PR #6: m4-boxes-character (open)
+# PR #6: m4-boxes-character (merged 2026-11-30)
 
 Closes the remaining M-004 work: box-built classroom, a replacement walking character and opt-in MCP HTTPS.
 

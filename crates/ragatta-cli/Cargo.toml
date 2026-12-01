@@ -8,11 +8,12 @@ license.workspace = true
 [dependencies]
 ragatta-core.workspace = true
 ragatta-runtime.workspace = true
+ragatta-capture.workspace = true
 serde_json.workspace = true
 clap.workspace = true
-image = { version = "0.25", default-features = false, features = ["png"] }
 
 [dev-dependencies]
+image.workspace = true
 cucumber = "0.23.0"
 serde_json.workspace = true
 tempfile.workspace = true

@@ -1,0 +1,179 @@
+//! Live viewport: the runtime's `AppState` projection, re-run in the app's own world whenever the state changes.
+//! F-013: every edit goes through `ragatta-bus` (resource policy, history, log), as MCP/REST edits do.
+
+use bevy::prelude::*;
+use ragatta_bus::DiffBus;
+use ragatta_core::{AppState, Diff};
+use ragatta_runtime::live::{Resident, apply_ready_gltfs, project};
+use std::path::Path;
+
+/// Frames the loader stays up after the projection finishes, while Bevy compiles the new meshes' pipelines (they pop in otherwise).
+// shortcut: a frame count, not a pipeline-cache check; raise it (or query the render world) if objects still pop in.
+const SETTLE_FRAMES: u32 = 15;
+/// A glTF placement still not ready after this long (e.g. a `sourceNode` the file does not contain) is reported and
+/// stops blocking the UI. The headless capture bounds the same wait by frame count.
+const READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The app's `AppState` and projection bookkeeping. `state` is the bus state plus any camera navigation not yet committed.
+#[derive(Resource)]
+pub struct LiveScene {
+    pub state: AppState,
+    /// Set after each dispatch: the next frame re-projects.
+    pub dirty: bool,
+    /// glTF placements spawned but not yet posed/materialised.
+    pending: bool,
+    /// The last projection error, shown in the UI; cleared by the next successful projection.
+    pub error: Option<String>,
+    /// A scene load (startup or Open) whose projection has not finished: the UI shows the loader and blocks edits.
+    pub loading: bool,
+    settle: u32,
+    pending_since: Option<std::time::Instant>,
+    /// Past READY_TIMEOUT: the UI is unblocked, but pending placements are still polled and applied if they arrive.
+    timed_out: bool,
+    resident: Resident,
+    bus: DiffBus,
+}
+
+impl LiveScene {
+    pub fn new(state: AppState) -> Self {
+        Self {
+            bus: DiffBus::new(state.clone()),
+            state,
+            dirty: true,
+            pending: false,
+            error: None,
+            loading: true,
+            settle: SETTLE_FRAMES,
+            pending_since: None,
+            timed_out: false,
+            resident: Resident::default(),
+        }
+    }
+
+    /// Applies `diff` through the bus. Camera navigation since the last edit is committed first as one `SetActiveCamera`,
+    /// so orbiting never floods the undo history; Undo/Redo skip that and so also revert uncommitted navigation.
+    pub fn dispatch(&mut self, diff: Diff) -> Result<(), String> {
+        let snapshot = ragatta_sysmon::sample();
+        let undo_redo = matches!(diff, Diff::Undo | Diff::Redo);
+        let load = matches!(diff, Diff::LoadScene { .. });
+        let camera = self.state.active_camera.clone();
+        let result = if !undo_redo && camera != self.bus.state().active_camera {
+            self.bus.dispatch(Diff::SetActiveCamera { camera }, &snapshot).and_then(|_| self.bus.dispatch(diff, &snapshot))
+        } else {
+            self.bus.dispatch(diff, &snapshot)
+        };
+        // shortcut: every edit re-projects the whole scene (residency keeps glTFs loaded); diff by SideEffect if edits feel slow.
+        (self.state, self.dirty) = (self.bus.state(), true);
+        self.loading |= load && result.is_ok();
+        result.map(|_| ()).map_err(|e| e.to_string())
+    }
+
+    /// Writes the active scene as a manifest (the format `load_scene_file` reads).
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        let scene = self.state.active_scene().ok_or("no scene loaded")?;
+        let json = serde_json::to_string_pretty(scene).map_err(|e| e.to_string())?;
+        std::fs::write(path, json + "\n").map_err(|e| format!("{}: {e}", path.display()))
+    }
+}
+
+/// Exclusive: projection spawns and despawns entities and reads assets directly.
+pub fn sync(world: &mut World) {
+    world.resource_scope(|world, mut live: Mut<LiveScene>| {
+        let live = &mut *live;
+        if live.dirty {
+            live.dirty = false;
+            match project(world, &mut live.resident, &live.state) {
+                // Every projection settles again, even one with nothing left to load.
+                Ok(()) => {
+                    (live.pending, live.error, live.settle) = (true, None, SETTLE_FRAMES);
+                    (live.pending_since, live.timed_out) = (Some(std::time::Instant::now()), false);
+                }
+                Err(e) => live.error = Some(e.to_string()),
+            }
+        }
+        if live.pending {
+            match apply_ready_gltfs(world) {
+                Ok(done) => live.pending = !done,
+                // The failed placement stops being pending; keep polling so the others still finish.
+                Err(e) => live.error = Some(e.to_string()),
+            }
+            if live.pending && !live.timed_out && live.pending_since.is_some_and(|t| t.elapsed() > READY_TIMEOUT) {
+                live.timed_out = true;
+                // An asset error already reported for this projection is the more useful message.
+                live.error.get_or_insert_with(|| format!("some glTF placements were not ready after {} s (missing sourceNode?)", READY_TIMEOUT.as_secs()));
+            }
+        }
+        // Done (or failed): every placement is posed and materialised; the loader goes after the settle frames.
+        let waiting = live.dirty || (live.pending && !live.timed_out);
+        if waiting {
+            live.settle = SETTLE_FRAMES;
+        } else {
+            live.settle = live.settle.saturating_sub(1);
+        }
+        live.loading &= waiting || live.settle > 0;
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ragatta_core::{RenderPassMode, load_scene_file};
+
+    const EXAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/schemas/scene-manifest.example.json");
+
+    fn loaded() -> LiveScene {
+        let mut live = LiveScene::new(AppState::default());
+        live.dispatch(Diff::LoadScene { scene: load_scene_file(Path::new(EXAMPLE)).unwrap() }).unwrap();
+        live
+    }
+
+    #[test]
+    fn navigation_is_committed_once_before_the_next_edit_and_undo_walks_back() {
+        let mut live = loaded();
+        let start = live.state.active_camera.clone();
+        live.state.active_camera.pos[0] += 1.0; // two frames of navigation, no dispatch
+        live.state.active_camera.pos[0] += 1.0;
+        let moved = live.state.active_camera.clone();
+        live.dispatch(Diff::SetRenderPass { pass: RenderPassMode::Depth }).unwrap();
+        assert_eq!((live.state.render_pass, &live.state.active_camera), (RenderPassMode::Depth, &moved));
+        live.dispatch(Diff::Undo).unwrap();
+        assert_eq!((live.state.render_pass, &live.state.active_camera), (RenderPassMode::CelOutline, &moved), "undo the edit first");
+        live.dispatch(Diff::Undo).unwrap();
+        assert_eq!(live.state.active_camera, start, "then the navigation, as one step");
+        live.dispatch(Diff::Redo).unwrap();
+        assert_eq!(live.state.active_camera, moved);
+    }
+
+    #[test]
+    fn only_scene_loads_raise_the_loader() {
+        let mut live = loaded();
+        assert!(live.loading, "a load shows the loader until sync finishes it");
+        live.loading = false; // as sync does once the projection is done
+        live.dispatch(Diff::SetRenderPass { pass: RenderPassMode::Depth }).unwrap();
+        assert!(!live.loading, "ordinary edits re-project without the loader");
+        let mut bad = load_scene_file(Path::new(EXAMPLE)).unwrap();
+        bad.cuts[0].start.camera.focal_length_mm = -1.0;
+        assert!(live.dispatch(Diff::LoadScene { scene: bad }).is_err());
+        assert!(!live.loading, "a rejected load does not block the UI");
+    }
+
+    #[test]
+    fn a_rejected_edit_reports_and_keeps_the_state() {
+        let mut live = loaded();
+        let before = live.state.clone();
+        let mut bad = live.state.active_camera.clone();
+        bad.focal_length_mm = -1.0;
+        assert!(live.dispatch(Diff::SetActiveCamera { camera: bad }).is_err());
+        assert_eq!(live.state, before);
+    }
+
+    #[test]
+    fn save_writes_a_manifest_that_loads_back_identical() {
+        let live = loaded();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scene.json");
+        live.save(&path).unwrap();
+        assert_eq!(&load_scene_file(&path).unwrap(), live.state.active_scene().unwrap());
+        assert!(LiveScene::new(AppState::default()).save(&path).is_err(), "nothing to save without a scene");
+    }
+}

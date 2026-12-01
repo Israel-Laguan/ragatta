@@ -1,0 +1,25 @@
+[package]
+name = "ragatta-app"
+description = "Native Linux desktop UI: Asset Studio, Scene Compositor and Photo-Mode HUD (bevy_egui + egui_dock)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ragatta-core.workspace = true
+ragatta-bus.workspace = true
+ragatta-capture.workspace = true
+ragatta-sysmon.workspace = true
+serde_json.workspace = true
+clap.workspace = true
+# `winit`: the runtime's headless capture world switches winit off when this app compiles it into Bevy.
+ragatta-runtime = { workspace = true, features = ["winit"] }
+# The runtime's Bevy feature set plus windowing, so app-only and workspace builds share one Bevy build.
+# X11 and Wayland are both loaded at runtime (dlopen).
+bevy = { version = "0.20", default-features = false, features = ["std", "default_app", "jpeg", "gltf_animation", "bevy_render", "bevy_core_pipeline", "bevy_pbr", "bevy_gltf", "bevy_light", "bevy_camera", "bevy_color", "bevy_image", "bevy_mesh", "bevy_shader", "bevy_material", "bevy_window", "bevy_world_serialization", "bevy_mikktspace", "morph", "png", "tonemapping_luts", "ktx2", "zstd_rust", "bevy_winit", "x11", "wayland"] }
+# bevy_egui 0.43 and egui_dock 0.21 both target egui 0.36 (egui_dock 0.22 needs egui 0.37).
+bevy_egui = { version = "0.43", default-features = false, features = ["render", "default_fonts"] }
+egui_dock = "0.21"
+
+[dev-dependencies]
+tempfile.workspace = true

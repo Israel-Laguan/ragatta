@@ -30,14 +30,16 @@
       "id": "M-003",
       "type": "milestone",
       "title": "M3: Desktop app (ragatta-app), after M4",
-      "status": "backlog",
+      "status": "done",
       "milestone": null,
       "notes": [
         "Phase 3 in docs/proposal.md.",
-        "2026-11-29: Now follows M-004 (owner decision), so the UI is built on the finished runtime and API."
+        "2026-11-29: Now follows M-004 (owner decision), so the UI is built on the finished runtime and API.",
+        "2026-11-30: Est. 35-52 files depending on the viewport approach; likely 2 PRs (see tracker/prs/pr-m3-app-shell.md).",
+        "2026-11-30: PR-ready: all of F-003 (F-011..F-016) on branch m3-app-shell, 34 files against main (30 code/doc/CI + 4 tracker)."
       ],
       "created": "2026-11-29",
-      "updated": "2026-11-29"
+      "updated": "2026-11-30"
     },
     {
       "id": "T-001",
@@ -169,12 +171,16 @@
     {
       "id": "F-003",
       "type": "feature",
-      "title": "ragatta-app: Asset Studio and Scene Compositor UI (framework follows the S-001 decision)",
-      "status": "backlog",
+      "title": "ragatta-app: Asset Studio and Scene Compositor UI (bevy_egui + egui_dock per docs/architecture.md; split into F-011..F-016)",
+      "status": "done",
       "milestone": "M-003",
-      "notes": [],
+      "notes": [
+        "2026-11-30: Est. files touched for all of M-003: 40-52 (windowed Bevy + bevy_egui + egui_dock, per docs/architecture.md) or 35-46 (egui shell showing frames from the headless CaptureEngine), incl. ~4 mechanical. Breakdown and proposed 2-PR split in tracker/prs/pr-m3-app-shell.md. Viewport approach to be decided before the first PR.",
+        "2026-11-30: Owner decision: option A (windowed Bevy + bevy_egui + egui_dock, per docs/architecture.md), one PR of up to ~52 files. Versions that fit Bevy 0.20.1: bevy_egui 0.43.1 (egui 0.36) + egui_dock 0.21 (egui 0.36; 0.22 needs egui 0.37). Split into F-011..F-016.",
+        "2026-11-30: Done via F-011..F-016 (PR m3-app-shell)."
+      ],
       "created": "2026-11-29",
-      "updated": "2026-11-29"
+      "updated": "2026-11-30"
     },
     {
       "id": "F-004",
@@ -440,14 +446,15 @@
       "id": "M-004",
       "type": "milestone",
       "title": "M4: Functionality (immediate goal): timeline/beats and frame sequences, clip playback, particles, MCP over HTTP, resource governance, polish",
-      "status": "backlog",
+      "status": "done",
       "milestone": null,
       "notes": [
         "2026-11-29: Phase 3 and infrastructure work deferred until after M3.",
-        "2026-11-29: Pulled ahead of M-003 by owner decision: build the functionality first, then the desktop app on top. Plan: docs/plan-m4.md."
+        "2026-11-29: Pulled ahead of M-003 by owner decision: build the functionality first, then the desktop app on top. Plan: docs/plan-m4.md.",
+        "2026-11-30: Closed: every M-004 item is done or dropped (PR #6 merged 2026-11-30); T-027 moved out (blocked indefinitely, not M-004 work)."
       ],
       "created": "2026-11-29",
-      "updated": "2026-11-29"
+      "updated": "2026-11-30"
     },
     {
       "id": "T-023",
@@ -520,12 +527,12 @@
       "type": "task",
       "title": "Own renderer (wgpu + gltf, replacing Bevy): blocked indefinitely; Bevy 0.20 with S-004 config A is the decision",
       "status": "blocked",
-      "milestone": "M-004",
+      "milestone": null,
       "notes": [
         "Decision 2026-11-29: keep Bevy. Revisit only if F-001/F-002 fight Bevy's render graph, or build time/deps start to hurt. Then run a 3-5 day spike (posed character, shadow, pbr + mask) measured like S-002/S-004. Estimate 2-4 weeks for parity (unmeasured). See docs/spikes/004-bevy-tuning.md."
       ],
       "created": "2026-11-29",
-      "updated": "2026-11-29"
+      "updated": "2026-11-30"
     },
     {
       "id": "T-028",
@@ -885,6 +892,279 @@
         "2026-11-30: Planned PR: tracker/prs/pr-m4-boxes-character.md (branch m4-boxes-character).",
         "2026-11-30: Done. Side-on llvmpipe renders (camera +X, 120 mm, 25 cm box ruler, ~199 px/m at the student, +/-3 cm). Both students FACE +Z at rot 0 (front render shows the face), not -Z as first assumed. CHAR-STUDENT-A seated_sketching: seat (buttocks) y 0.37, knee y 0.55 z +0.48, hands y ~0.85 z +0.3..+0.48, feet on the floor z +0.55..+0.70, back z -0.08. CHAR-STUDENT-B seated_chin_on_right_palm: seat y 0.42, knee y 0.57 z +0.53, elbow y ~0.88 z +0.2, feet z +0.45..+0.68. Consequence: a solid 0.75 m desk box clips the knees, so the desk is a 0.04 m top at y 0.76 on two side panels at x +/-0.48, depth z +0.275..+0.825; bench 0.5 x seat_h x 0.35 centred z -0.03. Scratch scene with this layout rendered from CUT-01/CUT-02 and an overview: no visible clipping. 0 repo files."
       ],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-011",
+      "type": "feature",
+      "title": "ragatta-app scaffold: windowed Bevy 0.20 app with bevy_egui 0.43 + egui_dock 0.21 dock layout, workspace member, CI build",
+      "status": "done",
+      "milestone": "M-003",
+      "notes": [
+        "Part of F-003. Est. 4-5 files (crate Cargo.toml, main.rs, root Cargo.toml if workspace deps, Cargo.lock, ci.yml).",
+        "2026-11-30: Done. crates/ragatta-app: Bevy window + bevy_egui 0.43 (render, default_fonts only) + egui_dock 0.21; dock Library | Viewport (+ Cuts/Photo below) | Outliner/Inspector; the scene camera's viewport follows the Viewport tab (checked on X11 with a temporary cube, also after resizing 1280x720 -> 900x600). Feature unification put bevy_winit into the headless runtime and its render thread panicked creating a winit event loop (cli cucumber failures); fixed with a runtime 'winit' feature (set by the app) that disables WinitPlugin in the capture world. No CI change: the renderer job's --workspace clippy/test builds the app; winit's X11/Wayland are dlopen'd. Cost: the unified Bevy rebuild took ~5.5 GB of disk (14 GB -> 8.5 GB free). Tests 119 passed / 0 failed (+1 dock layout test). Files: app Cargo.toml, main.rs, dock.rs, runtime Cargo.toml, studio.rs, Cargo.lock."
+      ],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-012",
+      "type": "feature",
+      "title": "Live viewport: reuse the runtime's AppState projection in the windowed app (respawn on state change, not per capture), orbit/fly Photo-Mode camera input",
+      "status": "done",
+      "milestone": "M-003",
+      "notes": [
+        "Part of F-003. Est. 5-7 files (runtime studio.rs split into a reusable projection, lib.rs exports, app viewport + camera modules, test).",
+        "2026-11-30: Done. Runtime: scene projection split out of Studio::rebuild into clear_projected/spawn_content (capture keeps camera-before-content order; CUT-01/CUT-02 836x470 llvmpipe hashes unchanged, 722218be/c1de4192); public ragatta_runtime::live::{project, apply_ready_gltfs, Resident}. App: LiveScene resource (AppState + dirty flag), exclusive sync system re-projects on change and finishes glTF placements over later frames; scene camera follows AppState.active_camera (pos, target, roll, focal); viewport input: left drag orbit, right/middle drag pan, scroll dolly, WASD/QE fly (Shift faster), only with the cursor over the Viewport tab; --library/--scene args; projection errors shown in the viewport. Checked on X11: the example opens at the CUT-01 camera matching the capture, and a drag + scroll moves it. 3 camera math tests; workspace 122 passed / 0 failed. Files: runtime lib.rs, studio.rs, gltf_apply.rs; app Cargo.toml, main.rs, dock.rs, camera.rs, viewport.rs, Cargo.lock.",
+        "2026-11-30: Correction: the earlier 'a drag + scroll moves it' check was not a real drag. xdotool's pointer warp into the viewport landed in the press frame and was read as drag motion (that is also a real bug, fixed in F-013: motion on the frame a button goes down is ignored). Synthetic drags afterwards never reached the app (cursor stayed put during the implicit grab), so mouse orbit/pan/dolly is verified only by the camera math unit tests, not end-to-end. Needs a manual check with a real mouse.",
+        "2026-11-30: Follow-up (owner request): viewport HUD in crates/ragatta-app/src/hud.rs. Bottom-left readout: camera and target coordinates; focal length with zoom factor vs 50 mm, vertical fov and distance to target; the ground point (y=0) under the cursor while it is over the viewport. Toggleable world origin + axes (checkbox top-right, on by default): X red, Y green, Z blue, bright for 1 m, faint to +/-50 m, segments clipped at the near plane. Drawn with egui over the viewport (no Bevy gizmos feature, which would rebuild Bevy, ~5 GB with 7.7 GB free), so the axes are not depth-tested: they draw over geometry. Checked on X11 with a camera facing the origin. +1 clip test."
+      ],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-013",
+      "type": "feature",
+      "title": "App shell: Diff dispatch through ragatta-bus into AppState, undo/redo via History, load/save scene manifest",
+      "status": "done",
+      "milestone": "M-003",
+      "notes": [
+        "Part of F-003. Est. 3-4 files.",
+        "2026-11-30: Done. LiveScene owns a ragatta-bus DiffBus: every app edit is dispatched with a live ragatta_sysmon::sample() snapshot (same resource policy, history and log as MCP/REST). Camera navigation is not dispatched per frame; it is committed as one SetActiveCamera before the next edit, and Undo/Redo also drop uncommitted navigation. Menu bar: scene path field, Open (LoadScene diff, undoable), Save (pretty manifest), Undo/Redo, status/error line; Ctrl+Z, Ctrl+Shift+Z, Ctrl+S. Tests: navigation folded into one history step and undone in order, rejected edit keeps state, save -> load round trip identical. On X11: the menu bar renders, an invalid path shows the error in red, Ctrl+Z reported 'Undone'. Not exercised through the UI: a successful Save/Open (typing the path via xdotool kept failing). Workspace 125 passed / 0 failed. Files: app Cargo.toml, main.rs, viewport.rs, shell.rs, camera.rs, Cargo.lock.",
+        "2026-11-30: Owner tested with a real mouse: orbit, pan, dolly, fly, open/save work. Follow-up (owner request): scene-load loader. While a load (startup or Open) projects, the viewport is dimmed with a spinner and 'Loading scene...', Open/Save/Undo/Redo, their shortcuts and camera input are blocked, and the menu shows a spinner; it clears 15 frames after the projection finishes (pipelines compile then, which caused the pop-in) and fades out over 0.3 s. Ordinary edits and rejected loads do not raise it. Dim instead of blur: egui/Bevy have no ready-made UI blur. Measured: the example projects in ~0.45 s (3 frames) on this machine; screenshot shows the loader on the first visible frame. +1 test (126 passed / 0 failed)."
+      ],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-014",
+      "type": "feature",
+      "title": "Asset Studio panels: library list, glTF import (file dialog), clip/pose inspector, material slots, bone tags",
+      "status": "done",
+      "milestone": "M-003",
+      "notes": [
+        "Part of F-003. Est. 5-7 files incl. tests.",
+        "2026-11-30: Done. Shared glTF ingest moved from ragatta-api's import_asset into ragatta_capture::ingest::asset_from_gltf (API keeps its request overrides and error codes; behaviour unchanged, +1 ingest test). App: Library tab (import path + kind + Import into the BlobStore at --blob-dir, default .ragatta/blobs like the API; filter; selectable list), Inspector tab for the selected asset (name, kind, unit scale, source, instancing, memory estimate, material slot colour pickers, clips, poses with label/root offset, bone tags add/edit/remove). Inspector edits a draft; Apply dispatches one ImportAsset (upsert) through the bus, Revert discards; edits blocked while a scene loads; selection brings the Inspector tab to the front and is dropped if undo/redo removes the asset. Tests: import -> apply draft -> undo through the bus, bad path errors, hex parsing. On X11 the Library list and stacked import row render; selecting via a window-targeted click did not register and someone was using the window, so the Inspector was not checked on screen. Workspace 130 passed / 0 failed. Disk 5.5 GB free after the gate."
+      ],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-015",
+      "type": "feature",
+      "title": "Scene Compositor panels: outliner, transform inspector, pose/clip picker, lights, cuts and beats timeline; core Diffs the UI needs",
+      "status": "done",
+      "milestone": "M-003",
+      "notes": [
+        "Part of F-003. Est. 9-13 files incl. core Diffs and tests.",
+        "2026-11-30: Done. Core: new Diffs UpsertPlacement (one undo step per Inspector Apply; resource policy charges it like AddPlacement), UpsertLight/RemoveLight (kind directional|point, colour, intensity >= 0, finite positions), UpsertCut/RemoveCut on the active scene (kept sorted by order; removing the active cut clears active_cut_id); LoadScene now also validates lights; KnownBeat::range is public. App: Outliner tab (placements with visibility checkbox = SetVisible, select; Add from a library asset at the ground under the camera target, Clone (+0.5 m x), Remove; lights: Add point light at the camera, Remove), Inspector shows the last pick (asset or placement/light): placement draft (name, asset, position, rotation in degrees, scale, visible, pose/clip with clip time, per-slot material overrides) and light draft (kind, colour, intensity, position, target, shadows), Apply/Revert. Cuts tab: list with Start/End (SwitchCut), Add (from the current camera) / Remove, draft name/order/frames/seed + Apply/Revert, camera -> Start/End (SaveCameraToCut), frame timeline with one clickable bar per beat, beat JSON editor (New/Save/Remove; a renamed beat replaces its source). Edits on cut anchors' per-placement overrides are not in the UI (base placements only). Tests: 3 core compositor tests, fresh ids, beat template. Screenshot: Outliner (15 placements, 1 light) and Cuts list render; Inspector/timeline interactions not exercised on screen. Workspace 135 passed / 0 failed."
+      ],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-016",
+      "type": "feature",
+      "title": "Photo-Mode HUD: optics (focal, roll), render pass switch, capture via CaptureEngine, contact sheet and sequence export; app docs",
+      "status": "done",
+      "milestone": "M-003",
+      "notes": [
+        "Part of F-003. Est. 6-7 files incl. docs/app.md, README, architecture.",
+        "2026-11-30: Done. Photo tab: focal length (8-600 mm, presets 24/35/50/85/135) and roll edit the live camera like navigation (committed with the next edit); render pass combo = SetRenderPass (applies to captures; the viewport stays PBR); output size (default scene render size) and folder (default renders/, gitignored). Capture photo (<scene>-photo-NNN-<pass>.png, numbered past existing files), Export sequence (every frame of a cut via state_at, CLI naming), Contact sheet (every cut's start/end via SwitchCut on a copy of the state, then the sheet). Jobs run on a worker thread against a lazily spawned headless CaptureEngine with a progress bar; the engine is shut down when the app closes. Contact sheet code moved from ragatta-cli into ragatta_capture::sheet (CLI unchanged; its image dep moved to dev-dependencies). Ids used in file names are refused if they contain separators or are dot names (as the CLI does). Tests: engine-backed contact sheet job on the fixture scene (ran on llvmpipe, not skipped), file-safe ids. Synthetic X11 clicks did not switch tabs, so the Photo tab was not driven on screen. Docs: docs/app.md (layout, controls, limits), README quickstart + index, architecture note. Workspace 137 passed / 0 failed; no-default-features set and --features tls clean."
+      ],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "T-043",
+      "type": "task",
+      "title": "App visual polish: depth-tested origin/axes and a ground grid (Bevy gizmos; needs the bevy_gizmos feature, a full Bevy rebuild ~5 GB), a real blur behind the loader (post-process pass), and a general look pass on the dock/HUD",
+      "status": "backlog",
+      "milestone": null,
+      "notes": [
+        "Owner request 2026-11-30 after the HUD and loader landed (egui overlay: axes draw over geometry; loader dims instead of blurring). Future, not part of the M-003 PR."
+      ],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "M-005",
+      "type": "milestone",
+      "title": "M5: Scene editing: groups (one level), multi-select, batch edits, headless panel tests",
+      "status": "backlog",
+      "milestone": null,
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "T-044",
+      "type": "task",
+      "title": "Diff::Batch(Vec<Diff>): atomic (all or nothing), one undo step; API update_placement uses it (removes the service.rs one-Diff-per-field shortcut)",
+      "status": "backlog",
+      "milestone": "M-005",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-017",
+      "type": "feature",
+      "title": "Scene groups in core: SceneDoc.groups (id, name, transform, visible), Placement.group (one level, groups do not nest), world_transform() shared by state_at and the runtime; UpsertGroup, RemoveGroup{ungroup|with_contents}, SetPlacementGroup; cut overrides stay local to the group; load rejects unknown groups",
+      "status": "backlog",
+      "milestone": "M-005",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-018",
+      "type": "feature",
+      "title": "Groups in runtime and API: spawn at world transform, a hidden group hides its members; REST/MCP tools to list/upsert/remove groups, assign a placement's group, remove several placements in one Batch",
+      "status": "backlog",
+      "milestone": "M-005",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "T-045",
+      "type": "task",
+      "title": "Headless egui panel tests (egui_kittest dev-dependency, owner-approved 2026-11-30; confirm the egui 0.36 version first): drive Outliner, Inspector, Cuts and Photo panels without a window",
+      "status": "backlog",
+      "milestone": "M-005",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-019",
+      "type": "feature",
+      "title": "Outliner: Ctrl/Shift multi-select, groups as a tree, Group selected, Ungroup, Delete (button or Delete key) for one or many as one undo step; deleting a group asks: with contents or ungroup",
+      "status": "backlog",
+      "milestone": "M-005",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-020",
+      "type": "feature",
+      "title": "Inspector multi-edit: shared value or 'mixed' per field; editing position/rotation/scale sets it on every selected item, 'Move by' offset for a relative move; Apply sends one Batch; a selected group edits its own transform",
+      "status": "backlog",
+      "milestone": "M-005",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "M-006",
+      "type": "milestone",
+      "title": "M6: Sessions + AI control: scene files as sessions chosen by the app and by MCP, autosave and reload on outside change, full MCP coverage of the Diffs",
+      "status": "backlog",
+      "milestone": null,
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "M-007",
+      "type": "milestone",
+      "title": "M7: Reactive runtime + recovery: OperationStatus and pure can_*() gates, BusEvent subscribers, per-SideEffect projection, pressure UI, Recovery menu, watchdog",
+      "status": "backlog",
+      "milestone": null,
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-021",
+      "type": "feature",
+      "title": "Sessions: a session is a scene JSON in a sessions folder (--sessions-dir, default .ragatta/sessions/); app File > Sessions (new, open, duplicate); ragatta-api --session <name> plus MCP/REST list_sessions, open_session, new_session, save_session",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-022",
+      "type": "feature",
+      "title": "Session sync: autosave after applied Diffs (debounced ~1 s, write_atomic); mtime watch (~2 Hz, no new dependency) reloads an outside change as one LoadScene Diff through the bus (policy, log, undo); last writer wins, the overwritten file kept as <name>.conflict-<time>.json; new BusEvents SessionReloaded and SavedTo",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-023",
+      "type": "feature",
+      "title": "MCP/REST coverage of the remaining Diffs: lights (upsert/remove), cuts (upsert/remove), poses and bone tags, render pass, clone placement, undo/redo, export_contact_sheet as an MCP tool",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-024",
+      "type": "feature",
+      "title": "Captures returned to the agent as MCP image content (small by default, path-only option) so it can check its own result",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "T-046",
+      "type": "task",
+      "title": "End-to-end: a scripted MCP client edits a session while a second process watches the file and reloads it; state and llvmpipe capture hash checked",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-025",
+      "type": "feature",
+      "title": "OperationStatus map (Idle, Pending, InProgress{progress}, Completed, Failed) for scene load, capture, session reload and agent edits; pure can_*(state, statuses) functions replace the app's live.loading flag",
+      "status": "backlog",
+      "milestone": "M-007",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-026",
+      "type": "feature",
+      "title": "UI as BusEvent subscriber: panels and HUD react to bus events instead of reading state after each dispatch; projection applies SideEffects per placement instead of re-projecting the whole scene (removes the viewport.rs shortcut)",
+      "status": "backlog",
+      "milestone": "M-007",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-027",
+      "type": "feature",
+      "title": "Pressure UI: HUD banner for PressureLevel, actions that can_accept_diff would block are disabled with the reason as a tooltip",
+      "status": "backlog",
+      "milestone": "M-007",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-028",
+      "type": "feature",
+      "title": "Recovery menu and watchdog: Soft restart (re-project from state), Reload session (from disk), Restore checkpoint (RestoreCheckpoint Diff); wire ragatta-sysmon Watchdog to an overlay when the UI stalls",
+      "status": "backlog",
+      "milestone": "M-007",
+      "notes": [],
       "created": "2026-11-30",
       "updated": "2026-11-30"
     }

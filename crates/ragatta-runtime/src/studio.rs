@@ -35,6 +35,7 @@ mod particles;
 mod util;
 
 use gltf_apply::PendingGltf;
+pub use gltf_apply::apply_ready_gltfs;
 use util::{hex_color, mask_color, resolve_bones, slot_values};
 
 const MAX_LOAD_FRAMES: u32 = 2000;
@@ -58,10 +59,28 @@ struct Projected;
 
 type Captured = Arc<Mutex<Option<Result<Vec<u8>, String>>>>;
 
+/// Residency cache: one handle per source file keeps it loaded across rebuilds.
+pub type Resident = HashMap<String, UntypedHandle>;
+
 pub struct Studio {
     apps: SubApps,
-    /// Residency cache: one handle per source file keeps it loaded across captures.
-    resident: HashMap<String, UntypedHandle>,
+    resident: Resident,
+}
+
+/// Headless capture never opens a window; in a workspace build with ragatta-app, Bevy has winit compiled in.
+trait DisableWinit {
+    fn disable_winit(self) -> Self;
+}
+
+impl DisableWinit for bevy::app::PluginGroupBuilder {
+    #[cfg(feature = "winit")]
+    fn disable_winit(self) -> Self {
+        self.disable::<bevy::winit::WinitPlugin>()
+    }
+    #[cfg(not(feature = "winit"))]
+    fn disable_winit(self) -> Self {
+        self
+    }
 }
 
 impl Studio {
@@ -74,7 +93,9 @@ impl Studio {
                 // Absolute source paths are loaded relative to "/".
                 .set(AssetPlugin { file_path: "/".into(), ..default() })
                 // stdout belongs to CLI JSON output and the MCP stdio stream.
-                .disable::<LogPlugin>(),
+                .disable::<LogPlugin>()
+                .build()
+                .disable_winit(),
         );
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / fps.max(1) as f64)));
         app.finish();
@@ -126,7 +147,7 @@ impl Studio {
         let target = self.rebuild(state, scene, req, mask)?;
 
         let mut frames = 0;
-        while !self.apply_ready_gltfs()? {
+        while !gltf_apply::apply_ready_gltfs(self.world())? {
             frames += 1;
             if frames > MAX_LOAD_FRAMES {
                 return Err(RuntimeError::Timeout("glTF residency".into()));
@@ -166,13 +187,8 @@ impl Studio {
     }
 
     fn rebuild(&mut self, state: &AppState, scene: &SceneDoc, req: &CaptureRequest, mask: bool) -> Result<Handle<Image>, RuntimeError> {
-        let world = self.world();
-        let old: Vec<Entity> = world.query_filtered::<Entity, With<Projected>>().iter(world).collect();
-        for e in old {
-            if let Ok(em) = world.get_entity_mut(e) {
-                em.despawn();
-            }
-        }
+        let world = self.apps.main.world_mut();
+        clear_projected(world);
 
         // Depth is data, not colour: a float target keeps the linear ramp unencoded (Bevy cannot read back Rgba8Unorm).
         let format = if req.pass == RenderPassMode::Depth { TextureFormat::Rgba32Float } else { TextureFormat::Rgba8UnormSrgb };
@@ -207,38 +223,16 @@ impl Studio {
             camera.insert(DistanceFog { color: Color::BLACK, falloff: FogFalloff::Linear { start: 0.0, end: DEPTH_FAR_M }, ..default() });
         }
 
-        if !mask {
-            for l in scene.lights.values() {
-                let color = hex_color(&l.color_hex).unwrap_or(Color::WHITE);
-                let tf = Transform::from_translation(Vec3::from(l.pos)).looking_at(Vec3::from(l.target), Vec3::Y);
-                if l.kind == "point" {
-                    world.spawn((PointLight { color, intensity: l.intensity * 100_000.0, shadow_maps_enabled: l.cast_shadow, ..default() }, tf, Projected));
-                } else {
-                    world.spawn((
-                        DirectionalLight { color, illuminance: l.intensity * 4_000.0, shadow_maps_enabled: l.cast_shadow, ..default() },
-                        tf,
-                        Projected,
-                    ));
-                }
-            }
-        }
-
-        for p in state.effective_placements().into_iter().filter(|p| p.visible) {
-            self.spawn_placement(state.library.get(&p.asset_id), &p, req.pass)?;
-        }
-        if !mask {
-            particles::spawn(self.world(), &state.particles, Vec3::from(cam.pos));
-        }
+        spawn_content(world, &mut self.resident, state, scene, req.pass)?;
         Ok(target)
     }
 
-    fn spawn_placement(&mut self, asset: Option<&AssetDef>, p: &Placement, pass: RenderPassMode) -> Result<(), RuntimeError> {
+    fn spawn_placement(world: &mut World, resident: &mut Resident, asset: Option<&AssetDef>, p: &Placement, pass: RenderPassMode) -> Result<(), RuntimeError> {
         let t = &p.transform;
         let tf =
             Transform { translation: Vec3::from(t.pos), rotation: Quat::from_euler(EulerRot::XYZ, t.rot[0], t.rot[1], t.rot[2]), scale: Vec3::from(t.scale) };
         let mask = matches!(pass, RenderPassMode::SemanticMask | RenderPassMode::Depth);
         let mask_c = mask.then(|| if pass == RenderPassMode::Depth { Color::WHITE } else { mask_color(&p.id) });
-        let world = self.apps.main.world_mut();
         let mut mat = |c: Color| {
             world.resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial {
                 base_color: mask_c.unwrap_or(c),
@@ -280,9 +274,8 @@ impl Studio {
                     let path = bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Animation(i).to_string());
                     (world.resource::<AssetServer>().load_builder().with_settings(gltf_settings).load::<AnimationClip>(path), p.anim_time_sec.unwrap_or(0.0))
                 });
-                self.resident.entry(path).or_insert_with(|| handle.clone().untyped());
+                resident.entry(path).or_insert_with(|| handle.clone().untyped());
                 let server = world.resource::<AssetServer>().clone();
-                let resident = &mut self.resident;
                 // Masks are flat colours: skip slot parsing and texture loads.
                 let colors = if mask {
                     BTreeMap::new()
@@ -316,7 +309,7 @@ impl Studio {
                 let pose = named.map(|np| resolve_bones(&np.bone_overrides, &a.bone_map)).unwrap_or_default();
                 let root_offset = named.map(|np| np.root_offset).unwrap_or_default();
                 let tf = Transform { scale: tf.scale * a.unit_scale, ..tf };
-                self.apps.main.world_mut().spawn((
+                world.spawn((
                     tf,
                     Visibility::default(),
                     WorldAssetRoot(handle.clone()),
@@ -343,4 +336,47 @@ impl Studio {
         }
         Ok(())
     }
+}
+
+/// Despawns everything a previous projection spawned.
+fn clear_projected(world: &mut World) {
+    let old: Vec<Entity> = world.query_filtered::<Entity, With<Projected>>().iter(world).collect();
+    for e in old {
+        if let Ok(em) = world.get_entity_mut(e) {
+            em.despawn();
+        }
+    }
+}
+
+/// Lights, placements and particles of the active scene for `pass` (the camera and target are the caller's).
+fn spawn_content(world: &mut World, resident: &mut Resident, state: &AppState, scene: &SceneDoc, pass: RenderPassMode) -> Result<(), RuntimeError> {
+    let mask = matches!(pass, RenderPassMode::SemanticMask | RenderPassMode::Depth);
+    if !mask {
+        for l in scene.lights.values() {
+            let color = hex_color(&l.color_hex).unwrap_or(Color::WHITE);
+            let tf = Transform::from_translation(Vec3::from(l.pos)).looking_at(Vec3::from(l.target), Vec3::Y);
+            if l.kind == "point" {
+                world.spawn((PointLight { color, intensity: l.intensity * 100_000.0, shadow_maps_enabled: l.cast_shadow, ..default() }, tf, Projected));
+            } else {
+                world.spawn((DirectionalLight { color, illuminance: l.intensity * 4_000.0, shadow_maps_enabled: l.cast_shadow, ..default() }, tf, Projected));
+            }
+        }
+    }
+
+    for p in state.effective_placements().into_iter().filter(|p| p.visible) {
+        Studio::spawn_placement(world, resident, state.library.get(&p.asset_id), &p, pass)?;
+    }
+    if !mask {
+        particles::spawn(world, &state.particles, Vec3::from(state.active_camera.pos));
+    }
+    Ok(())
+}
+
+/// F-012: projects `state` into a caller-owned world (ragatta-app's live viewport), PBR only, without a camera.
+/// glTF placements finish once `apply_ready_gltfs` returns true on a later frame.
+pub fn project(world: &mut World, resident: &mut Resident, state: &AppState) -> Result<(), RuntimeError> {
+    clear_projected(world);
+    let Some(scene) = state.active_scene() else { return Ok(()) };
+    world.insert_resource(GlobalAmbientLight { color: Color::WHITE, brightness: 400.0, ..default() });
+    spawn_content(world, resident, state, scene, RenderPassMode::PbrLit)
 }

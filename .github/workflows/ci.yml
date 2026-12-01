@@ -67,6 +67,10 @@ jobs:
               - 'crates/ragatta-runtime/**'
               - 'crates/ragatta-cli/**'
               - 'crates/ragatta-api/**'
+              # ragatta-app builds Bevy (winit, libwayland-dev) on top of bus and sysmon too.
+              - 'crates/ragatta-app/**'
+              - 'crates/ragatta-bus/**'
+              - 'crates/ragatta-sysmon/**'
               - 'assets/**'
               - 'docs/schemas/**'
               - 'Cargo.toml'
@@ -90,7 +94,7 @@ jobs:
         with:
           cache-on-failure: true
       - name: "Install software Vulkan (llvmpipe)"
-        run: sudo apt-get update && sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
+        run: sudo apt-get update && sudo apt-get install -y libvulkan1 mesa-vulkan-drivers libwayland-dev
       - name: "Clippy, whole workspace incl. Bevy (repro: cargo clippy --workspace --all-targets -- -D warnings)"
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: "Tests: CLI/API smoke + Gherkin features (repro: WGPU_ADAPTER_NAME=llvmpipe cargo test --workspace)"
@@ -113,7 +117,7 @@ jobs:
         with:
           cache-on-failure: true
       - uses: taiki-e/install-action@cargo-llvm-cov
-      - run: sudo apt-get update && sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
+      - run: sudo apt-get update && sudo apt-get install -y libvulkan1 mesa-vulkan-drivers libwayland-dev
       - name: "Run tests with coverage (a failure here is usually a test failure: repro as the renderer checks)"
         run: cargo llvm-cov --workspace --lcov --output-path lcov.info
       - name: Coverage summary

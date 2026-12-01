@@ -1,0 +1,148 @@
+//! `ragatta-app`: native Linux desktop UI (Asset Studio, Scene Compositor, Photo-Mode HUD) over the shared runtime.
+//! The scene camera renders the live `AppState` projection inside the dock's Viewport tab.
+
+mod assets;
+mod camera;
+mod cuts;
+mod dock;
+mod hud;
+mod photo;
+mod scene;
+mod shell;
+mod viewport;
+
+use bevy::{
+    camera::{CameraOutputMode, Viewport, visibility::RenderLayers},
+    prelude::*,
+    render::render_resource::BlendState,
+    window::PrimaryWindow,
+};
+use bevy_egui::{EguiContexts, EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryEguiContext, egui};
+use camera::SceneCamera;
+use clap::Parser;
+use dock::{Dock, Viewer, ViewportRect};
+use egui_dock::DockArea;
+use ragatta_core::{AppState, Diff, load_library_file, load_scene_file, reconcile};
+use shell::Shell;
+use std::path::PathBuf;
+use viewport::LiveScene;
+
+/// The editing panels, as one resource so the dock system stays within its parameter budget.
+#[derive(Resource)]
+pub struct Panels {
+    pub assets: assets::AssetPanel,
+    pub scene: scene::ScenePanel,
+    pub cuts: cuts::CutsPanel,
+    pub photo: photo::PhotoPanel,
+}
+
+#[derive(Parser)]
+#[command(version, about = "Ragatta desktop app: Asset Studio, Scene Compositor and Photo-Mode")]
+struct Args {
+    #[arg(long, default_value = "assets/library.json")]
+    library: PathBuf,
+    /// Scene manifest to open.
+    #[arg(long)]
+    scene: Option<PathBuf>,
+    /// Content-addressed store for imported GLBs (the API's default too).
+    #[arg(long, default_value = ".ragatta/blobs")]
+    blob_dir: PathBuf,
+}
+
+/// Library and optional scene, through the same Diffs the API uses.
+fn load(args: &Args) -> Result<AppState, String> {
+    let mut state = AppState::default();
+    for asset in load_library_file(&args.library).map_err(|e| format!("{}: {e}", args.library.display()))? {
+        state = reconcile(&state, Diff::ImportAsset { asset }).map_err(|e| e.to_string())?.0;
+    }
+    if let Some(path) = &args.scene {
+        let scene = load_scene_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        state = reconcile(&state, Diff::LoadScene { scene }).map_err(|e| e.to_string())?.0;
+    }
+    Ok(state)
+}
+
+fn main() -> Result<(), String> {
+    let args = Args::parse();
+    let state = load(&args)?;
+    let blobs = ragatta_capture::blob::BlobStore::open(&args.blob_dir).map_err(|e| format!("{}: {e}", args.blob_dir.display()))?;
+    let shell = Shell { path: args.scene.map(|p| p.display().to_string()).unwrap_or_default(), ..default() };
+    App::new()
+        .insert_resource(ClearColor(Color::srgb(0.12, 0.12, 0.13)))
+        .add_plugins(
+            DefaultPlugins
+                .set(WindowPlugin { primary_window: Some(Window { title: "Ragatta".into(), ..default() }), ..default() })
+                // Library source paths are absolute (resolved at load), as in the capture engine.
+                .set(AssetPlugin { file_path: "/".into(), ..default() }),
+        )
+        .add_plugins(EguiPlugin::default())
+        .init_resource::<Dock>()
+        .init_resource::<ViewportRect>()
+        .init_resource::<hud::Hud>()
+        .insert_resource(LiveScene::new(state))
+        .insert_resource(shell)
+        .insert_resource(Panels { assets: assets::AssetPanel::new(blobs), scene: default(), cuts: default(), photo: default() })
+        .add_systems(Startup, setup)
+        .add_systems(Update, (camera::input, camera::apply, viewport::sync).chain())
+        .add_systems(EguiPrimaryContextPass, (hud::compute, dock_ui, fit_camera_to_viewport).chain())
+        .run();
+    Ok(())
+}
+
+fn setup(mut commands: Commands, mut egui: ResMut<EguiGlobalSettings>) {
+    // The primary egui context goes on its own UI camera, so the scene camera can be resized freely.
+    egui.auto_create_primary_context = false;
+    // Same sky colour as captures; the scene's own lights come from the projection.
+    commands.spawn((SceneCamera, Camera3d::default(), Camera { clear_color: ClearColorConfig::Custom(Color::srgb(0.62, 0.68, 0.74)), ..default() }));
+    commands.spawn((
+        PrimaryEguiContext,
+        Camera2d,
+        RenderLayers::none(),
+        Camera {
+            order: 1,
+            output_mode: CameraOutputMode::Write { blend_state: Some(BlendState::ALPHA_BLENDING), clear_color: ClearColorConfig::None },
+            clear_color: ClearColorConfig::Custom(Color::NONE),
+            ..default()
+        },
+    ));
+}
+
+fn dock_ui(
+    mut contexts: EguiContexts,
+    mut dock: ResMut<Dock>,
+    mut rect: ResMut<ViewportRect>,
+    mut live: ResMut<LiveScene>,
+    mut shell: ResMut<Shell>,
+    mut hud: ResMut<hud::Hud>,
+    mut panels: ResMut<Panels>,
+) -> Result {
+    let ctx = contexts.ctx_mut()?;
+    rect.0 = None;
+    shell.update_fade(ctx, live.loading);
+    shell.shortcuts(ctx, &mut live);
+    // A root Ui on the background layer: the dock paints its own tab backgrounds, except the Viewport tab.
+    let mut root = egui::Ui::new(ctx.clone(), "dock".into(), egui::UiBuilder::new().layer_id(egui::LayerId::background()).max_rect(ctx.viewport_rect()));
+    egui::Panel::top("menu").show(&mut root, |ui| shell.menu_bar(ui, &mut live));
+    DockArea::new(&mut dock.0)
+        .show_leaf_close_all_buttons(false)
+        .show_leaf_collapse_buttons(false)
+        .show_inside(&mut root, &mut Viewer { viewport: &mut rect.0, live: &mut live, panels: &mut panels, overlay: shell.fade, hud: &mut hud });
+    let focus = std::mem::take(&mut panels.assets.focus_inspector) | std::mem::take(&mut panels.scene.focus_inspector);
+    if focus && let Some(tab) = dock.0.find_tab(&dock::Tab::Inspector) {
+        let _ = dock.0.set_active_tab(tab);
+    }
+    Ok(())
+}
+
+/// Confines the scene camera to the Viewport tab (physical pixels); off when the tab is hidden.
+fn fit_camera_to_viewport(rect: Res<ViewportRect>, window: Single<&Window, With<PrimaryWindow>>, mut camera: Single<&mut Camera, With<SceneCamera>>) {
+    let scale = window.scale_factor();
+    let max = UVec2::new(window.physical_width(), window.physical_height());
+    let fitted = rect.0.and_then(|r| {
+        let pos = (Vec2::new(r.min.x, r.min.y) * scale).as_uvec2().min(max);
+        let size = (Vec2::new(r.width(), r.height()) * scale).as_uvec2().min(max - pos);
+        (size.x > 0 && size.y > 0).then_some(Viewport { physical_position: pos, physical_size: size, ..default() })
+    });
+    camera.is_active = fitted.is_some();
+    camera.viewport = fitted;
+}

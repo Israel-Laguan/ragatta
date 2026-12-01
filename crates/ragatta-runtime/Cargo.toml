@@ -10,8 +10,13 @@ ragatta-core.workspace = true
 ragatta-capture.workspace = true
 ash = "0.38"
 wgpu = { version = "30", default-features = false, features = ["vulkan"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
+image.workspace = true
 bevy = { version = "0.20", default-features = false, features = ["std", "default_app", "jpeg", "gltf_animation", "bevy_render", "bevy_core_pipeline", "bevy_pbr", "bevy_gltf", "bevy_light", "bevy_camera", "bevy_color", "bevy_image", "bevy_mesh", "bevy_shader", "bevy_material", "bevy_window", "bevy_world_serialization", "bevy_mikktspace", "morph", "png", "tonemapping_luts", "ktx2", "zstd_rust"] }
+
+[features]
+# Set by ragatta-app. Its windowing features reach this crate through cargo feature unification; this lets the
+# headless capture world switch the winit plugin off (it would otherwise open an event loop on the render thread).
+winit = ["bevy/bevy_winit"]
 
 [dev-dependencies]
 tempfile.workspace = true
