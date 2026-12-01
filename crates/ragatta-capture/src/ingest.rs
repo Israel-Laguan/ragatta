@@ -90,10 +90,13 @@ fn gltf_identity(gltf_path: &Path, manifest: &[u8], doc: &gltf::Gltf) -> Result<
         h.update(f.metadata().map_err(unreadable)?.len().to_le_bytes());
         let mut chunk = [0u8; 64 * 1024];
         loop {
-            let n = std::io::Read::read(&mut f, &mut chunk).map_err(unreadable)?;
-            if n == 0 {
-                break;
-            }
+            // Retry a signal-interrupted read, as std::fs::read does.
+            let n = match std::io::Read::read(&mut f, &mut chunk) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(unreadable(e)),
+            };
             h.update(&chunk[..n]);
         }
     }

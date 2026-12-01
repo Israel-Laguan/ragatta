@@ -35,7 +35,7 @@ Estimated from the current crate layout, not from a design. If the total passes 
 
 ## Risks and limits
 
-- File size: `model.rs` (458 lines), `service.rs` (448), `diff.rs` (409) and `scene.rs` (343) are near the 500-line cap, so new code goes into new files.
+- File size: `model.rs` (458 lines), `service.rs` (448), `diff.rs` (409) and `scene.rs` (343) are near 500 lines, so new code goes into new files. (500 lines per file is the owner's working guideline for agents, not a repo or CI rule.)
 - Disk: a change to core relinks every Bevy binary (app, CLI, API, runtime tests); with ~2.6 GB free, check `df -h /` before each build and build one package at a time if needed.
 - Check before building: how `RemovePlacement` treats cut overrides that point at the removed placement, and which `egui_kittest` version matches egui 0.36.
 

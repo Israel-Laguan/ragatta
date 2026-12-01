@@ -22,6 +22,7 @@ axum = "0.8"
 clap = { version = "4", features = ["derive"] }
 gltf = { version = "1", default-features = false, features = ["names"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
+percent-encoding = "2.3"
 tempfile = "3"
 
 [profile.dev]
