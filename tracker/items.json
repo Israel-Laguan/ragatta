@@ -1057,6 +1057,116 @@
       "notes": [],
       "created": "2026-11-30",
       "updated": "2026-11-30"
+    },
+    {
+      "id": "M-006",
+      "type": "milestone",
+      "title": "M6: Sessions + AI control: scene files as sessions chosen by the app and by MCP, autosave and reload on outside change, full MCP coverage of the Diffs",
+      "status": "backlog",
+      "milestone": null,
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "M-007",
+      "type": "milestone",
+      "title": "M7: Reactive runtime + recovery: OperationStatus and pure can_*() gates, BusEvent subscribers, per-SideEffect projection, pressure UI, Recovery menu, watchdog",
+      "status": "backlog",
+      "milestone": null,
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-021",
+      "type": "feature",
+      "title": "Sessions: a session is a scene JSON in a sessions folder (--sessions-dir, default .ragatta/sessions/); app File > Sessions (new, open, duplicate); ragatta-api --session <name> plus MCP/REST list_sessions, open_session, new_session, save_session",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-022",
+      "type": "feature",
+      "title": "Session sync: autosave after applied Diffs (debounced ~1 s, write_atomic); mtime watch (~2 Hz, no new dependency) reloads an outside change as one LoadScene Diff through the bus (policy, log, undo); last writer wins, the overwritten file kept as <name>.conflict-<time>.json; new BusEvents SessionReloaded and SavedTo",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-023",
+      "type": "feature",
+      "title": "MCP/REST coverage of the remaining Diffs: lights (upsert/remove), cuts (upsert/remove), poses and bone tags, render pass, clone placement, undo/redo, export_contact_sheet as an MCP tool",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-024",
+      "type": "feature",
+      "title": "Captures returned to the agent as MCP image content (small by default, path-only option) so it can check its own result",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "T-046",
+      "type": "task",
+      "title": "End-to-end: a scripted MCP client edits a session while a second process watches the file and reloads it; state and llvmpipe capture hash checked",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-025",
+      "type": "feature",
+      "title": "OperationStatus map (Idle, Pending, InProgress{progress}, Completed, Failed) for scene load, capture, session reload and agent edits; pure can_*(state, statuses) functions replace the app's live.loading flag",
+      "status": "backlog",
+      "milestone": "M-007",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-026",
+      "type": "feature",
+      "title": "UI as BusEvent subscriber: panels and HUD react to bus events instead of reading state after each dispatch; projection applies SideEffects per placement instead of re-projecting the whole scene (removes the viewport.rs shortcut)",
+      "status": "backlog",
+      "milestone": "M-007",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-027",
+      "type": "feature",
+      "title": "Pressure UI: HUD banner for PressureLevel, actions that can_accept_diff would block are disabled with the reason as a tooltip",
+      "status": "backlog",
+      "milestone": "M-007",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-028",
+      "type": "feature",
+      "title": "Recovery menu and watchdog: Soft restart (re-project from state), Reload session (from disk), Restore checkpoint (RestoreCheckpoint Diff); wire ragatta-sysmon Watchdog to an overlay when the UI stalls",
+      "status": "backlog",
+      "milestone": "M-007",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
     }
   ]
 }

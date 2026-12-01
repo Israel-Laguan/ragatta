@@ -43,4 +43,4 @@ Estimated from the current crate layout, not from a design. If the total passes 
 
 - T-043 (visual polish): its ~5 GB Bevy rebuild does not fit on the disk.
 - Picking in the viewport: needs `bevy_picking`, which is a full Bevy rebuild.
-- Editing per-cut overrides in the UI, a live viewport pass (the viewport stays PBR), and the two `viewport.rs` shortcuts (per-SideEffect sync only if measured group drags are slow).
+- Editing per-cut overrides in the UI, a live viewport pass (the viewport stays PBR), and the two `viewport.rs` shortcuts (per-SideEffect projection is F-026 in M-007).
