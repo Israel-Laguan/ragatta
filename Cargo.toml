@@ -21,6 +21,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "net",
 axum = "0.8"
 clap = { version = "4", features = ["derive"] }
 gltf = { version = "1", default-features = false, features = ["names"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 tempfile = "3"
 
 [profile.dev]

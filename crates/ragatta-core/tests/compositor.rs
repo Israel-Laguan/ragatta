@@ -69,3 +69,31 @@ fn cuts_upsert_in_order_validate_and_remove_clears_the_active_cut() {
     assert_eq!((s4.active_scene().unwrap().cuts.len(), s4.active_cut_id.clone()), (2, None));
     assert!(matches!(apply(&s4, Diff::RemoveCut { cut_id: "CUT-00".into() }), Err(ReconcileError::UnknownCut(_))));
 }
+
+#[test]
+fn cut_override_transforms_and_asset_slot_colours_are_validated() {
+    let s = loaded();
+    let mut c = s.active_scene().unwrap().cuts[0].clone();
+    let o = PlacementOverride { transform: Some(Transform3D { pos: [f32::INFINITY, 0.0, 0.0], ..Default::default() }), ..Default::default() };
+    c.end.placements.insert("pl_subject".into(), o);
+    assert!(apply(&s, Diff::UpsertCut { cut: c }).is_err(), "non-finite override transform");
+
+    let mut a = s.library["ENV-BOX"].clone();
+    a.material_slots.insert("Paint".into(), "#GG0000".into());
+    assert!(apply(&s, Diff::ImportAsset { asset: a.clone() }).is_err(), "invalid # colour");
+    a.material_slots.insert("Paint".into(), "textures/paint.png".into());
+    assert!(apply(&s, Diff::ImportAsset { asset: a }).is_ok(), "texture paths stay allowed");
+}
+
+#[test]
+fn editing_a_placement_in_place_is_free_for_the_resource_policy() {
+    let s = loaded();
+    let sid = s.active_scene_id.clone().unwrap();
+    let mut p = s.active_scene().unwrap().placements["pl_subject"].clone();
+    p.transform.pos[0] += 1.0;
+    // A snapshot at the emergency level blocks anything with a memory estimate.
+    let snap = ResourceSnapshot { pressure_level: PressureLevel::Emergency, ..Default::default() };
+    assert!(ResourcePolicy::can_accept_diff(&s, &Diff::UpsertPlacement { scene_id: sid.clone(), placement: p.clone() }, &snap).is_ok());
+    p.id = "pl_new".into();
+    assert!(ResourcePolicy::can_accept_diff(&s, &Diff::UpsertPlacement { scene_id: sid, placement: p }, &snap).is_err(), "a new instance is charged");
+}

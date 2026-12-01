@@ -207,11 +207,15 @@ fn edit_placement(ui: &mut egui::Ui, p: &mut Placement, library: &std::collectio
         ui.text_edit_singleline(&mut p.name);
         ui.end_row();
         ui.label("Asset");
+        let before = p.asset_id.clone();
         egui::ComboBox::from_id_salt("pl_asset").selected_text(&p.asset_id).show_ui(ui, |ui| {
             for id in library.keys() {
                 ui.selectable_value(&mut p.asset_id, id.clone(), id);
             }
         });
+        if p.asset_id != before {
+            retarget(p, library.get(&p.asset_id));
+        }
         ui.end_row();
         ui.label("Position (m)");
         vec3(ui, &mut p.transform.pos, 0.01);
@@ -268,6 +272,15 @@ fn edit_placement(ui: &mut egui::Ui, p: &mut Placement, library: &std::collectio
     });
 }
 
+/// After an asset swap, drops the pose/clip and material overrides the new asset does not have.
+fn retarget(p: &mut Placement, asset: Option<&ragatta_core::AssetDef>) {
+    let Some(a) = asset else { return };
+    if p.pose_or_anim.as_ref().is_some_and(|id| !a.poses.contains_key(id) && !a.clips.contains(id)) {
+        (p.pose_or_anim, p.anim_time_sec) = (None, None);
+    }
+    p.material_overrides.retain(|slot, _| a.material_slots.contains_key(slot));
+}
+
 fn edit_light(ui: &mut egui::Ui, l: &mut LightDef) {
     egui::Grid::new("light").num_columns(2).show(ui, |ui| {
         ui.label("Kind");
@@ -298,6 +311,23 @@ fn edit_light(ui: &mut egui::Ui, l: &mut LightDef) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retarget_drops_what_the_new_asset_lacks() {
+        let asset: ragatta_core::AssetDef = serde_json::from_value(
+            serde_json::json!({ "id": "A", "name": "a", "sourceUri": "x.glb", "clips": ["walk"], "materialSlots": { "Skin": "#FFFFFF" } }),
+        )
+        .unwrap();
+        let mut p: Placement = serde_json::from_value(serde_json::json!({ "id": "p", "assetId": "A", "poseOrAnim": "sit", "animTimeSec": 1.0,
+            "materialOverrides": { "Skin": "#000000", "Hair": "#111111" } }))
+        .unwrap();
+        retarget(&mut p, Some(&asset));
+        assert_eq!((p.pose_or_anim.as_deref(), p.anim_time_sec), (None, None));
+        assert_eq!(p.material_overrides.keys().collect::<Vec<_>>(), ["Skin"]);
+        p.pose_or_anim = Some("walk".into());
+        retarget(&mut p, Some(&asset));
+        assert_eq!(p.pose_or_anim.as_deref(), Some("walk"), "a clip the asset has stays");
+    }
 
     #[test]
     fn fresh_ids_skip_taken_ones() {

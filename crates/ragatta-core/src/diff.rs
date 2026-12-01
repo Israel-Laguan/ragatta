@@ -189,6 +189,8 @@ fn validate_light(l: &LightDef) -> Result<(), ReconcileError> {
 fn validate_cut(c: &CutDef) -> Result<(), ReconcileError> {
     validate_camera(&c.start.camera)?;
     validate_camera(&c.end.camera)?;
+    // effective_placements applies these to the projection.
+    c.start.placements.values().chain(c.end.placements.values()).filter_map(|o| o.transform.as_ref()).try_for_each(validate_transform)?;
     crate::beat::validate_all(&c.beats).map_err(ReconcileError::Invalid)
 }
 
@@ -226,6 +228,8 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
     let fx = match diff {
         Diff::ImportAsset { asset } => {
             asset.validate_rigging().map_err(ReconcileError::Invalid)?;
+            // The projection reads every `#` value as a colour and fails on a bad one.
+            asset.material_slots.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
             let fx = vec![SideEffect::LoadAsset { asset_id: asset.id.clone() }];
             s.library.insert(asset.id.clone(), asset);
             fx

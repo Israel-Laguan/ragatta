@@ -38,8 +38,14 @@ pub fn dolly(cam: &mut CameraDef, factor: f32) {
 /// Shifts `pos` and `target` together by `delta` in the camera's frame (x right, y up, z forward).
 pub fn translate(cam: &mut CameraDef, delta: Vec3) {
     let fwd = (Vec3::from(cam.target) - Vec3::from(cam.pos)).normalize_or(Vec3::NEG_Z);
-    let right = fwd.cross(Vec3::Y).normalize_or(Vec3::X);
-    let up = right.cross(fwd);
+    let (level_right, level_up) = {
+        let r = fwd.cross(Vec3::Y).normalize_or(Vec3::X);
+        (r, r.cross(fwd))
+    };
+    // `apply` rolls the rendered camera by -roll about its forward axis; the screen axes roll with it.
+    let (sin, cos) = (-cam.roll_deg.to_radians()).sin_cos();
+    let right = level_right * cos + level_up * sin;
+    let up = level_up * cos - level_right * sin;
     let shift = right * delta.x + up * delta.y + fwd * delta.z;
     cam.pos = (Vec3::from(cam.pos) + shift).into();
     cam.target = (Vec3::from(cam.target) + shift).into();
@@ -72,7 +78,12 @@ pub fn input(
         translate(cam, Vec3::new(-d.x, d.y, 0.0) * dist * 0.0015);
     }
     if scroll.delta.y != 0.0 {
-        dolly(cam, 0.9f32.powf(scroll.delta.y));
+        // Trackpads report pixels, wheels report lines (notches); ~40 px is one notch.
+        let notches = match scroll.unit {
+            bevy::input::mouse::MouseScrollUnit::Line => scroll.delta.y,
+            bevy::input::mouse::MouseScrollUnit::Pixel => scroll.delta.y / 40.0,
+        };
+        dolly(cam, 0.9f32.powf(notches));
     }
     let axis = |neg: KeyCode, pos: KeyCode| keys.pressed(pos) as i8 as f32 - keys.pressed(neg) as i8 as f32;
     let fly = Vec3::new(axis(KeyCode::KeyA, KeyCode::KeyD), axis(KeyCode::KeyQ, KeyCode::KeyE), axis(KeyCode::KeyS, KeyCode::KeyW));
@@ -122,6 +133,16 @@ mod tests {
         assert!((dist(&c) - 2.0).abs() < 1e-5);
         dolly(&mut c, 0.0);
         assert!((dist(&c) - MIN_DISTANCE_M).abs() < 1e-5);
+    }
+
+    #[test]
+    fn pan_follows_the_rolled_screen_axes() {
+        let mut c = cam(); // looking down -Z: level screen-right is +X, screen-up is +Y
+        c.roll_deg = 90.0;
+        translate(&mut c, Vec3::new(1.0, 0.0, 0.0));
+        let moved = Vec3::from(c.pos) - Vec3::new(0.0, 1.0, 4.0);
+        // Rolled 90°, screen-right is world vertical: no horizontal drift.
+        assert!(moved.x.abs() < 1e-5 && (moved.y.abs() - 1.0).abs() < 1e-5, "{moved:?}");
     }
 
     #[test]

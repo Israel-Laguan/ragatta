@@ -82,7 +82,8 @@ pub fn sync(world: &mut World) {
         if live.pending {
             match apply_ready_gltfs(world) {
                 Ok(done) => live.pending = !done,
-                Err(e) => (live.pending, live.error) = (false, Some(e.to_string())),
+                // The failed placement stops being pending; keep polling so the others still finish.
+                Err(e) => live.error = Some(e.to_string()),
             }
         }
         // Done (or failed): every placement is posed and materialised; the loader goes after the settle frames.

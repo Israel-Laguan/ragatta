@@ -18,31 +18,25 @@ pub(super) struct PendingGltf {
 }
 
 /// Applies node selection, pose and materials to glTF placements whose scene has spawned.
-/// Returns true once none are pending.
+/// Returns true once none are pending. A placement whose file, texture or clip failed to load stops being pending
+/// (so the others still get applied and later calls do not repeat the error); the first such error is returned.
 pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
     let pending: Vec<Entity> = world.query_filtered::<Entity, With<PendingGltf>>().iter(world).collect();
     let mut all_done = true;
+    let mut first_error = None;
     for root in pending {
         let p = world.get::<PendingGltf>(root).expect("queried");
-        if let LoadState::Failed(err) = world.resource::<AssetServer>().load_state(&p.handle) {
-            return Err(RuntimeError::Asset(err.to_string()));
+        let server = world.resource::<AssetServer>();
+        let textures = p.colors.values().filter_map(|v| if let SlotValue::Texture(h) = v { Some(h.id().untyped()) } else { None });
+        let deps: Vec<_> = std::iter::once(p.handle.id()).chain(textures).chain(p.clip.as_ref().map(|(c, _)| c.id().untyped())).collect();
+        let failed = deps.iter().find_map(|&id| if let Some(LoadState::Failed(err)) = server.get_load_state(id) { Some(err.to_string()) } else { None });
+        if let Some(err) = failed {
+            world.entity_mut(root).remove::<PendingGltf>();
+            first_error.get_or_insert(RuntimeError::Asset(err));
+            continue;
         }
-        let mut textures_pending = false;
-        for v in p.colors.values() {
-            let SlotValue::Texture(h) = v else { continue };
-            match world.resource::<AssetServer>().load_state(h) {
-                LoadState::Failed(err) => return Err(RuntimeError::Asset(err.to_string())),
-                LoadState::Loaded => {}
-                _ => textures_pending = true,
-            }
-        }
-        if let Some((c, _)) = &p.clip {
-            match world.resource::<AssetServer>().load_state(c) {
-                LoadState::Failed(err) => return Err(RuntimeError::Asset(err.to_string())),
-                LoadState::Loaded => {}
-                _ => textures_pending = true,
-            }
-        }
+        // The root scene is checked by the node lookup below; textures and the clip must be loaded first.
+        let textures_pending = deps[1..].iter().any(|&id| !matches!(server.get_load_state(id), Some(LoadState::Loaded)));
         if textures_pending {
             all_done = false;
             continue;
@@ -111,5 +105,5 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             }
         }
     }
-    Ok(all_done)
+    first_error.map_or(Ok(all_done), Err)
 }

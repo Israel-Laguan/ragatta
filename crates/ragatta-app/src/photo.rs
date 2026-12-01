@@ -108,41 +108,44 @@ impl PhotoPanel {
         let (mut w, mut h) = self.size.unwrap_or((scene.render_width, scene.render_height));
         let busy = self.running.is_some() || live.loading;
 
-        let cam = &mut live.state.active_camera;
-        ui.horizontal(|ui| {
-            // Optics edit the live camera like navigation does: committed with the next edit, reverted by Undo.
-            ui.label("Focal");
-            ui.add(egui::DragValue::new(&mut cam.focal_length_mm).range(8.0..=600.0).speed(0.5).suffix(" mm"));
-            for mm in FOCAL_PRESETS_MM {
-                if ui.small_button(format!("{mm:.0}")).clicked() {
-                    cam.focal_length_mm = mm;
+        // State edits wait while a scene loads, as in the other panels.
+        ui.add_enabled_ui(!live.loading, |ui| {
+            let cam = &mut live.state.active_camera;
+            ui.horizontal(|ui| {
+                // Optics edit the live camera like navigation does: committed with the next edit, reverted by Undo.
+                ui.label("Focal");
+                ui.add(egui::DragValue::new(&mut cam.focal_length_mm).range(8.0..=600.0).speed(0.5).suffix(" mm"));
+                for mm in FOCAL_PRESETS_MM {
+                    if ui.small_button(format!("{mm:.0}")).clicked() {
+                        cam.focal_length_mm = mm;
+                    }
                 }
-            }
-            ui.separator();
-            ui.label("Roll");
-            ui.add(egui::DragValue::new(&mut cam.roll_deg).range(-180.0..=180.0).speed(0.5).suffix("°"));
-        });
-        ui.horizontal(|ui| {
-            ui.label("Pass");
-            let mut pass = live.state.render_pass;
-            egui::ComboBox::from_id_salt("pass").selected_text(pass.tag()).show_ui(ui, |ui| {
-                for p in PASSES {
-                    ui.selectable_value(&mut pass, p, p.tag());
-                }
+                ui.separator();
+                ui.label("Roll");
+                ui.add(egui::DragValue::new(&mut cam.roll_deg).range(-180.0..=180.0).speed(0.5).suffix("°"));
             });
-            if pass != live.state.render_pass
-                && let Err(e) = live.dispatch(Diff::SetRenderPass { pass })
-            {
-                self.status = format!("Error: {e}");
-            }
-            ui.separator();
-            ui.label("Size");
-            ui.add(egui::DragValue::new(&mut w).range(16..=8192));
-            ui.label("×");
-            ui.add(egui::DragValue::new(&mut h).range(16..=8192));
-            ui.separator();
-            ui.label("Into");
-            ui.add(egui::TextEdit::singleline(&mut self.out_dir).desired_width(140.0));
+            ui.horizontal(|ui| {
+                ui.label("Pass");
+                let mut pass = live.state.render_pass;
+                egui::ComboBox::from_id_salt("pass").selected_text(pass.tag()).show_ui(ui, |ui| {
+                    for p in PASSES {
+                        ui.selectable_value(&mut pass, p, p.tag());
+                    }
+                });
+                if pass != live.state.render_pass
+                    && let Err(e) = live.dispatch(Diff::SetRenderPass { pass })
+                {
+                    self.status = format!("Error: {e}");
+                }
+                ui.separator();
+                ui.label("Size");
+                ui.add(egui::DragValue::new(&mut w).range(16..=8192));
+                ui.label("×");
+                ui.add(egui::DragValue::new(&mut h).range(16..=8192));
+                ui.separator();
+                ui.label("Into");
+                ui.add(egui::TextEdit::singleline(&mut self.out_dir).desired_width(140.0));
+            });
         });
         self.size = Some((w, h));
 

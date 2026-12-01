@@ -17,14 +17,13 @@ pub struct CutsPanel {
     status: String,
 }
 
-const BEAT_TEMPLATE: &str = r##"{
-  "kind": "light",
-  "id": "beat1",
-  "startFrame": 0,
-  "endFrame": 24,
-  "lightId": "sun_key",
-  "intensity": [1.0, 2.0]
-}"##;
+/// A light beat on `light_id` (the scene's first light, so the template does something as written).
+fn beat_template(light_id: &str) -> String {
+    serde_json::to_string_pretty(&serde_json::json!({
+        "kind": "light", "id": "beat1", "startFrame": 0, "endFrame": 24, "lightId": light_id, "intensity": [1.0, 2.0]
+    }))
+    .expect("static json")
+}
 
 impl CutsPanel {
     fn run(&mut self, live: &mut LiveScene, ok: &str, diff: Diff) -> bool {
@@ -150,17 +149,28 @@ impl CutsPanel {
     fn beat_ui(&mut self, ui: &mut egui::Ui, live: &mut LiveScene, cut_id: &str) {
         ui.horizontal(|ui| {
             if ui.button("New beat").clicked() {
-                (self.beat_text, self.beat_from) = (BEAT_TEMPLATE.into(), None);
+                let light = live.state.active_scene().and_then(|s| s.lights.keys().next().cloned()).unwrap_or_else(|| "light".into());
+                (self.beat_text, self.beat_from) = (beat_template(&light), None);
             }
             let parsed: Result<CutBeat, _> = serde_json::from_str(&self.beat_text);
             if ui.add_enabled(parsed.is_ok(), egui::Button::new("Save beat")).clicked() {
                 let beat = parsed.expect("checked");
                 let new_id = beat.id().map(str::to_owned);
-                if self.run(live, "Beat saved", Diff::UpsertBeat { cut_id: cut_id.into(), beat }) {
-                    // A renamed beat replaces the one it was loaded from.
-                    if let Some(old) = self.beat_from.take().filter(|old| Some(old) != new_id.as_ref()) {
-                        self.run(live, "Beat saved (renamed)", Diff::RemoveBeat { cut_id: cut_id.into(), beat_id: old });
+                let renamed = self.beat_from.clone().filter(|old| Some(old) != new_id.as_ref());
+                let cut = live.state.active_scene().and_then(|s| s.cuts.iter().find(|c| c.id == cut_id)).cloned();
+                let diff = match (renamed, cut) {
+                    // A rename replaces the beat in place in one UpsertCut, so one Undo reverts it.
+                    (Some(old), Some(mut cut)) => {
+                        let at = cut.beats.iter().position(|b| b.id() == Some(old.as_str()));
+                        match at {
+                            Some(i) => cut.beats[i] = beat,
+                            None => cut.beats.push(beat),
+                        }
+                        Diff::UpsertCut { cut }
                     }
+                    _ => Diff::UpsertBeat { cut_id: cut_id.into(), beat },
+                };
+                if self.run(live, "Beat saved", diff) {
                     self.beat_from = new_id;
                 }
             }
@@ -233,7 +243,7 @@ mod tests {
 
     #[test]
     fn the_new_beat_template_parses_as_a_known_light_beat() {
-        let beat: CutBeat = serde_json::from_str(BEAT_TEMPLATE).unwrap();
+        let beat: CutBeat = serde_json::from_str(&beat_template("sun_key")).unwrap();
         assert!(matches!(beat, CutBeat::Known(ragatta_core::KnownBeat::Light { .. })), "{beat:?}");
         assert!(beat.validate().is_ok());
     }

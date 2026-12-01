@@ -1,8 +1,9 @@
 //! glTF import: reads a `.glb`/`.gltf` and builds its library `AssetDef` (clips, material slots, memory estimate).
 //! Shared by the API's `import_asset` and the desktop app's Asset Studio, so both produce identical entries.
 
-use crate::blob::{BlobStore, sha256_hex};
+use crate::blob::BlobStore;
 use ragatta_core::{AssetDef, InstancingMode, MemoryEstimate};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -31,7 +32,7 @@ pub fn asset_from_gltf(path: &Path, blobs: &BlobStore) -> Result<AssetDef, Inges
         (hash, p.display().to_string())
     } else {
         let abs = path.canonicalize().map_err(|e| IngestError::Invalid(e.to_string()))?;
-        (sha256_hex(&bytes), abs.display().to_string())
+        (gltf_identity(&abs, &bytes, &doc)?, abs.display().to_string())
     };
     let hex = |c: [f32; 4]| format!("#{:02X}{:02X}{:02X}", (c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8);
     let joints: u64 = doc.skins().map(|s| s.joints().count() as u64).sum();
@@ -67,6 +68,30 @@ pub fn asset_from_gltf(path: &Path, blobs: &BlobStore) -> Result<AssetDef, Inges
     })
 }
 
+/// Content hash of a `.gltf` and every external buffer and image it references, so two manifests that differ only in
+/// their side files get different ids. `data:` URIs are inside the manifest already.
+fn gltf_identity(gltf_path: &Path, manifest: &[u8], doc: &gltf::Gltf) -> Result<String, IngestError> {
+    let dir = gltf_path.parent().unwrap_or(Path::new("."));
+    let buffers = doc.buffers().filter_map(|b| match b.source() {
+        gltf::buffer::Source::Uri(u) => Some(u),
+        gltf::buffer::Source::Bin => None,
+    });
+    let images = doc.images().filter_map(|i| match i.source() {
+        gltf::image::Source::Uri { uri, .. } => Some(uri),
+        gltf::image::Source::View { .. } => None,
+    });
+    let mut h = Sha256::new();
+    h.update(manifest);
+    for uri in buffers.chain(images).filter(|u| !u.starts_with("data:")) {
+        // shortcut: URIs are used as relative paths without percent-decoding; decode them if a model needs it.
+        let file = dir.join(uri);
+        let side = std::fs::read(&file).map_err(|e| IngestError::Invalid(format!("cannot read {}: {e}", file.display())))?;
+        h.update((side.len() as u64).to_le_bytes());
+        h.update(&side);
+    }
+    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -81,5 +106,20 @@ mod tests {
         assert_eq!((a.name.as_str(), a.instancing_mode, a.clips.len()), ("CesiumMan", InstancingMode::CloneSkinned, 1));
         assert!(a.id.starts_with("ASSET-") && Path::new(&a.source_uri).starts_with(d.path()), "{a:?}");
         assert!(matches!(asset_from_gltf(Path::new("x.obj"), &blobs), Err(IngestError::Invalid(_))));
+    }
+
+    #[test]
+    fn identical_gltf_manifests_with_different_buffers_get_different_ids() {
+        let manifest = br#"{"asset":{"version":"2.0"},"buffers":[{"uri":"data.bin","byteLength":4}]}"#;
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        for (d, bin) in [(&a, [1u8, 2, 3, 4]), (&b, [9u8, 9, 9, 9])] {
+            std::fs::write(d.path().join("m.gltf"), manifest).unwrap();
+            std::fs::write(d.path().join("data.bin"), bin).unwrap();
+        }
+        let blobs = BlobStore::open(a.path().join("blobs")).unwrap();
+        let (ia, ib) = (asset_from_gltf(&a.path().join("m.gltf"), &blobs).unwrap(), asset_from_gltf(&b.path().join("m.gltf"), &blobs).unwrap());
+        assert_ne!(ia.id, ib.id);
+        std::fs::remove_file(b.path().join("data.bin")).unwrap();
+        assert!(matches!(asset_from_gltf(&b.path().join("m.gltf"), &blobs), Err(IngestError::Invalid(_))), "a missing side file is an import error");
     }
 }
