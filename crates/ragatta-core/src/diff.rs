@@ -183,7 +183,9 @@ fn validate_light(l: &LightDef) -> Result<(), ReconcileError> {
     if !(l.intensity.is_finite() && l.intensity >= 0.0) || !l.pos.iter().chain(&l.target).all(|v| v.is_finite()) {
         return bad("intensity must be >= 0 and positions finite");
     }
-    validate_override("color", &l.color_hex).map_err(|_| ReconcileError::Invalid(format!("light `{}`: invalid colour `{}`", l.id, l.color_hex)))
+    // Lights have no textures: only `#` + 3/4/6/8 hex digits (the runtime would silently fall back to white otherwise).
+    let hex = l.color_hex.strip_prefix('#').is_some_and(|h| matches!(h.len(), 3 | 4 | 6 | 8) && h.bytes().all(|b| b.is_ascii_hexdigit()));
+    if hex { Ok(()) } else { bad(&format!("invalid colour `{}`", l.color_hex)) }
 }
 
 fn validate_cut(c: &CutDef) -> Result<(), ReconcileError> {

@@ -237,7 +237,7 @@ fn edit_asset(ui: &mut egui::Ui, a: &mut AssetDef) {
             a.bone_tags.remove(i);
         }
         if ui.button("Add bone tag").clicked() {
-            let id = format!("tag{}", a.bone_tags.len() + 1);
+            let id = (1..).map(|n| format!("tag{n}")).find(|id| !a.bone_tags.iter().any(|t| &t.id == id)).expect("unbounded");
             a.bone_tags.push(BoneTag { id, bone_name: String::new(), shape: "sphere".into(), color_hex: "#FF3030".into(), offset: [0.0; 3], scale: [0.1; 3] });
         }
     });
@@ -260,7 +260,8 @@ pub(crate) fn hex_or_text(ui: &mut egui::Ui, value: &mut String) {
 
 /// `#RRGGBB` -> sRGB bytes; anything else (a texture path) is `None`.
 pub(crate) fn parse_hex(v: &str) -> Option<[u8; 3]> {
-    let h = v.strip_prefix('#').filter(|h| h.len() == 6)?;
+    // ASCII hex only: byte slicing below would panic inside a multi-byte char, and from_str_radix accepts a sign.
+    let h = v.strip_prefix('#').filter(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()))?;
     let b = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
     Some([b(0)?, b(2)?, b(4)?])
 }
@@ -298,5 +299,7 @@ mod tests {
         assert_eq!(parse_hex("#D9B8A0"), Some([0xD9, 0xB8, 0xA0]));
         assert_eq!(parse_hex("textures/skin.png"), None);
         assert_eq!(parse_hex("#12345"), None);
+        assert_eq!(parse_hex("#1é123"), None, "multi-byte input must not panic");
+        assert_eq!(parse_hex("#+9+9+9"), None);
     }
 }

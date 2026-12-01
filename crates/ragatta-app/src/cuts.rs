@@ -69,8 +69,8 @@ impl CutsPanel {
                 }
                 if let Some(id) = self.selected.clone()
                     && ui.button("Remove cut").clicked()
+                    && self.run(live, "Cut removed", Diff::RemoveCut { cut_id: id })
                 {
-                    self.run(live, "Cut removed", Diff::RemoveCut { cut_id: id });
                     self.select(live, None);
                 }
                 ui.colored_label(if self.status.starts_with("Error") { egui::Color32::LIGHT_RED } else { ui.visuals().weak_text_color() }, &self.status);

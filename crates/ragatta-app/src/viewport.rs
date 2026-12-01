@@ -10,6 +10,9 @@ use std::path::Path;
 /// Frames the loader stays up after the projection finishes, while Bevy compiles the new meshes' pipelines (they pop in otherwise).
 // shortcut: a frame count, not a pipeline-cache check; raise it (or query the render world) if objects still pop in.
 const SETTLE_FRAMES: u32 = 15;
+/// A glTF placement still not ready after this long (e.g. a `sourceNode` the file does not contain) is reported and
+/// stops blocking the UI. The headless capture bounds the same wait by frame count.
+const READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// The app's `AppState` and projection bookkeeping. `state` is the bus state plus any camera navigation not yet committed.
 #[derive(Resource)]
@@ -24,6 +27,7 @@ pub struct LiveScene {
     /// A scene load (startup or Open) whose projection has not finished: the UI shows the loader and blocks edits.
     pub loading: bool,
     settle: u32,
+    pending_since: Option<std::time::Instant>,
     resident: Resident,
     bus: DiffBus,
 }
@@ -38,6 +42,7 @@ impl LiveScene {
             error: None,
             loading: true,
             settle: SETTLE_FRAMES,
+            pending_since: None,
             resident: Resident::default(),
         }
     }
@@ -75,7 +80,8 @@ pub fn sync(world: &mut World) {
         if live.dirty {
             live.dirty = false;
             match project(world, &mut live.resident, &live.state) {
-                Ok(()) => (live.pending, live.error) = (true, None),
+                // Every projection settles again, even one with nothing left to load.
+                Ok(()) => (live.pending, live.error, live.settle, live.pending_since) = (true, None, SETTLE_FRAMES, Some(std::time::Instant::now())),
                 Err(e) => live.error = Some(e.to_string()),
             }
         }
@@ -84,6 +90,10 @@ pub fn sync(world: &mut World) {
                 Ok(done) => live.pending = !done,
                 // The failed placement stops being pending; keep polling so the others still finish.
                 Err(e) => live.error = Some(e.to_string()),
+            }
+            if live.pending && live.pending_since.is_some_and(|t| t.elapsed() > READY_TIMEOUT) {
+                live.pending = false;
+                live.error = Some(format!("some glTF placements were not ready after {} s (missing sourceNode?)", READY_TIMEOUT.as_secs()));
             }
         }
         // Done (or failed): every placement is posed and materialised; the loader goes after the settle frames.

@@ -52,8 +52,11 @@ impl ScenePanel {
         self.focus_inspector |= self.selected.is_some();
     }
 
-    fn run(&mut self, live: &mut LiveScene, ok: &str, diff: Diff) {
-        self.status = live.dispatch(diff).map_or_else(|e| format!("Error: {e}"), |()| ok.to_owned());
+    /// Dispatches and reports; true on success, so selection only follows edits that happened.
+    fn run(&mut self, live: &mut LiveScene, ok: &str, diff: Diff) -> bool {
+        let r = live.dispatch(diff);
+        self.status = r.as_ref().map_or_else(|e| format!("Error: {e}"), |()| ok.to_owned());
+        r.is_ok()
     }
 
     pub fn outliner_ui(&mut self, ui: &mut egui::Ui, live: &mut LiveScene) {
@@ -88,8 +91,9 @@ impl ScenePanel {
                     placement.name = live.state.library[&self.add_asset].name.clone();
                     // On the ground under the camera's target, so it lands in view.
                     placement.transform.pos = [target[0], 0.0, target[2]];
-                    self.run(live, "Added", Diff::AddPlacement { scene_id: sid.clone(), placement });
-                    self.select(live, Sel::Placement(id));
+                    if self.run(live, "Added", Diff::AddPlacement { scene_id: sid.clone(), placement }) {
+                        self.select(live, Sel::Placement(id));
+                    }
                 }
                 if let Some(Sel::Placement(sel)) = self.selected.clone() {
                     if ui.button("Clone").clicked() {
@@ -97,11 +101,11 @@ impl ScenePanel {
                         p.id = fresh_id(&format!("{sel}_"), |id| scene.placements.contains_key(id));
                         p.transform.pos[0] += 0.5;
                         let id = p.id.clone();
-                        self.run(live, "Cloned", Diff::AddPlacement { scene_id: sid.clone(), placement: p });
-                        self.select(live, Sel::Placement(id));
+                        if self.run(live, "Cloned", Diff::AddPlacement { scene_id: sid.clone(), placement: p }) {
+                            self.select(live, Sel::Placement(id));
+                        }
                     }
-                    if ui.button("Remove").clicked() {
-                        self.run(live, "Removed", Diff::RemovePlacement { scene_id: sid.clone(), placement_id: sel });
+                    if ui.button("Remove").clicked() && self.run(live, "Removed", Diff::RemovePlacement { scene_id: sid.clone(), placement_id: sel }) {
                         self.deselect();
                     }
                 }
@@ -119,13 +123,14 @@ impl ScenePanel {
                         target: c.target,
                         cast_shadow: false,
                     };
-                    self.run(live, "Light added", Diff::UpsertLight { scene_id: sid.clone(), light });
-                    self.select(live, Sel::Light(id));
+                    if self.run(live, "Light added", Diff::UpsertLight { scene_id: sid.clone(), light }) {
+                        self.select(live, Sel::Light(id));
+                    }
                 }
                 if let Some(Sel::Light(sel)) = self.selected.clone()
                     && ui.button("Remove light").clicked()
+                    && self.run(live, "Light removed", Diff::RemoveLight { scene_id: sid.clone(), light_id: sel })
                 {
-                    self.run(live, "Light removed", Diff::RemoveLight { scene_id: sid.clone(), light_id: sel });
                     self.deselect();
                 }
             });

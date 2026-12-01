@@ -45,7 +45,12 @@ fn lights_upsert_validate_and_remove() {
     l.kind = "point".into();
     let s2 = apply(&s, Diff::UpsertLight { scene_id: sid.clone(), light: l.clone() }).unwrap();
     assert_eq!(s2.active_scene().unwrap().lights.len(), 2);
-    for bad in [LightDef { kind: "spot".into(), ..l.clone() }, LightDef { color_hex: "#XYZ".into(), ..l.clone() }, LightDef { intensity: -1.0, ..l.clone() }] {
+    for bad in [
+        LightDef { kind: "spot".into(), ..l.clone() },
+        LightDef { color_hex: "#XYZ".into(), ..l.clone() },
+        LightDef { color_hex: "white".into(), ..l.clone() },
+        LightDef { intensity: -1.0, ..l.clone() },
+    ] {
         assert!(apply(&s2, Diff::UpsertLight { scene_id: sid.clone(), light: bad }).is_err());
     }
     let s3 = apply(&s2, Diff::RemoveLight { scene_id: sid.clone(), light_id: "fill".into() }).unwrap();
@@ -96,4 +101,18 @@ fn editing_a_placement_in_place_is_free_for_the_resource_policy() {
     assert!(ResourcePolicy::can_accept_diff(&s, &Diff::UpsertPlacement { scene_id: sid.clone(), placement: p.clone() }, &snap).is_ok());
     p.id = "pl_new".into();
     assert!(ResourcePolicy::can_accept_diff(&s, &Diff::UpsertPlacement { scene_id: sid, placement: p }, &snap).is_err(), "a new instance is charged");
+}
+
+#[test]
+fn re_importing_the_same_asset_content_is_not_charged_again() {
+    let s = loaded();
+    let mut a = s.library["CHAR-STUDENT-A"].clone();
+    a.name = "renamed".into();
+    // RAM nearly full: any real allocation would cross the headroom.
+    let snap = ResourceSnapshot { ram_total_mb: 1000, ram_available_mb: 160, ..Default::default() };
+    a.memory_estimate.geometry_bytes = 500 * 1024 * 1024;
+    a.content_hash = s.library["CHAR-STUDENT-A"].content_hash.clone();
+    assert!(ResourcePolicy::can_accept_diff(&s, &Diff::ImportAsset { asset: a.clone() }, &snap).is_ok(), "same content, same id");
+    a.content_hash = "different".into();
+    assert!(ResourcePolicy::can_accept_diff(&s, &Diff::ImportAsset { asset: a }, &snap).is_err(), "new content is charged");
 }

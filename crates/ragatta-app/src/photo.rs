@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use bevy_egui::egui;
 use ragatta_core::{AppState, CutAnchorMode, CutDef, Diff, RenderPassMode, reconcile, state_at};
 use ragatta_runtime::{CaptureEngine, CaptureRequest};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Mutex, mpsc};
 
 const PASSES: [RenderPassMode; 4] = [RenderPassMode::PbrLit, RenderPassMode::CelOutline, RenderPassMode::Depth, RenderPassMode::SemanticMask];
@@ -18,9 +18,15 @@ fn file_safe(id: &str) -> Result<&str, String> {
     if id.is_empty() || id == "." || id == ".." || id.contains(['/', '\\']) { Err(format!("`{id}` cannot be used in a file name")) } else { Ok(id) }
 }
 
-/// One capture job: the states to render, then optionally a contact sheet over the written files.
+/// One shot: the state to render and where; an error stops the job.
+type Shot = Result<(AppState, CaptureRequest), String>;
+
+/// One capture job: the shots, made lazily on the worker (a long sequence never holds every frame's state at once),
+/// then optionally a contact sheet over the written files.
 struct Job {
-    shots: Vec<(AppState, CaptureRequest)>,
+    dir: PathBuf,
+    total: usize,
+    shots: Box<dyn Iterator<Item = Shot> + Send>,
     sheet: Option<(PathBuf, Vec<String>, &'static str)>,
 }
 
@@ -59,10 +65,14 @@ impl PhotoPanel {
     fn start(&mut self, fps: u32, job: Job) {
         let engine = self.engine.get_or_insert_with(|| CaptureEngine::spawn(fps)).clone();
         let (tx, rx) = mpsc::channel();
-        let total = job.shots.len();
+        let total = job.total;
         std::thread::spawn(move || {
             let mut last = None;
-            for (state, req) in job.shots {
+            for shot in job.shots {
+                let (state, req) = match shot {
+                    Ok(s) => s,
+                    Err(e) => return drop(tx.send(Progress::Done(Err(e)))),
+                };
                 match engine.capture(state, req) {
                     Ok(r) => {
                         last = Some(r.path);
@@ -182,7 +192,7 @@ impl PhotoPanel {
     }
 
     fn submit(&mut self, fps: u32, job: Result<Job, String>) {
-        match job.and_then(|j| std::fs::create_dir_all(dir_of(&j)).map(|()| j).map_err(|e| e.to_string())) {
+        match job.and_then(|j| std::fs::create_dir_all(&j.dir).map(|()| j).map_err(|e| e.to_string())) {
             Ok(job) => self.start(fps, job),
             Err(e) => self.status = format!("Error: {e}"),
         }
@@ -190,6 +200,7 @@ impl PhotoPanel {
 }
 
 /// Where and how a job's images are written.
+#[derive(Clone)]
 struct Out {
     dir: PathBuf,
     size: (u32, u32),
@@ -205,16 +216,17 @@ impl Out {
     fn photo(&self, state: &AppState, scene_id: &str) -> Result<Job, String> {
         let (id, tag) = (file_safe(scene_id)?, self.pass.tag());
         let n = (1..).find(|n| !self.dir.join(format!("{id}-photo-{n:03}-{tag}.png")).exists()).expect("unbounded");
-        Ok(Job { shots: vec![(state.clone(), self.req(format!("{id}-photo-{n:03}-{tag}.png")))], sheet: None })
+        Ok(self.job(vec![Ok((state.clone(), self.req(format!("{id}-photo-{n:03}-{tag}.png"))))], None))
     }
 
     /// Every frame of `cut` as `<cut>-NNNNN-<pass>.png` (the CLI `sequence` naming).
     fn sequence(&self, state: &AppState, cut: &CutDef) -> Result<Job, String> {
-        let id = file_safe(&cut.id)?;
-        let shots = (0..cut.duration_frames.max(1))
-            .map(|f| Ok((state_at(state, id, f).map_err(|e| e.to_string())?, self.req(format!("{id}-{f:05}-{}.png", self.pass.tag())))))
-            .collect::<Result<_, String>>()?;
-        Ok(Job { shots, sheet: None })
+        let id = file_safe(&cut.id)?.to_owned();
+        let frames = cut.duration_frames.max(1);
+        let (state, out) = (state.clone(), self.clone());
+        let shots =
+            (0..frames).map(move |f| Ok((state_at(&state, &id, f).map_err(|e| e.to_string())?, out.req(format!("{id}-{f:05}-{}.png", out.pass.tag())))));
+        Ok(Job { dir: self.dir.clone(), total: frames as usize, shots: Box::new(shots), sheet: None })
     }
 
     /// Start and end of every cut as `<cut>-<anchor>-<pass>.png`, then the contact sheet (the CLI `cuts --sheet` naming).
@@ -227,19 +239,19 @@ impl Out {
                 let at = reconcile(state, Diff::SwitchCut { cut_id: id.into(), anchor, hard_cut: true }).map_err(|e| e.to_string())?.0;
                 Ok((at, self.req(format!("{id}-{name}-{}.png", self.pass.tag()))))
             })
-            .collect::<Result<_, String>>()?;
-        Ok(Job { shots, sheet: Some((self.dir.clone(), cuts.iter().map(|c| c.id.clone()).collect(), self.pass.tag())) })
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok(self.job(shots.into_iter().map(Ok).collect(), Some((self.dir.clone(), cuts.iter().map(|c| c.id.clone()).collect(), self.pass.tag()))))
     }
-}
 
-/// The directory a job writes into (its first image's folder).
-fn dir_of(job: &Job) -> &Path {
-    job.shots.first().and_then(|(_, r)| r.out_path.parent()).filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."))
+    fn job(&self, shots: Vec<Shot>, sheet: Option<(PathBuf, Vec<String>, &'static str)>) -> Job {
+        Job { dir: self.dir.clone(), total: shots.len(), shots: Box::new(shots.into_iter()), sheet }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     /// The fixture scene's contact sheet through the worker thread and a real headless engine (skips without a GPU adapter).
     #[test]
@@ -272,7 +284,7 @@ mod tests {
             }
         }
         assert!(d.path().join("contact-sheet.png").exists() && d.path().join("contact-sheet.html").exists());
-        let n = out.photo(&state, "test_fixture").unwrap().shots[0].1.out_path.clone();
+        let n = out.photo(&state, "test_fixture").unwrap().shots.next().unwrap().unwrap().1.out_path;
         assert!(n.ends_with("test_fixture-photo-001-pbr.png"), "{n:?}");
         assert!(out.photo(&state, "../up").is_err());
     }

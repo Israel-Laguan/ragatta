@@ -56,7 +56,7 @@ pub fn input(
     rect: Res<ViewportRect>,
     window: Single<&Window, With<PrimaryWindow>>,
     mouse: (Res<ButtonInput<MouseButton>>, Res<AccumulatedMouseMotion>, Res<AccumulatedMouseScroll>),
-    keys: Res<ButtonInput<KeyCode>>,
+    keys: (Res<ButtonInput<KeyCode>>, Res<bevy_egui::input::EguiWantsInput>),
     time: Res<Time>,
     mut live: ResMut<LiveScene>,
 ) {
@@ -65,6 +65,9 @@ pub fn input(
         return;
     }
     let (buttons, motion, scroll) = mouse;
+    // Typing in a text field must not fly the camera.
+    let (keys, egui_input) = keys;
+    let typing = egui_input.wants_any_keyboard_input();
     let cam = &mut live.state.active_camera;
     let d = motion.delta;
     let dist = (Vec3::from(cam.pos) - Vec3::from(cam.target)).length();
@@ -87,7 +90,7 @@ pub fn input(
     }
     let axis = |neg: KeyCode, pos: KeyCode| keys.pressed(pos) as i8 as f32 - keys.pressed(neg) as i8 as f32;
     let fly = Vec3::new(axis(KeyCode::KeyA, KeyCode::KeyD), axis(KeyCode::KeyQ, KeyCode::KeyE), axis(KeyCode::KeyS, KeyCode::KeyW));
-    if fly != Vec3::ZERO {
+    if fly != Vec3::ZERO && !typing {
         let speed = if keys.pressed(KeyCode::ShiftLeft) { 6.0 } else { 1.5 };
         translate(cam, fly * speed * time.delta_secs());
     }
