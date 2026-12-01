@@ -195,7 +195,8 @@ impl KnownBeat {
         }
     }
 
-    fn range(&self) -> (u32, u32) {
+    /// First and last frame the beat is active on.
+    pub fn range(&self) -> (u32, u32) {
         match self {
             KnownBeat::Light { start_frame, end_frame, .. }
             | KnownBeat::CameraShake { start_frame, end_frame, .. }

@@ -36,7 +36,7 @@ pub struct ViewportRect(pub Option<egui::Rect>);
 pub struct Viewer<'a> {
     pub viewport: &'a mut Option<egui::Rect>,
     pub live: &'a mut crate::viewport::LiveScene,
-    pub assets: &'a mut crate::assets::AssetPanel,
+    pub panels: &'a mut crate::Panels,
     /// Loader opacity (0 = hidden); the spinner shows while the scene loads.
     pub overlay: f32,
     pub hud: &'a mut crate::hud::Hud,
@@ -81,8 +81,22 @@ impl TabViewer for Viewer<'_> {
                     ui.colored_label(egui::Color32::LIGHT_RED, e);
                 }
             }
-            Tab::Library => self.assets.library_ui(ui, self.live),
-            Tab::Inspector => self.assets.inspector_ui(ui, self.live),
+            // The Inspector shows whatever was picked last: an asset (Library) or a placement/light (Outliner).
+            Tab::Library => {
+                self.panels.assets.library_ui(ui, self.live);
+                if self.panels.assets.focus_inspector {
+                    self.panels.scene.deselect();
+                }
+            }
+            Tab::Outliner => {
+                self.panels.scene.outliner_ui(ui, self.live);
+                if self.panels.scene.focus_inspector {
+                    self.panels.assets.deselect();
+                }
+            }
+            Tab::Inspector if self.panels.scene.has_selection() => self.panels.scene.inspector_ui(ui, self.live),
+            Tab::Inspector => self.panels.assets.inspector_ui(ui, self.live),
+            Tab::Cuts => self.panels.cuts.ui(ui, self.live),
             other => {
                 ui.label(format!("{other:?}: coming in a later M-003 item"));
             }

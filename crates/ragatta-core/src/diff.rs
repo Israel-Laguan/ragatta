@@ -33,6 +33,20 @@ pub enum Diff {
         scene_id: SceneId,
         placement_id: PlacementId,
     },
+    /// Replace a placement wholesale (the app's Inspector "Apply": one history step), or add it if new.
+    UpsertPlacement {
+        scene_id: SceneId,
+        placement: Placement,
+    },
+    /// Add a light, or replace the one with the same id.
+    UpsertLight {
+        scene_id: SceneId,
+        light: LightDef,
+    },
+    RemoveLight {
+        scene_id: SceneId,
+        light_id: String,
+    },
     UpdateTransform {
         scene_id: SceneId,
         placement_id: PlacementId,
@@ -77,6 +91,13 @@ pub enum Diff {
     RemoveBeat {
         cut_id: CutId,
         beat_id: String,
+    },
+    /// Add a cut to the active scene, or replace the one with the same id.
+    UpsertCut {
+        cut: CutDef,
+    },
+    RemoveCut {
+        cut_id: CutId,
     },
     SetRenderPass {
         pass: RenderPassMode,
@@ -154,6 +175,27 @@ fn validate_camera(c: &CameraDef) -> Result<(), ReconcileError> {
     Ok(())
 }
 
+fn validate_light(l: &LightDef) -> Result<(), ReconcileError> {
+    let bad = |m: &str| Err(ReconcileError::Invalid(format!("light `{}`: {m}", l.id)));
+    if l.kind != "directional" && l.kind != "point" {
+        return bad("kind must be `directional` or `point`");
+    }
+    if !(l.intensity.is_finite() && l.intensity >= 0.0) || !l.pos.iter().chain(&l.target).all(|v| v.is_finite()) {
+        return bad("intensity must be >= 0 and positions finite");
+    }
+    validate_override("color", &l.color_hex).map_err(|_| ReconcileError::Invalid(format!("light `{}`: invalid colour `{}`", l.id, l.color_hex)))
+}
+
+fn validate_cut(c: &CutDef) -> Result<(), ReconcileError> {
+    validate_camera(&c.start.camera)?;
+    validate_camera(&c.end.camera)?;
+    crate::beat::validate_all(&c.beats).map_err(ReconcileError::Invalid)
+}
+
+fn scene_mut<'a>(s: &'a mut AppState, scene_id: &str) -> Result<&'a mut SceneDoc, ReconcileError> {
+    s.scenes.get_mut(scene_id).ok_or_else(|| ReconcileError::UnknownScene(scene_id.into()))
+}
+
 fn validate_transform(t: &Transform3D) -> Result<(), ReconcileError> {
     if t.pos.iter().chain(&t.rot).chain(&t.scale).all(|v| v.is_finite()) { Ok(()) } else { Err(ReconcileError::Invalid("non-finite transform".into())) }
 }
@@ -206,11 +248,8 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
                 validate_transform(&p.transform)?;
                 p.material_overrides.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
             }
-            for c in &scene.cuts {
-                validate_camera(&c.start.camera)?;
-                validate_camera(&c.end.camera)?;
-                crate::beat::validate_all(&c.beats).map_err(ReconcileError::Invalid)?;
-            }
+            scene.lights.values().try_for_each(validate_light)?;
+            scene.cuts.iter().try_for_each(validate_cut)?;
             s.render_pass = scene.render_pass;
             s.active_cut_id = None;
             s.active_anchor = CutAnchorMode::Start;
@@ -239,6 +278,25 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
             let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::UnknownScene(scene_id))?;
             scene.placements.remove(&placement_id).ok_or_else(|| ReconcileError::UnknownPlacement(placement_id.clone()))?;
             vec![SideEffect::DespawnPlacement { placement_id }]
+        }
+        Diff::UpsertPlacement { scene_id, placement } => {
+            if !s.library.contains_key(&placement.asset_id) {
+                return Err(ReconcileError::UnknownAsset(placement.asset_id));
+            }
+            validate_transform(&placement.transform)?;
+            placement.material_overrides.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
+            let fx = vec![SideEffect::LoadAsset { asset_id: placement.asset_id.clone() }, SideEffect::SyncPlacement { placement_id: placement.id.clone() }];
+            scene_mut(&mut s, &scene_id)?.placements.insert(placement.id.clone(), placement);
+            fx
+        }
+        Diff::UpsertLight { scene_id, light } => {
+            validate_light(&light)?;
+            scene_mut(&mut s, &scene_id)?.lights.insert(light.id.clone(), light);
+            vec![SideEffect::RebuildProjection]
+        }
+        Diff::RemoveLight { scene_id, light_id } => {
+            scene_mut(&mut s, &scene_id)?.lights.remove(&light_id).ok_or_else(|| ReconcileError::Invalid(format!("no light `{light_id}`")))?;
+            vec![SideEffect::RebuildProjection]
         }
         Diff::UpdateTransform { scene_id, placement_id, transform } => {
             validate_transform(&transform)?;
@@ -306,6 +364,30 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
                 return Err(ReconcileError::Invalid(format!("cut `{cut_id}` has no beat `{beat_id}`")));
             }
             vec![]
+        }
+        Diff::UpsertCut { cut } => {
+            validate_cut(&cut)?;
+            let scene_id = s.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;
+            let cuts = &mut scene_mut(&mut s, &scene_id)?.cuts;
+            match cuts.iter_mut().find(|c| c.id == cut.id) {
+                Some(c) => *c = cut,
+                None => cuts.push(cut),
+            }
+            cuts.sort_by_key(|c| c.order);
+            vec![SideEffect::RebuildProjection]
+        }
+        Diff::RemoveCut { cut_id } => {
+            let scene_id = s.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;
+            let cuts = &mut scene_mut(&mut s, &scene_id)?.cuts;
+            let before = cuts.len();
+            cuts.retain(|c| c.id != cut_id);
+            if cuts.len() == before {
+                return Err(ReconcileError::UnknownCut(cut_id));
+            }
+            if s.active_cut_id.as_deref() == Some(cut_id.as_str()) {
+                s.active_cut_id = None;
+            }
+            vec![SideEffect::RebuildProjection]
         }
         Diff::SetRenderPass { pass } => {
             s.render_pass = pass;

@@ -3,8 +3,10 @@
 
 mod assets;
 mod camera;
+mod cuts;
 mod dock;
 mod hud;
+mod scene;
 mod shell;
 mod viewport;
 
@@ -23,6 +25,14 @@ use ragatta_core::{AppState, Diff, load_library_file, load_scene_file, reconcile
 use shell::Shell;
 use std::path::PathBuf;
 use viewport::LiveScene;
+
+/// The editing panels, as one resource so the dock system stays within its parameter budget.
+#[derive(Resource)]
+pub struct Panels {
+    pub assets: assets::AssetPanel,
+    pub scene: scene::ScenePanel,
+    pub cuts: cuts::CutsPanel,
+}
 
 #[derive(Parser)]
 #[command(version, about = "Ragatta desktop app: Asset Studio, Scene Compositor and Photo-Mode")]
@@ -69,7 +79,7 @@ fn main() -> Result<(), String> {
         .init_resource::<hud::Hud>()
         .insert_resource(LiveScene::new(state))
         .insert_resource(shell)
-        .insert_resource(assets::AssetPanel::new(blobs))
+        .insert_resource(Panels { assets: assets::AssetPanel::new(blobs), scene: default(), cuts: default() })
         .add_systems(Startup, setup)
         .add_systems(Update, (camera::input, camera::apply, viewport::sync).chain())
         .add_systems(EguiPrimaryContextPass, (hud::compute, dock_ui, fit_camera_to_viewport).chain())
@@ -102,7 +112,7 @@ fn dock_ui(
     mut live: ResMut<LiveScene>,
     mut shell: ResMut<Shell>,
     mut hud: ResMut<hud::Hud>,
-    mut assets: ResMut<assets::AssetPanel>,
+    mut panels: ResMut<Panels>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
     rect.0 = None;
@@ -114,10 +124,9 @@ fn dock_ui(
     DockArea::new(&mut dock.0)
         .show_leaf_close_all_buttons(false)
         .show_leaf_collapse_buttons(false)
-        .show_inside(&mut root, &mut Viewer { viewport: &mut rect.0, live: &mut live, assets: &mut assets, overlay: shell.fade, hud: &mut hud });
-    if std::mem::take(&mut assets.focus_inspector)
-        && let Some(tab) = dock.0.find_tab(&dock::Tab::Inspector)
-    {
+        .show_inside(&mut root, &mut Viewer { viewport: &mut rect.0, live: &mut live, panels: &mut panels, overlay: shell.fade, hud: &mut hud });
+    let focus = std::mem::take(&mut panels.assets.focus_inspector) | std::mem::take(&mut panels.scene.focus_inspector);
+    if focus && let Some(tab) = dock.0.find_tab(&dock::Tab::Inspector) {
         let _ = dock.0.set_active_tab(tab);
     }
     Ok(())

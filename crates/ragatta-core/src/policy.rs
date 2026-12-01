@@ -85,7 +85,7 @@ impl ResourcePolicy {
         };
         match diff {
             Diff::ImportAsset { asset } => Some(bytes(asset, false)),
-            Diff::AddPlacement { scene_id, placement } => {
+            Diff::AddPlacement { scene_id, placement } | Diff::UpsertPlacement { scene_id, placement } => {
                 let asset = state.library.get(&placement.asset_id)?;
                 let resident = state.scenes.get(scene_id).is_some_and(|s| s.placements.values().any(|p| p.asset_id == placement.asset_id));
                 Some(bytes(asset, resident))

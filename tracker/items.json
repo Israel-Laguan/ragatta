@@ -951,10 +951,11 @@
       "id": "F-015",
       "type": "feature",
       "title": "Scene Compositor panels: outliner, transform inspector, pose/clip picker, lights, cuts and beats timeline; core Diffs the UI needs",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-003",
       "notes": [
-        "Part of F-003. Est. 9-13 files incl. core Diffs and tests."
+        "Part of F-003. Est. 9-13 files incl. core Diffs and tests.",
+        "2026-11-30: Done. Core: new Diffs UpsertPlacement (one undo step per Inspector Apply; resource policy charges it like AddPlacement), UpsertLight/RemoveLight (kind directional|point, colour, intensity >= 0, finite positions), UpsertCut/RemoveCut on the active scene (kept sorted by order; removing the active cut clears active_cut_id); LoadScene now also validates lights; KnownBeat::range is public. App: Outliner tab (placements with visibility checkbox = SetVisible, select; Add from a library asset at the ground under the camera target, Clone (+0.5 m x), Remove; lights: Add point light at the camera, Remove), Inspector shows the last pick (asset or placement/light): placement draft (name, asset, position, rotation in degrees, scale, visible, pose/clip with clip time, per-slot material overrides) and light draft (kind, colour, intensity, position, target, shadows), Apply/Revert. Cuts tab: list with Start/End (SwitchCut), Add (from the current camera) / Remove, draft name/order/frames/seed + Apply/Revert, camera -> Start/End (SaveCameraToCut), frame timeline with one clickable bar per beat, beat JSON editor (New/Save/Remove; a renamed beat replaces its source). Edits on cut anchors' per-placement overrides are not in the UI (base placements only). Tests: 3 core compositor tests, fresh ids, beat template. Screenshot: Outliner (15 placements, 1 light) and Cuts list render; Inspector/timeline interactions not exercised on screen. Workspace 135 passed / 0 failed."
       ],
       "created": "2026-11-30",
       "updated": "2026-11-30"

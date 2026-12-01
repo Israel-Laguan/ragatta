@@ -38,6 +38,10 @@ impl AssetPanel {
         }
     }
 
+    pub fn deselect(&mut self) {
+        (self.selected, self.draft) = (None, None);
+    }
+
     fn select(&mut self, live: &LiveScene, id: Option<String>) {
         self.draft = id.as_ref().and_then(|id| live.state.library.get(id)).cloned();
         self.focus_inspector |= id.is_some();
@@ -137,7 +141,7 @@ fn kind_combo(ui: &mut egui::Ui, id: &str, kind: &mut AssetKind) {
     });
 }
 
-fn vec3(ui: &mut egui::Ui, v: &mut [f32; 3], speed: f32) {
+pub(crate) fn vec3(ui: &mut egui::Ui, v: &mut [f32; 3], speed: f32) {
     ui.horizontal(|ui| {
         for c in v.iter_mut() {
             ui.add(egui::DragValue::new(c).speed(speed).max_decimals(3));
@@ -174,17 +178,7 @@ fn edit_asset(ui: &mut egui::Ui, a: &mut AssetDef) {
         for (slot, value) in a.material_slots.iter_mut() {
             ui.horizontal(|ui| {
                 ui.label(slot);
-                match parse_hex(value) {
-                    Some(mut rgb) => {
-                        if ui.color_edit_button_srgb(&mut rgb).changed() {
-                            *value = format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]);
-                        }
-                        ui.monospace(value.as_str());
-                    }
-                    None => {
-                        ui.text_edit_singleline(value).on_hover_text("texture path or #RRGGBB");
-                    }
-                }
+                hex_or_text(ui, value);
             });
         }
     });
@@ -249,8 +243,23 @@ fn edit_asset(ui: &mut egui::Ui, a: &mut AssetDef) {
     });
 }
 
+/// A colour picker for `#RRGGBB` values; a text field for anything else (a texture path).
+pub(crate) fn hex_or_text(ui: &mut egui::Ui, value: &mut String) {
+    match parse_hex(value) {
+        Some(mut rgb) => {
+            if ui.color_edit_button_srgb(&mut rgb).changed() {
+                *value = format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]);
+            }
+            ui.monospace(value.as_str());
+        }
+        None => {
+            ui.text_edit_singleline(value).on_hover_text("texture path or #RRGGBB");
+        }
+    }
+}
+
 /// `#RRGGBB` -> sRGB bytes; anything else (a texture path) is `None`.
-fn parse_hex(v: &str) -> Option<[u8; 3]> {
+pub(crate) fn parse_hex(v: &str) -> Option<[u8; 3]> {
     let h = v.strip_prefix('#').filter(|h| h.len() == 6)?;
     let b = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
     Some([b(0)?, b(2)?, b(4)?])
