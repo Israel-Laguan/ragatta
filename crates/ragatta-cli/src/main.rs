@@ -1,8 +1,6 @@
 //! `ragatta-cli photo`: load a library + scene manifest, frame the Photo-Mode camera, capture a PNG.
 //! Every mutation goes through `History`/`reconcile()`, exactly like the GUI and the AI API.
 
-mod sheet;
-
 use clap::{Parser, Subcommand};
 use ragatta_core::{AppState, CutAnchorMode, Diff, History, RenderPassMode, load_library_file, load_scene_file, state_at};
 use ragatta_runtime::{CaptureEngine, CaptureRequest};
@@ -339,7 +337,7 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
         out.push(serde_json::to_value(r.map_err(|e| e.to_string())?).map_err(|e| e.to_string())?);
     }
     if let Some((dir, ids, pass)) = sheet_job {
-        sheet::write(&dir, &ids, &pass)?;
+        ragatta_capture::sheet::write(&dir, &ids, &pass)?;
     }
     // `photo` keeps its single-object output; `batch` prints an array.
     Ok(if !is_batch { out.remove(0) } else { serde_json::Value::Array(out) })

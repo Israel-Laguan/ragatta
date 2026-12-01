@@ -4671,6 +4671,7 @@ name = "ragatta-capture"
 version = "0.1.0"
 dependencies = [
  "gltf",
+ "image",
  "ragatta-core",
  "serde",
  "sha2",
@@ -4685,6 +4686,7 @@ dependencies = [
  "clap",
  "cucumber",
  "image",
+ "ragatta-capture",
  "ragatta-core",
  "ragatta-runtime",
  "serde_json",

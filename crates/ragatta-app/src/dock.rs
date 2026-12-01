@@ -97,9 +97,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Inspector if self.panels.scene.has_selection() => self.panels.scene.inspector_ui(ui, self.live),
             Tab::Inspector => self.panels.assets.inspector_ui(ui, self.live),
             Tab::Cuts => self.panels.cuts.ui(ui, self.live),
-            other => {
-                ui.label(format!("{other:?}: coming in a later M-003 item"));
-            }
+            Tab::Photo => self.panels.photo.ui(ui, self.live),
         }
     }
 

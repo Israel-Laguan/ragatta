@@ -30,12 +30,13 @@
       "id": "M-003",
       "type": "milestone",
       "title": "M3: Desktop app (ragatta-app), after M4",
-      "status": "backlog",
+      "status": "done",
       "milestone": null,
       "notes": [
         "Phase 3 in docs/proposal.md.",
         "2026-11-29: Now follows M-004 (owner decision), so the UI is built on the finished runtime and API.",
-        "2026-11-30: Est. 35-52 files depending on the viewport approach; likely 2 PRs (see tracker/prs/pr-m3-app-shell.md)."
+        "2026-11-30: Est. 35-52 files depending on the viewport approach; likely 2 PRs (see tracker/prs/pr-m3-app-shell.md).",
+        "2026-11-30: PR-ready: all of F-003 (F-011..F-016) on branch m3-app-shell, 34 files against main (30 code/doc/CI + 4 tracker)."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-30"
@@ -171,11 +172,12 @@
       "id": "F-003",
       "type": "feature",
       "title": "ragatta-app: Asset Studio and Scene Compositor UI (bevy_egui + egui_dock per docs/architecture.md; split into F-011..F-016)",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-003",
       "notes": [
         "2026-11-30: Est. files touched for all of M-003: 40-52 (windowed Bevy + bevy_egui + egui_dock, per docs/architecture.md) or 35-46 (egui shell showing frames from the headless CaptureEngine), incl. ~4 mechanical. Breakdown and proposed 2-PR split in tracker/prs/pr-m3-app-shell.md. Viewport approach to be decided before the first PR.",
-        "2026-11-30: Owner decision: option A (windowed Bevy + bevy_egui + egui_dock, per docs/architecture.md), one PR of up to ~52 files. Versions that fit Bevy 0.20.1: bevy_egui 0.43.1 (egui 0.36) + egui_dock 0.21 (egui 0.36; 0.22 needs egui 0.37). Split into F-011..F-016."
+        "2026-11-30: Owner decision: option A (windowed Bevy + bevy_egui + egui_dock, per docs/architecture.md), one PR of up to ~52 files. Versions that fit Bevy 0.20.1: bevy_egui 0.43.1 (egui 0.36) + egui_dock 0.21 (egui 0.36; 0.22 needs egui 0.37). Split into F-011..F-016.",
+        "2026-11-30: Done via F-011..F-016 (PR m3-app-shell)."
       ],
       "created": "2026-11-29",
       "updated": "2026-11-30"
@@ -444,14 +446,15 @@
       "id": "M-004",
       "type": "milestone",
       "title": "M4: Functionality (immediate goal): timeline/beats and frame sequences, clip playback, particles, MCP over HTTP, resource governance, polish",
-      "status": "backlog",
+      "status": "done",
       "milestone": null,
       "notes": [
         "2026-11-29: Phase 3 and infrastructure work deferred until after M3.",
-        "2026-11-29: Pulled ahead of M-003 by owner decision: build the functionality first, then the desktop app on top. Plan: docs/plan-m4.md."
+        "2026-11-29: Pulled ahead of M-003 by owner decision: build the functionality first, then the desktop app on top. Plan: docs/plan-m4.md.",
+        "2026-11-30: Closed: every M-004 item is done or dropped (PR #6 merged 2026-11-30); T-027 moved out (blocked indefinitely, not M-004 work)."
       ],
       "created": "2026-11-29",
-      "updated": "2026-11-29"
+      "updated": "2026-11-30"
     },
     {
       "id": "T-023",
@@ -524,12 +527,12 @@
       "type": "task",
       "title": "Own renderer (wgpu + gltf, replacing Bevy): blocked indefinitely; Bevy 0.20 with S-004 config A is the decision",
       "status": "blocked",
-      "milestone": "M-004",
+      "milestone": null,
       "notes": [
         "Decision 2026-11-29: keep Bevy. Revisit only if F-001/F-002 fight Bevy's render graph, or build time/deps start to hurt. Then run a 3-5 day spike (posed character, shadow, pbr + mask) measured like S-002/S-004. Estimate 2-4 weeks for parity (unmeasured). See docs/spikes/004-bevy-tuning.md."
       ],
       "created": "2026-11-29",
-      "updated": "2026-11-29"
+      "updated": "2026-11-30"
     },
     {
       "id": "T-028",
@@ -964,10 +967,11 @@
       "id": "F-016",
       "type": "feature",
       "title": "Photo-Mode HUD: optics (focal, roll), render pass switch, capture via CaptureEngine, contact sheet and sequence export; app docs",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-003",
       "notes": [
-        "Part of F-003. Est. 6-7 files incl. docs/app.md, README, architecture."
+        "Part of F-003. Est. 6-7 files incl. docs/app.md, README, architecture.",
+        "2026-11-30: Done. Photo tab: focal length (8-600 mm, presets 24/35/50/85/135) and roll edit the live camera like navigation (committed with the next edit); render pass combo = SetRenderPass (applies to captures; the viewport stays PBR); output size (default scene render size) and folder (default renders/, gitignored). Capture photo (<scene>-photo-NNN-<pass>.png, numbered past existing files), Export sequence (every frame of a cut via state_at, CLI naming), Contact sheet (every cut's start/end via SwitchCut on a copy of the state, then the sheet). Jobs run on a worker thread against a lazily spawned headless CaptureEngine with a progress bar; the engine is shut down when the app closes. Contact sheet code moved from ragatta-cli into ragatta_capture::sheet (CLI unchanged; its image dep moved to dev-dependencies). Ids used in file names are refused if they contain separators or are dot names (as the CLI does). Tests: engine-backed contact sheet job on the fixture scene (ran on llvmpipe, not skipped), file-safe ids. Synthetic X11 clicks did not switch tabs, so the Photo tab was not driven on screen. Docs: docs/app.md (layout, controls, limits), README quickstart + index, architecture note. Workspace 137 passed / 0 failed; no-default-features set and --features tls clean."
       ],
       "created": "2026-11-30",
       "updated": "2026-11-30"

@@ -1,4 +1,4 @@
-# PR plan: m3-app-shell (planned)
+# PR plan: m3-app-shell (ready)
 
 All of M-003 (desktop app, F-003 = F-011..F-016) in one PR, plus housekeeping left over from PR #6.
 
@@ -47,3 +47,9 @@ These are estimates from the current crate layout and the architecture doc, not 
 | **Total (shared files counted once, + mechanical)** | **~40-52** |
 
 If the count passes 60 during the build, split at F-014 into a second PR.
+
+## Actual (2026-11-30)
+
+34 files against `main`: 30 code/doc/CI files + 4 tracker files (`items.json`, `BOARD.md`, `prs/README.md`, this file), inside the ~40-52 estimate's lower bound once shared files are counted once.
+All six items done; housekeeping applied (M-004 done, T-027 out of M-004, #6 merged, F-003 retitled). Follow-up outside this PR: T-043 (visual polish).
+

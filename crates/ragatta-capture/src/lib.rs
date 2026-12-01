@@ -3,6 +3,7 @@
 
 pub mod blob;
 pub mod ingest;
+pub mod sheet;
 
 use ragatta_core::{AppState, RenderPassMode};
 use serde::{Deserialize, Serialize};

@@ -11,6 +11,7 @@ serde.workspace = true
 thiserror.workspace = true
 sha2.workspace = true
 gltf.workspace = true
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -6,6 +6,7 @@ mod camera;
 mod cuts;
 mod dock;
 mod hud;
+mod photo;
 mod scene;
 mod shell;
 mod viewport;
@@ -32,6 +33,7 @@ pub struct Panels {
     pub assets: assets::AssetPanel,
     pub scene: scene::ScenePanel,
     pub cuts: cuts::CutsPanel,
+    pub photo: photo::PhotoPanel,
 }
 
 #[derive(Parser)]
@@ -79,7 +81,7 @@ fn main() -> Result<(), String> {
         .init_resource::<hud::Hud>()
         .insert_resource(LiveScene::new(state))
         .insert_resource(shell)
-        .insert_resource(Panels { assets: assets::AssetPanel::new(blobs), scene: default(), cuts: default() })
+        .insert_resource(Panels { assets: assets::AssetPanel::new(blobs), scene: default(), cuts: default(), photo: default() })
         .add_systems(Startup, setup)
         .add_systems(Update, (camera::input, camera::apply, viewport::sync).chain())
         .add_systems(EguiPrimaryContextPass, (hud::compute, dock_ui, fit_camera_to_viewport).chain())

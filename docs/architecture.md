@@ -47,7 +47,7 @@ flowchart TB
 1. **Zero Renderer Handles in `ragatta-core`:** `AppState` holds strictly `Serialize + Deserialize + Clone` Rust structs. Zero Bevy `Entity`, `Handle<Mesh>`, or `wgpu::Buffer` ever enters `AppState`.
 2. **Bevy ECS Is Strictly a Derived Projection:** Bevy ECS never owns the authoritative document. **Soft Restart** can tear down and rebuild the entire Bevy world from `AppState` at any time.
 3. **Single Source of Truth for glTF Geometry & Textures:** `AssetRuntime` caches each `.glb`/`.gltf` once by SHA-256 `content_hash`. Scenes store lightweight `Placement` records.
-4. **GUI, CLI, and AI Use the Same Pipe:** `ragatta-app` (human) and `ragatta-api` (MCP/REST AI agent) dispatch identical `Diff`s through `ResourcePolicy` and `reconcile()`.
+4. **GUI, CLI, and AI Use the Same Pipe:** `ragatta-app` (human) and `ragatta-api` (MCP/REST AI agent) dispatch identical `Diff`s through `ResourcePolicy` and `reconcile()`. The app's viewport re-runs the capture engine's projection (`ragatta_runtime::live`) in its own windowed Bevy world, and its photos go through a headless `CaptureEngine`, so what it shows and shoots matches the CLI and API (see [app.md](app.md)).
 
 ---
 
