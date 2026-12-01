@@ -83,11 +83,19 @@ fn gltf_identity(gltf_path: &Path, manifest: &[u8], doc: &gltf::Gltf) -> Result<
     let mut h = Sha256::new();
     h.update(manifest);
     for uri in buffers.chain(images).filter(|u| !u.starts_with("data:")) {
-        // shortcut: URIs are used as relative paths without percent-decoding; decode them if a model needs it.
-        let file = dir.join(uri);
-        let side = std::fs::read(&file).map_err(|e| IngestError::Invalid(format!("cannot read {}: {e}", file.display())))?;
-        h.update((side.len() as u64).to_le_bytes());
-        h.update(&side);
+        // glTF URIs are percent-encoded (`my%20model.bin`); streamed, so a large .bin is never held in memory.
+        let file = dir.join(percent_encoding::percent_decode_str(uri).decode_utf8_lossy().as_ref());
+        let unreadable = |e: std::io::Error| IngestError::Invalid(format!("cannot read {}: {e}", file.display()));
+        let mut f = std::fs::File::open(&file).map_err(unreadable)?;
+        h.update(f.metadata().map_err(unreadable)?.len().to_le_bytes());
+        let mut chunk = [0u8; 64 * 1024];
+        loop {
+            let n = std::io::Read::read(&mut f, &mut chunk).map_err(unreadable)?;
+            if n == 0 {
+                break;
+            }
+            h.update(&chunk[..n]);
+        }
     }
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
@@ -119,6 +127,11 @@ mod tests {
         let blobs = BlobStore::open(a.path().join("blobs")).unwrap();
         let (ia, ib) = (asset_from_gltf(&a.path().join("m.gltf"), &blobs).unwrap(), asset_from_gltf(&b.path().join("m.gltf"), &blobs).unwrap());
         assert_ne!(ia.id, ib.id);
+        // A percent-encoded side-file name resolves to the decoded file.
+        let spaced = br#"{"asset":{"version":"2.0"},"buffers":[{"uri":"my%20data.bin","byteLength":4}]}"#;
+        std::fs::write(a.path().join("s.gltf"), spaced).unwrap();
+        std::fs::write(a.path().join("my data.bin"), [1u8, 2, 3, 4]).unwrap();
+        assert!(asset_from_gltf(&a.path().join("s.gltf"), &blobs).is_ok());
         std::fs::remove_file(b.path().join("data.bin")).unwrap();
         assert!(matches!(asset_from_gltf(&b.path().join("m.gltf"), &blobs), Err(IngestError::Invalid(_))), "a missing side file is an import error");
     }

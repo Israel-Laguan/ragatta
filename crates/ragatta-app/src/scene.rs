@@ -219,6 +219,10 @@ fn edit_placement(ui: &mut egui::Ui, p: &mut Placement, library: &std::collectio
             }
         });
         if p.asset_id != before {
+            // A name still showing the old asset's name follows the swap; a custom name stays.
+            if library.get(&before).is_some_and(|old| old.name == p.name) {
+                p.name = library.get(&p.asset_id).map(|a| a.name.clone()).unwrap_or_default();
+            }
             retarget(p, library.get(&p.asset_id));
         }
         ui.end_row();

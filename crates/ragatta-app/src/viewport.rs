@@ -28,6 +28,8 @@ pub struct LiveScene {
     pub loading: bool,
     settle: u32,
     pending_since: Option<std::time::Instant>,
+    /// Past READY_TIMEOUT: the UI is unblocked, but pending placements are still polled and applied if they arrive.
+    timed_out: bool,
     resident: Resident,
     bus: DiffBus,
 }
@@ -43,6 +45,7 @@ impl LiveScene {
             loading: true,
             settle: SETTLE_FRAMES,
             pending_since: None,
+            timed_out: false,
             resident: Resident::default(),
         }
     }
@@ -81,7 +84,10 @@ pub fn sync(world: &mut World) {
             live.dirty = false;
             match project(world, &mut live.resident, &live.state) {
                 // Every projection settles again, even one with nothing left to load.
-                Ok(()) => (live.pending, live.error, live.settle, live.pending_since) = (true, None, SETTLE_FRAMES, Some(std::time::Instant::now())),
+                Ok(()) => {
+                    (live.pending, live.error, live.settle) = (true, None, SETTLE_FRAMES);
+                    (live.pending_since, live.timed_out) = (Some(std::time::Instant::now()), false);
+                }
                 Err(e) => live.error = Some(e.to_string()),
             }
         }
@@ -91,18 +97,20 @@ pub fn sync(world: &mut World) {
                 // The failed placement stops being pending; keep polling so the others still finish.
                 Err(e) => live.error = Some(e.to_string()),
             }
-            if live.pending && live.pending_since.is_some_and(|t| t.elapsed() > READY_TIMEOUT) {
-                live.pending = false;
-                live.error = Some(format!("some glTF placements were not ready after {} s (missing sourceNode?)", READY_TIMEOUT.as_secs()));
+            if live.pending && !live.timed_out && live.pending_since.is_some_and(|t| t.elapsed() > READY_TIMEOUT) {
+                live.timed_out = true;
+                // An asset error already reported for this projection is the more useful message.
+                live.error.get_or_insert_with(|| format!("some glTF placements were not ready after {} s (missing sourceNode?)", READY_TIMEOUT.as_secs()));
             }
         }
         // Done (or failed): every placement is posed and materialised; the loader goes after the settle frames.
-        if live.dirty || live.pending {
+        let waiting = live.dirty || (live.pending && !live.timed_out);
+        if waiting {
             live.settle = SETTLE_FRAMES;
         } else {
             live.settle = live.settle.saturating_sub(1);
         }
-        live.loading &= live.dirty || live.pending || live.settle > 0;
+        live.loading &= waiting || live.settle > 0;
     });
 }
 

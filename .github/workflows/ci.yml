@@ -67,6 +67,10 @@ jobs:
               - 'crates/ragatta-runtime/**'
               - 'crates/ragatta-cli/**'
               - 'crates/ragatta-api/**'
+              # ragatta-app builds Bevy (winit, libwayland-dev) on top of bus and sysmon too.
+              - 'crates/ragatta-app/**'
+              - 'crates/ragatta-bus/**'
+              - 'crates/ragatta-sysmon/**'
               - 'assets/**'
               - 'docs/schemas/**'
               - 'Cargo.toml'

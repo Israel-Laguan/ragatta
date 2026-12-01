@@ -987,6 +987,76 @@
       ],
       "created": "2026-11-30",
       "updated": "2026-11-30"
+    },
+    {
+      "id": "M-005",
+      "type": "milestone",
+      "title": "M5: Scene editing: groups (one level), multi-select, batch edits, headless panel tests",
+      "status": "backlog",
+      "milestone": null,
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "T-044",
+      "type": "task",
+      "title": "Diff::Batch(Vec<Diff>): atomic (all or nothing), one undo step; API update_placement uses it (removes the service.rs one-Diff-per-field shortcut)",
+      "status": "backlog",
+      "milestone": "M-005",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-017",
+      "type": "feature",
+      "title": "Scene groups in core: SceneDoc.groups (id, name, transform, visible), Placement.group (one level, groups do not nest), world_transform() shared by state_at and the runtime; UpsertGroup, RemoveGroup{ungroup|with_contents}, SetPlacementGroup; cut overrides stay local to the group; load rejects unknown groups",
+      "status": "backlog",
+      "milestone": "M-005",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-018",
+      "type": "feature",
+      "title": "Groups in runtime and API: spawn at world transform, a hidden group hides its members; REST/MCP tools to list/upsert/remove groups, assign a placement's group, remove several placements in one Batch",
+      "status": "backlog",
+      "milestone": "M-005",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "T-045",
+      "type": "task",
+      "title": "Headless egui panel tests (egui_kittest dev-dependency, owner-approved 2026-11-30; confirm the egui 0.36 version first): drive Outliner, Inspector, Cuts and Photo panels without a window",
+      "status": "backlog",
+      "milestone": "M-005",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-019",
+      "type": "feature",
+      "title": "Outliner: Ctrl/Shift multi-select, groups as a tree, Group selected, Ungroup, Delete (button or Delete key) for one or many as one undo step; deleting a group asks: with contents or ungroup",
+      "status": "backlog",
+      "milestone": "M-005",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
+    },
+    {
+      "id": "F-020",
+      "type": "feature",
+      "title": "Inspector multi-edit: shared value or 'mixed' per field; editing position/rotation/scale sets it on every selected item, 'Move by' offset for a relative move; Apply sends one Batch; a selected group edits its own transform",
+      "status": "backlog",
+      "milestone": "M-005",
+      "notes": [],
+      "created": "2026-11-30",
+      "updated": "2026-11-30"
     }
   ]
 }
