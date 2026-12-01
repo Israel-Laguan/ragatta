@@ -50,6 +50,6 @@ If the count passes 60 during the build, split at F-014 into a second PR.
 
 ## Actual (2026-11-30)
 
-34 files against `main`: 30 code/doc/CI files + 4 tracker files (`items.json`, `BOARD.md`, `prs/README.md`, this file), inside the ~40-52 estimate's lower bound once shared files are counted once.
+34 files against `main`: 30 code/doc/CI files + 4 tracker files (`items.json`, `BOARD.md`, `prs/README.md`, this file), below the ~40-52 estimate (several planned files were shared or not needed: no new CI job, no gizmo/file-dialog dependencies).
 All six items done; housekeeping applied (M-004 done, T-027 out of M-004, #6 merged, F-003 retitled). Follow-up outside this PR: T-043 (visual polish).
 
