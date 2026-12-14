@@ -103,10 +103,13 @@ fn inspector_apply_sends_the_edited_placement_through_the_bus() {
     h.run();
     h.get_by_label_contains("pl_subject_desk_top").click();
     h.run();
-    // Nothing edited yet: Apply is disabled, so clicking it adds no history step.
+    // Nothing edited yet: Apply is disabled, so clicking it changes nothing and records no history step.
+    let untouched = h.state().1.state.clone();
     h.get_by_label("Apply").click();
     h.run();
-    assert!(!h.state().1.state.active_scene().unwrap().placements["pl_subject_desk_top"].name.ends_with('!'));
+    assert_eq!(h.state().1.state, untouched);
+    h.state_mut().1.dispatch(Diff::Undo).unwrap();
+    assert_eq!(h.state().1.state, untouched, "nothing to undo");
     let name = h.get_all_by_role(egui::accesskit::Role::TextInput).next().unwrap();
     name.focus();
     h.run();
@@ -152,8 +155,9 @@ fn both() -> Harness<'static, World> {
 }
 
 fn row<'a>(h: &'a Harness<'_, World>, id: &str) -> egui_kittest::Node<'a> {
-    // Leaked: the query borrows its text, and a test process is short-lived.
-    h.get_by_label_contains(Box::leak(format!("·  {id}").into_boxed_str()))
+    // Placements and groups read "name  ·  id"; lights read "id  ·  kind". Leaked: the query borrows its text.
+    let text: &'static str = Box::leak(format!("·  {id}").into_boxed_str());
+    h.query_by_label_contains(text).unwrap_or_else(|| h.get_by_label_contains(Box::leak(format!("{id}  ·").into_boxed_str())))
 }
 
 fn scene(h: &Harness<'_, World>) -> ragatta_core::SceneDoc {
@@ -189,8 +193,9 @@ fn shift_click_selects_the_range_between_two_rows() {
     row(&h, "pl_subject_bench").click_modifiers(egui::Modifiers::SHIFT);
     h.run();
     let n = h.state().0.selection_len();
-    // Rows are listed in id order: observer, observer_bench, ..., subject: at least the two ends and what lies between.
-    assert!(n >= 3, "range selected {n}");
+    // Ungrouped rows in id order: observer, observer_bench, observer_desk_side_l, _side_r, _top, room, subject, subject_bench.
+    // The range starts at observer_bench and ends at subject_bench: 7 rows.
+    assert_eq!(n, 7);
 }
 
 #[test]
@@ -308,4 +313,152 @@ fn a_selected_group_edits_its_own_transform() {
     h.get_by_label("Apply").click();
     h.run();
     assert_eq!(scene(&h).groups["grp_window_wall"].transform.pos[0], 3.0);
+}
+
+fn type_into(h: &mut Harness<'_, World>, index: usize, text: &str) {
+    let node = h.get_all_by_role(egui::accesskit::Role::SpinButton).nth(index).unwrap();
+    node.focus();
+    h.run();
+    h.get_all_by_role(egui::accesskit::Role::SpinButton).nth(index).unwrap().type_text(text);
+    h.key_press(egui::Key::Enter);
+    h.run();
+}
+
+const DESKS: [&str; 2] = ["pl_subject_desk_top", "pl_observer_desk_top"];
+
+/// The two desks in a group at (10, 0, 0) rotated 90 degrees about z, nothing selected.
+fn desks_in_rotated_group() -> Harness<'static, World> {
+    let mut h = both();
+    let sid = scene(&h).id;
+    let t = ragatta_core::Transform3D { pos: [10.0, 0.0, 0.0], rot: [0.0, 0.0, std::f32::consts::FRAC_PI_2], scale: [1.0; 3] };
+    let live = &mut h.state_mut().1;
+    live.dispatch(Diff::UpsertGroup { scene_id: sid.clone(), group: ragatta_core::GroupDef { id: "g".into(), name: "g".into(), transform: t, visible: true } })
+        .unwrap();
+    for id in DESKS {
+        live.dispatch(Diff::SetPlacementGroup { scene_id: sid.clone(), placement_id: id.into(), group_id: Some("g".into()) }).unwrap();
+    }
+    h.run();
+    h
+}
+
+#[test]
+fn move_by_is_a_world_offset_even_for_members_of_a_rotated_group() {
+    let mut h = desks_in_rotated_group();
+    let before: Vec<_> = DESKS.iter().map(|id| scene(&h).world_transform(id).unwrap()).collect();
+    pick(&mut h, &DESKS);
+    h.state_mut().0.set_move_by([0.0, 0.0, 1.5]);
+    h.run();
+    h.get_by_label("Move").click();
+    h.run();
+    let s = scene(&h);
+    for (id, b) in DESKS.iter().zip(&before) {
+        let w = s.world_transform(id).unwrap();
+        assert!((w.pos[2] - b.pos[2] - 1.5).abs() < 1e-4, "{id}: z {:?} -> {:?}", b.pos, w.pos);
+        assert!((w.pos[0] - b.pos[0]).abs() < 1e-4 && (w.pos[1] - b.pos[1]).abs() < 1e-4, "{id}: moved sideways");
+        assert!((0..3).all(|i| (w.rot[i] - b.rot[i]).abs() < 1e-4), "{id}: orientation changed");
+        assert_eq!(s.placements[*id].group.as_deref(), Some("g"), "still in the group");
+    }
+    // One undo step for both.
+    h.state_mut().1.dispatch(Diff::Undo).unwrap();
+    assert_eq!(scene(&h).world_transform(DESKS[0]).unwrap(), before[0]);
+}
+
+#[test]
+fn move_by_is_a_world_offset_along_x_in_a_rotated_group_too() {
+    let mut h = desks_in_rotated_group();
+    let before = scene(&h).world_transform(DESKS[0]).unwrap();
+    pick(&mut h, &DESKS);
+    h.state_mut().0.set_move_by([2.0, 0.0, 0.0]);
+    h.run();
+    h.get_by_label("Move").click();
+    h.run();
+    let w = scene(&h).world_transform(DESKS[0]).unwrap();
+    assert!((w.pos[0] - before.pos[0] - 2.0).abs() < 1e-4 && (w.pos[1] - before.pos[1]).abs() < 1e-4, "{:?} -> {:?}", before.pos, w.pos);
+}
+
+#[test]
+fn the_delete_key_deletes_the_selection_as_one_undo_step() {
+    let mut h = both();
+    pick(&mut h, &DESKS);
+    h.key_press(egui::Key::Delete);
+    h.run();
+    assert_eq!(placements(&h), 13);
+    h.state_mut().1.dispatch(Diff::Undo).unwrap();
+    assert_eq!(placements(&h), 15);
+    // Nothing selected: the key does nothing.
+    let mut h = both();
+    h.key_press(egui::Key::Delete);
+    h.run();
+    assert_eq!(placements(&h), 15);
+}
+
+#[test]
+fn deleting_a_mixed_selection_with_contents_removes_each_thing_once() {
+    let mut h = both();
+    let lights = scene(&h).lights.len();
+    let light = scene(&h).lights.keys().next().unwrap().clone();
+    // A group, one of its own members, an ungrouped placement and a light, all at once.
+    pick(&mut h, &["grp_window_wall", "pl_wall_sill", "pl_subject_desk_top", &light]);
+    h.get_by_label("Delete").click();
+    h.run();
+    h.get_by_label("Delete with contents").click();
+    h.run();
+    let s = scene(&h);
+    assert!(h.query_by_label_contains("Error").is_none(), "no double-removal error");
+    assert_eq!((s.placements.len(), s.groups.len(), s.lights.len()), (15 - 4 - 1, 0, lights - 1));
+    h.state_mut().1.dispatch(Diff::Undo).unwrap();
+    let s = scene(&h);
+    assert_eq!((s.placements.len(), s.groups.len(), s.lights.len()), (15, 1, lights), "one undo restores everything");
+}
+
+#[test]
+fn ungrouping_a_group_together_with_one_of_its_members_is_clean() {
+    let mut h = both();
+    pick(&mut h, &["grp_window_wall", "pl_wall_sill"]);
+    h.get_by_label("Ungroup").click();
+    h.run();
+    let s = scene(&h);
+    assert!(h.query_by_label_contains("Error").is_none());
+    assert!(s.groups.is_empty() && s.placements.values().all(|p| p.group.is_none()));
+    assert_eq!(s.placements.len(), 15);
+}
+
+#[test]
+fn multi_edit_sets_rotation_scale_and_visibility_on_every_selected_placement() {
+    let mut h = both();
+    pick(&mut h, &DESKS);
+    type_into(&mut h, 4, "90"); // rotation y, degrees
+    type_into(&mut h, 6, "2"); // scale x
+    h.get_all_by_role(egui::accesskit::Role::CheckBox).last().unwrap().click();
+    h.run();
+    h.get_by_label("Apply to all").click();
+    h.run();
+    let s = scene(&h);
+    for id in DESKS {
+        let p = &s.placements[id];
+        assert!((p.transform.rot[1] - std::f32::consts::FRAC_PI_2).abs() < 1e-4, "{id} rot {:?}", p.transform.rot);
+        assert_eq!(p.transform.scale[0], 2.0, "{id}");
+        assert!(!p.visible, "{id}");
+    }
+    // Revert drops edits that were not applied.
+    let mut h = both();
+    pick(&mut h, &DESKS);
+    type_into(&mut h, 6, "5");
+    h.get_by_label("Revert").click();
+    h.run();
+    let untouched = h.state().1.state.clone();
+    h.get_by_label("Apply to all").click(); // nothing left to apply
+    h.run();
+    assert_eq!(h.state().1.state, untouched);
+}
+
+#[test]
+fn selection_drops_what_undo_removed() {
+    let mut h = both();
+    h.get_by_label("Add light").click();
+    h.run();
+    assert!(h.state().0.has_selection(), "the new light is selected");
+    h.state_mut().1.dispatch(Diff::Undo).unwrap();
+    h.run();
+    assert!(!h.state().0.has_selection(), "its undo clears the selection instead of leaving a dangling one");
 }

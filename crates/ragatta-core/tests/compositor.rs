@@ -230,3 +230,65 @@ fn a_hidden_group_hides_its_members() {
     assert!(eff.iter().filter(|p| p.group.is_some()).all(|p| !p.visible));
     assert!(eff.iter().filter(|p| p.group.is_none()).all(|p| p.visible));
 }
+
+/// Where the rotation of `t` sends the three unit axes: two rotations are the same one iff these match
+/// (Euler triplets are not unique, e.g. at gimbal lock).
+fn axes(t: &Transform3D) -> [[f32; 3]; 3] {
+    let probe = |i: usize| {
+        let mut pos = [0.0; 3];
+        pos[i] = 1.0;
+        let unit = Transform3D { rot: t.rot, ..Default::default() };
+        unit.compose(&Transform3D { pos, ..Default::default() }).pos
+    };
+    [probe(0), probe(1), probe(2)]
+}
+
+/// Position and scale to 1e-4; orientation to 1e-3 (0.06 degrees): within ~0.005 rad of gimbal lock `euler()` folds
+/// the third angle into the first, which costs a little precision by design.
+fn same_transform(a: &Transform3D, b: &Transform3D) {
+    near(a.pos, b.pos);
+    near(a.scale, b.scale);
+    for (x, y) in axes(a).iter().zip(axes(b)) {
+        assert!(x.iter().zip(y).all(|(p, q)| (p - q).abs() < 1e-3), "{x:?} != {y:?}");
+    }
+}
+
+#[test]
+fn compose_and_local_of_are_inverse_over_many_rotations_and_scales() {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    // Includes gimbal lock (y = +-90 degrees) and the +-180 degree wrap.
+    let angles = [0.0, 0.4, -0.7, FRAC_PI_2, -FRAC_PI_2, 2.5, PI, -PI + 0.01];
+    let scales = [[1.0; 3], [2.0, 2.0, 2.0], [0.5, 1.0, 3.0], [-1.0, 1.0, 1.0]];
+    let mut checked = 0;
+    for &x in &angles {
+        for &y in &angles {
+            for &z in &[0.0, 1.1, -2.2] {
+                for s in scales {
+                    let group = Transform3D { pos: [3.0, -1.0, 2.0], rot: [x, y, z], scale: s };
+                    let world = Transform3D { pos: [-4.0, 2.5, 0.5], rot: [z, x, y], scale: [1.5, 1.5, 1.5] };
+                    let local = group.local_of(&world);
+                    same_transform(&group.compose(&local), &world);
+                    // And the other way: world -> local -> world from a local transform.
+                    let child = Transform3D { pos: [1.0, 2.0, 3.0], rot: [y, z, x], scale: [1.0; 3] };
+                    same_transform(&group.local_of(&group.compose(&child)), &child);
+                    checked += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(checked, 8 * 8 * 3 * 4);
+}
+
+#[test]
+fn grouping_a_placement_at_gimbal_lock_keeps_its_orientation() {
+    let s = loaded();
+    let sid = s.active_scene_id.clone().unwrap();
+    let mut p = s.active_scene().unwrap().placements["pl_subject"].clone();
+    p.transform.rot = [0.3, std::f32::consts::FRAC_PI_2, -0.8];
+    let s = apply(&s, Diff::UpsertPlacement { scene_id: sid.clone(), placement: p }).unwrap();
+    let before = s.active_scene().unwrap().world_transform("pl_subject").unwrap();
+    let g = Transform3D { pos: [1.0, 2.0, 3.0], rot: [0.9, -0.2, 0.4], scale: [2.0, 2.0, 2.0] };
+    let s = apply(&s, Diff::UpsertGroup { scene_id: sid.clone(), group: grp("g", g) }).unwrap();
+    let s = apply(&s, Diff::SetPlacementGroup { scene_id: sid, placement_id: "pl_subject".into(), group_id: Some("g".into()) }).unwrap();
+    same_transform(&s.active_scene().unwrap().world_transform("pl_subject").unwrap(), &before);
+}

@@ -197,3 +197,76 @@ fn mcp_stdio_lists_tools_and_captures() {
     assert_eq!(result["sha256"].as_str().unwrap().len(), 64);
     assert!(d.path().join("mcp.png").exists());
 }
+
+/// Groups over REST: no glTF assets needed (the inline scene's placements have no model to load).
+#[test]
+fn rest_groups_routes() {
+    let d = tempfile::tempdir().unwrap();
+    let mut srv = spawn(d.path(), &["--rest", "127.0.0.1:0"]);
+    let mut err = BufReader::new(srv.0.stderr.take().unwrap());
+    let mut line = String::new();
+    err.read_line(&mut line).unwrap();
+    let addr = line.trim().strip_prefix("ragatta-api REST listening on http://").map(str::to_owned).unwrap_or_else(|| panic!("startup: {line}"));
+    let place = |id: &str| json!({ "id": id, "assetId": "A", "transform": { "pos": [1, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } });
+    let scene = json!({ "schemaVersion": 1, "id": "S", "name": "s", "placements": { "p1": place("p1"), "p2": place("p2") } });
+    assert_eq!(http(&addr, "POST", "/api/v1/scene/load", Some(json!({ "scene": scene }))).0, 200);
+
+    let (st, v) = http(&addr, "PUT", "/api/v1/groups/g", Some(json!({ "transform": { "pos": [10, 0, 0] }, "members": ["p1", "p2"] })));
+    assert_eq!((st, v["groups"][0]["members"].clone()), (200, json!(["p1", "p2"])), "{v}");
+    assert_eq!(http(&addr, "GET", "/api/v1/groups", None).1["groups"][0]["id"], "g");
+    // An unknown member is a 404 and changes nothing.
+    assert_eq!(http(&addr, "PUT", "/api/v1/groups/g", Some(json!({ "members": ["p1", "nope"] }))).0, 404);
+    assert_eq!(http(&addr, "GET", "/api/v1/groups", None).1["groups"][0]["members"], json!(["p1", "p2"]));
+    // Several placements removed at once: all or nothing.
+    assert_eq!(http(&addr, "POST", "/api/v1/placements/remove", Some(json!({ "ids": ["p1", "nope"] }))).0, 404);
+    assert_eq!(http(&addr, "POST", "/api/v1/placements/remove", Some(json!({ "ids": ["p1"] }))).0, 200);
+    // DELETE with and without a body.
+    assert_eq!(http(&addr, "DELETE", "/api/v1/groups/g", Some(json!({ "delete_members": true }))).0, 200);
+    let (_, v) = http(&addr, "GET", "/api/v1/scene", None);
+    assert_eq!(v["scene"]["placements"].as_object().unwrap().len(), 0, "p2 went with the group");
+    assert_eq!(http(&addr, "DELETE", "/api/v1/groups/g", Some(json!({}))).0, 404);
+    assert_eq!(http(&addr, "PUT", "/api/v1/groups/g2", Some(json!({}))).0, 200, "an empty request creates an empty group");
+    assert_eq!(http(&addr, "DELETE", "/api/v1/groups/g2", Some(json!({}))).0, 200, "defaults: ungroup");
+}
+
+/// The group tools over MCP stdio (snake_case arguments, flattened ids), no glTF assets needed.
+#[test]
+fn mcp_group_tools() {
+    let d = tempfile::tempdir().unwrap();
+    let mut srv = spawn(d.path(), &["--mcp-stdio"]);
+    let mut stdin = srv.0.stdin.take().unwrap();
+    let mut stdout = BufReader::new(srv.0.stdout.take().unwrap());
+    let mut send = |msg: Value| writeln!(stdin, "{msg}").unwrap();
+    let mut recv = |id: u64| loop {
+        let mut line = String::new();
+        assert!(stdout.read_line(&mut line).unwrap() > 0, "server closed stdout");
+        let v: Value = serde_json::from_str(&line).unwrap();
+        if v["id"] == id {
+            return v;
+        }
+    };
+    send(json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "smoke", "version": "0" } } }));
+    recv(1);
+    send(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
+    let mut n = 1;
+    let mut call = |name: &str, args: Value| {
+        n += 1;
+        send(json!({ "jsonrpc": "2.0", "id": n, "method": "tools/call", "params": { "name": name, "arguments": args } }));
+        let r = recv(n);
+        let text = r["result"]["content"][0]["text"].as_str().unwrap().to_owned();
+        (r["result"]["isError"] == true, serde_json::from_str::<Value>(&text).unwrap_or(Value::String(text)))
+    };
+    let place = |id: &str| json!({ "id": id, "assetId": "A", "transform": { "pos": [1, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } });
+    let scene = json!({ "schemaVersion": 1, "id": "S", "name": "s", "placements": { "p1": place("p1"), "p2": place("p2") } });
+    assert!(!call("load_scene", json!({ "scene": scene })).0);
+    let (err, v) = call("upsert_group", json!({ "id": "g", "transform": { "pos": [10, 0, 0] }, "members": ["p1", "p2"] }));
+    assert!(!err, "{v}");
+    assert_eq!(v["groups"][0]["members"], json!(["p1", "p2"]));
+    assert_eq!(call("list_groups", json!({})).1["groups"][0]["id"], "g");
+    assert!(call("remove_placements", json!({ "ids": ["p1", "nope"] })).0, "an unknown id fails the whole call");
+    assert!(!call("remove_placements", json!({ "ids": ["p1"] })).0);
+    let (err, v) = call("remove_group", json!({ "id": "g", "delete_members": true }));
+    assert!(!err && v["deletedMembers"] == true, "{v}");
+    assert!(call("remove_group", json!({ "id": "g" })).0, "already gone");
+}
