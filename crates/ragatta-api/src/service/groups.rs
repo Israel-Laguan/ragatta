@@ -2,7 +2,7 @@
 //! Multi-step edits go through one `Diff::Batch`, so they are atomic and one undo step.
 
 use super::{ApiError, ApiResult, Service, TransformReq};
-use ragatta_core::{Diff, GroupDef};
+use ragatta_core::{Diff, GroupDef, ReconcileError};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
@@ -47,36 +47,38 @@ impl Service {
     }
 
     pub fn upsert_group(&self, id: String, r: UpsertGroupReq) -> ApiResult {
-        let scene_id = self.scene_id()?;
-        let state = self.bus.state();
-        let scene = state.scenes.get(&scene_id).ok_or_else(|| ApiError::new(409, "noActiveScene", "load a scene first"))?;
-        let old = scene.groups.get(&id);
-        let group = GroupDef {
-            name: r.name.or_else(|| old.map(|g| g.name.clone())).unwrap_or_else(|| id.clone()),
-            transform: r.transform.map(Into::into).or_else(|| old.map(|g| g.transform.clone())).unwrap_or_default(),
-            visible: r.visible.or_else(|| old.map(|g| g.visible)).unwrap_or(true),
-            id: id.clone(),
-        };
-        let set = |placement_id: &str, group_id: Option<&str>| Diff::SetPlacementGroup {
-            scene_id: scene_id.clone(),
-            placement_id: placement_id.to_string(),
-            group_id: group_id.map(str::to_string),
-        };
-        let mut diffs = vec![];
-        let wanted = r.members.as_deref();
-        // Leavers go first, while the old group transform is still in place; joiners follow the new one.
-        for p in scene.placements.values().filter(|p| p.group.as_deref() == Some(id.as_str())) {
-            if wanted.is_some_and(|m| !m.contains(&p.id)) {
-                diffs.push(set(&p.id, None));
+        self.dispatch_with(|state| {
+            let scene_id = state.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;
+            let scene = state.scenes.get(&scene_id).ok_or_else(|| ReconcileError::UnknownScene(scene_id.clone()))?;
+            let old = scene.groups.get(&id);
+            let group = GroupDef {
+                name: r.name.clone().or_else(|| old.map(|g| g.name.clone())).unwrap_or_else(|| id.clone()),
+                transform: r.transform.clone().map(Into::into).or_else(|| old.map(|g| g.transform.clone())).unwrap_or_default(),
+                visible: r.visible.or_else(|| old.map(|g| g.visible)).unwrap_or(true),
+                id: id.clone(),
+            };
+            let set = |placement_id: &str, group_id: Option<&str>| Diff::SetPlacementGroup {
+                scene_id: scene_id.clone(),
+                placement_id: placement_id.to_string(),
+                group_id: group_id.map(str::to_string),
+            };
+            let mut diffs = vec![];
+            let wanted = r.members.as_deref();
+            // Leavers go first, while the old group transform is still in place; joiners follow the new one.
+            for p in scene.placements.values().filter(|p| p.group.as_deref() == Some(id.as_str())) {
+                if wanted.is_some_and(|m| !m.contains(&p.id)) {
+                    diffs.push(set(&p.id, None));
+                }
             }
-        }
-        diffs.push(Diff::UpsertGroup { scene_id: scene_id.clone(), group });
-        for m in wanted.unwrap_or_default() {
-            if scene.placements.get(m).is_none_or(|p| p.group.as_deref() != Some(id.as_str())) {
-                diffs.push(set(m, Some(&id)));
+            diffs.push(Diff::UpsertGroup { scene_id: scene_id.clone(), group });
+            let mut seen = std::collections::HashSet::new();
+            for m in wanted.unwrap_or_default().iter().filter(|m| seen.insert(*m)) {
+                if scene.placements.get(m).is_none_or(|p| p.group.as_deref() != Some(id.as_str())) {
+                    diffs.push(set(m, Some(&id)));
+                }
             }
-        }
-        self.dispatch(Diff::Batch { diffs })?;
+            Ok(Diff::Batch { diffs })
+        })?;
         self.list_groups()
     }
 
@@ -88,7 +90,9 @@ impl Service {
     /// All or nothing, one undo step.
     pub fn remove_placements(&self, r: RemovePlacementsReq) -> ApiResult {
         let scene_id = self.scene_id()?;
-        let diffs = r.ids.iter().map(|id| Diff::RemovePlacement { scene_id: scene_id.clone(), placement_id: id.clone() }).collect();
+        let mut seen = std::collections::HashSet::new();
+        let diffs =
+            r.ids.iter().filter(|id| seen.insert(*id)).map(|id| Diff::RemovePlacement { scene_id: scene_id.clone(), placement_id: id.clone() }).collect();
         self.dispatch(Diff::Batch { diffs })?;
         Ok(json!({ "removed": r.ids }))
     }

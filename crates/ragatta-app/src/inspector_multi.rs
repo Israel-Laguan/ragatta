@@ -66,15 +66,21 @@ fn moved(scene: &SceneDoc, p: &Placement, by: [f32; 3]) -> Placement {
     let mut world = scene.world_transform(&p.id).unwrap_or_else(|| p.transform.clone());
     (0..3).for_each(|i| world.pos[i] += by[i]);
     let mut p = p.clone();
-    p.transform = match p.group.as_ref().and_then(|g| scene.groups.get(g)) {
-        Some(g) => g.transform.local_of(&world),
-        None => world,
+    // Only the position changes: rotation and scale stay exactly as they were, not re-derived through the group.
+    p.transform.pos = match p.group.as_ref().and_then(|g| scene.groups.get(g)) {
+        Some(g) => g.transform.local_of(&world).pos,
+        None => world.pos,
     };
     p
 }
 
 impl ScenePanel {
     /// Pre-fills the "Move by" offset (what typing into its fields does).
+    /// The "Move by" offset as it stands (test hook).
+    pub fn move_by(&self) -> [f32; 3] {
+        self.multi.by
+    }
+
     pub fn set_move_by(&mut self, by: [f32; 3]) {
         self.multi.by = by;
     }
@@ -102,7 +108,7 @@ impl ScenePanel {
             |ps: Vec<Placement>| Diff::Batch { diffs: ps.into_iter().map(|placement| Diff::UpsertPlacement { scene_id: sid.clone(), placement }).collect() };
         ui.add_enabled_ui(!live.loading, |ui| {
             let m = &mut self.multi;
-            let sh = |get: &dyn Fn(&Placement) -> f32| shared(&chosen, |p| get(p).to_bits()).map(f32::from_bits);
+            let sh = |get: &dyn Fn(&Placement) -> f32| shared(&chosen, get);
             egui::Grid::new("multi").num_columns(2).show(ui, |ui| {
                 row(ui, "Position (m)", &mut m.pos, std::array::from_fn(|i| sh(&|p| p.transform.pos[i])), 0.01);
                 row(ui, "Rotation (°)", &mut m.rot, std::array::from_fn(|i| sh(&|p| p.transform.rot[i].to_degrees())), 0.5);
@@ -125,7 +131,7 @@ impl ScenePanel {
                 if apply {
                     let edited: Vec<Placement> = chosen.iter().map(|p| self.multi.applied(p)).collect();
                     if self.run(live, "Applied", upsert(edited)) {
-                        self.multi = MultiEdit::default();
+                        self.multi = MultiEdit { by: self.multi.by, ..Default::default() };
                     }
                 }
             });

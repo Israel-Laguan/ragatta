@@ -53,13 +53,16 @@ pub fn router(svc: Arc<Service>) -> Router {
         )
         .route("/api/v1/scene", get(|State(s): S| async move { reply(s.get_scene()) }))
         .route("/api/v1/scene/load", post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.load_scene(r))) }))
-        .route("/api/v1/placements", post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.add_placement(r))) }))
+        .route(
+            "/api/v1/placements",
+            post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.add_placement(r))) })
+                .delete(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.remove_placements(r))) }),
+        )
         .route(
             "/api/v1/placements/{id}",
             patch(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.update_placement(id, r))) })
                 .delete(|State(s): S, Path(id): Path<String>| async move { reply(s.remove_placement(id)) }),
         )
-        .route("/api/v1/placements/remove", post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.remove_placements(r))) }))
         .route("/api/v1/groups", get(|State(s): S| async move { reply(s.list_groups()) }))
         .route(
             "/api/v1/groups/{id}",

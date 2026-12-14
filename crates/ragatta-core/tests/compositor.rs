@@ -292,3 +292,31 @@ fn grouping_a_placement_at_gimbal_lock_keeps_its_orientation() {
     let s = apply(&s, Diff::SetPlacementGroup { scene_id: sid, placement_id: "pl_subject".into(), group_id: Some("g".into()) }).unwrap();
     same_transform(&s.active_scene().unwrap().world_transform("pl_subject").unwrap(), &before);
 }
+
+#[test]
+fn near_zero_group_scale_is_rejected() {
+    let s = loaded();
+    let sid = s.active_scene_id.clone().unwrap();
+    let g = Transform3D { scale: [1e-40, 1.0, 1.0], ..Default::default() };
+    assert!(matches!(apply(&s, Diff::UpsertGroup { scene_id: sid, group: grp("tiny", g) }), Err(ReconcileError::Invalid(_))));
+}
+
+#[test]
+fn grouping_keeps_a_cut_anchor_override_in_the_same_place() {
+    let s = loaded();
+    let sid = s.active_scene_id.clone().unwrap();
+    // The active cut's start anchor overrides pl_subject's transform; the override is group-local like the placement.
+    let mut cut = s.active_scene().unwrap().cuts[0].clone();
+    let target = Transform3D { pos: [4.0, 0.0, -2.0], ..Default::default() };
+    cut.start.placements.entry("pl_subject".into()).or_default().transform = Some(target.clone());
+    let s = apply(&s, Diff::UpsertCut { cut: cut.clone() }).unwrap();
+    let s = apply(&s, Diff::SwitchCut { cut_id: cut.id.clone(), anchor: CutAnchorMode::Start, hard_cut: true }).unwrap();
+    let world = |s: &AppState| s.effective_placements().into_iter().find(|p| p.id == "pl_subject").unwrap().transform;
+    let before = world(&s);
+    let g = Transform3D { pos: [1.0, 2.0, 3.0], rot: [0.0, 0.7, 0.0], scale: [2.0, 2.0, 2.0] };
+    let s = apply(&s, Diff::UpsertGroup { scene_id: sid.clone(), group: grp("g", g) }).unwrap();
+    let s = apply(&s, Diff::SetPlacementGroup { scene_id: sid.clone(), placement_id: "pl_subject".into(), group_id: Some("g".into()) }).unwrap();
+    same_transform(&world(&s), &before);
+    let s = apply(&s, Diff::SetPlacementGroup { scene_id: sid, placement_id: "pl_subject".into(), group_id: None }).unwrap();
+    same_transform(&world(&s), &before);
+}

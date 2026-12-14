@@ -226,6 +226,11 @@ impl Service {
         Ok(self.bus.dispatch(diff, &self.snapshot())?)
     }
 
+    /// Builds the Diff from the state under the bus lock (see `DiffBus::dispatch_with`).
+    pub fn dispatch_with(&self, build: impl FnOnce(&AppState) -> Result<Diff, ReconcileError>) -> Result<Vec<SideEffect>, ApiError> {
+        Ok(self.bus.dispatch_with(build, &self.snapshot())?)
+    }
+
     fn scene_id(&self) -> Result<String, ApiError> {
         self.bus.state().active_scene_id.ok_or_else(|| ApiError::new(409, "noActiveScene", "load a scene first"))
     }

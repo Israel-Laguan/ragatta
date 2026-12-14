@@ -462,3 +462,55 @@ fn selection_drops_what_undo_removed() {
     h.run();
     assert!(!h.state().0.has_selection(), "its undo clears the selection instead of leaving a dangling one");
 }
+
+#[test]
+fn the_delete_key_is_ignored_while_a_scene_loads() {
+    let mut h = both();
+    pick(&mut h, &DESKS);
+    h.state_mut().1.loading = true;
+    h.key_press(egui::Key::Delete);
+    h.run();
+    assert_eq!(placements(&h), 15);
+}
+
+#[test]
+fn the_delete_question_is_dropped_when_the_selection_changes() {
+    let mut h = both();
+    row(&h, "grp_window_wall").click();
+    h.run();
+    h.get_by_label("Delete").click();
+    h.run();
+    // Pick something else while the question is open: it must not delete that.
+    row(&h, "pl_subject_desk_top").click();
+    h.run();
+    h.run();
+    assert!(h.query_by_label("Delete with contents").is_none(), "the question went away");
+    assert_eq!((placements(&h), scene(&h).groups.len()), (15, 1));
+}
+
+#[test]
+fn apply_to_all_keeps_a_pending_move_by_offset() {
+    let mut h = both();
+    pick(&mut h, &DESKS);
+    h.state_mut().0.set_move_by([0.0, 0.0, 2.0]);
+    h.run();
+    h.get_by_label_contains("Visible").click(); // an edit to apply
+    h.run();
+    h.get_by_label("Apply to all").click();
+    h.run();
+    assert_eq!(h.state().0.move_by(), [0.0, 0.0, 2.0]);
+}
+
+#[test]
+fn toggling_a_selected_groups_visibility_does_not_leave_a_stale_draft() {
+    let mut h = both();
+    row(&h, "grp_window_wall").click();
+    h.run();
+    h.get_all_by_role(egui::accesskit::Role::CheckBox).next().expect("the group's visible checkbox").click();
+    h.run();
+    assert!(!scene(&h).groups["grp_window_wall"].visible);
+    // The draft follows; a stale one would make Apply restore the old value.
+    h.get_by_label("Apply").click();
+    h.run();
+    assert!(!scene(&h).groups["grp_window_wall"].visible);
+}

@@ -7,15 +7,26 @@ use crate::viewport::LiveScene;
 use bevy_egui::egui;
 use ragatta_core::{Diff, GroupDef, LightDef, Placement, SceneDoc, Transform3D};
 
-/// The modifiers held when the button went down (what the click means), not when this frame ends.
+/// The modifiers held when the button went down (what the click means). A real click spans frames, so they are
+/// remembered while the button is held on a row; a press and release in one frame is read from its events.
 fn press_modifiers(ui: &egui::Ui) -> egui::Modifiers {
-    ui.input(|i| {
+    let held = egui::Id::new("outliner_press_modifiers");
+    let (press, now) = ui.input(|i| {
         let press = i.events.iter().rev().find_map(|e| match e {
             egui::Event::PointerButton { pressed: true, modifiers, .. } => Some(*modifiers),
             _ => None,
         });
-        press.unwrap_or(i.modifiers)
-    })
+        (press, i.modifiers)
+    });
+    press.or_else(|| ui.data(|d| d.get_temp(held))).unwrap_or(now)
+}
+
+/// Called per row: while the pointer is down on it, remember the modifiers of that press.
+fn remember_press(ui: &egui::Ui, row: &egui::Response) {
+    if row.is_pointer_button_down_on() {
+        let mods = ui.input(|i| i.modifiers);
+        ui.data_mut(|d| d.insert_temp(egui::Id::new("outliner_press_modifiers"), mods));
+    }
 }
 
 /// The rows as shown, top to bottom: each group followed by its members, then ungrouped placements, then lights.
@@ -92,12 +103,10 @@ impl ScenePanel {
             ui.weak("Open a scene to compose it.");
             return;
         };
-        // Undo/redo can remove what is selected.
-        let kept: Vec<Sel> = self.selection.iter().filter(|s| s.exists_in(&scene)).cloned().collect();
-        if kept.len() != self.selection.len() {
-            let focus = self.focus_inspector;
-            self.set_selection(live, kept);
-            self.focus_inspector = focus;
+        self.prune_selection(live);
+        // The delete question belongs to the selection it was asked for, and not to a scene that is loading.
+        if self.confirm_delete.as_ref().is_some_and(|t| *t != self.selection) || live.loading {
+            self.confirm_delete = None;
         }
         let sid = scene.id.clone();
         let order = row_order(&scene);
@@ -138,18 +147,18 @@ impl ScenePanel {
                         self.set_selection(live, kept);
                     }
                 }
-                let key = ui.ctx().memory(|m| m.focused().is_none()) && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Delete));
+                let key = editable && ui.ctx().memory(|m| m.focused().is_none()) && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Delete));
                 if (ui.add_enabled(!sel.is_empty(), egui::Button::new("Delete")).clicked() || key) && !sel.is_empty() {
                     if sel.iter().any(|s| matches!(s, Sel::Group(_))) {
-                        self.confirm_delete = true; // a group: ask what happens to its contents
+                        self.confirm_delete = Some(sel.clone()); // a group: ask what happens to its contents
                     } else {
-                        self.delete(live, &scene, false);
+                        self.delete(live, &scene, &sel, false);
                     }
                 }
             });
         });
-        if self.confirm_delete {
-            self.confirm_delete_ui(ui.ctx(), live, &scene);
+        if let Some(target) = self.confirm_delete.clone() {
+            self.confirm_delete_ui(ui.ctx(), live, &scene, &target);
         }
         if !self.status.is_empty() {
             let color = if self.status.starts_with("Error") { egui::Color32::LIGHT_RED } else { ui.visuals().weak_text_color() };
@@ -169,9 +178,13 @@ impl ScenePanel {
                             Sel::Group(id) => Diff::UpsertGroup { scene_id: sid.clone(), group: GroupDef { visible: v, ..scene.groups[id].clone() } },
                             Sel::Light(_) => return,
                         };
-                        panel.run(live, "Visibility", diff);
+                        if panel.run(live, "Visibility", diff) {
+                            panel.sync_draft_visible(&s, v);
+                        }
                     }
-                    if ui.selectable_label(sel.contains(&s), label).clicked() {
+                    let r = ui.selectable_label(sel.contains(&s), label);
+                    remember_press(ui, &r);
+                    if r.clicked() {
                         clicked = Some((s, press_modifiers(ui)));
                     }
                 });
@@ -229,7 +242,13 @@ impl ScenePanel {
                 for p in chosen {
                     let mut c = p.clone();
                     c.id = fresh_id(&format!("{}_", p.id), |id| scene.placements.contains_key(id) || taken.iter().any(|t| t == id));
-                    c.transform.pos[0] += 0.5;
+                    // 0.5 m along world x, expressed in the group's space for a member.
+                    let mut world = scene.world_transform(&p.id).unwrap_or_else(|| p.transform.clone());
+                    world.pos[0] += 0.5;
+                    c.transform.pos = match p.group.as_ref().and_then(|g| scene.groups.get(g)) {
+                        Some(g) => g.transform.local_of(&world).pos,
+                        None => world.pos,
+                    };
                     taken.push(c.id.clone());
                     clones.push(c);
                 }
@@ -241,15 +260,15 @@ impl ScenePanel {
         });
     }
 
-    fn delete(&mut self, live: &mut LiveScene, scene: &SceneDoc, with_contents: bool) {
-        let diffs = delete_diffs(scene, &self.selection, with_contents);
+    fn delete(&mut self, live: &mut LiveScene, scene: &SceneDoc, targets: &[Sel], with_contents: bool) {
+        let diffs = delete_diffs(scene, targets, with_contents);
         if self.run(live, "Deleted", Diff::Batch { diffs }) {
             self.deselect();
         }
     }
 
     /// Deleting a group: its members go with it, or stay (ungrouped, same place in the world).
-    fn confirm_delete_ui(&mut self, ctx: &egui::Context, live: &mut LiveScene, scene: &SceneDoc) {
+    fn confirm_delete_ui(&mut self, ctx: &egui::Context, live: &mut LiveScene, scene: &SceneDoc, target: &[Sel]) {
         let mut choice = None;
         egui::Window::new("Delete group").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO).show(ctx, |ui| {
             ui.label("What should happen to the placements in the group?");
@@ -267,10 +286,10 @@ impl ScenePanel {
         });
         match choice {
             Some(Some(with_contents)) => {
-                self.confirm_delete = false;
-                self.delete(live, scene, with_contents);
+                self.confirm_delete = None;
+                self.delete(live, scene, target, with_contents);
             }
-            Some(None) => self.confirm_delete = false,
+            Some(None) => self.confirm_delete = None,
             None => {}
         }
     }

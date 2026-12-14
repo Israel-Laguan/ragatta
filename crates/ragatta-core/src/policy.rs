@@ -1,7 +1,7 @@
 //! Resource telemetry snapshot, pressure ladder and the preventive `can_accept_diff()` gate.
 //! `ragatta-sysmon` fills `ResourceSnapshot`; this module stays pure so it is unit-testable.
 
-use crate::diff::Diff;
+use crate::diff::{Diff, reconcile};
 use crate::model::{AppState, AssetDef, InstancingMode};
 use serde::{Deserialize, Serialize};
 
@@ -98,8 +98,25 @@ impl ResourcePolicy {
                 Some(bytes(asset, resident))
             }
             Diff::LoadScene { .. } => Some((0, 0)),
+            Diff::Batch { diffs } => Self::estimate_batch(state, diffs),
             _ => None,
         }
+    }
+
+    /// A batch allocates the sum of its members, each estimated against the state the earlier ones leave behind.
+    fn estimate_batch(state: &AppState, diffs: &[Diff]) -> Option<(u64, u64)> {
+        let mut state = state.clone();
+        let mut total: Option<(u64, u64)> = None;
+        for d in diffs {
+            if let Some((r, v)) = Self::estimate(&state, d) {
+                let (tr, tv) = total.unwrap_or_default();
+                total = Some((tr + r, tv + v));
+            }
+            // A member that does not apply is rejected by reconcile; the estimate so far still stands.
+            let Ok((next, _)) = reconcile(&state, d.clone()) else { break };
+            state = next;
+        }
+        total
     }
 
     pub fn can_accept_diff(state: &AppState, diff: &Diff, snap: &ResourceSnapshot) -> Result<(), ResourceBlockReason> {

@@ -134,7 +134,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Create or update a group (id, name?, transform?, members?). A group is one level deep: it holds placements, whose own transform becomes local to it, so moving the group moves them. members is the full member list; joining and leaving keep each placement's world transform. Atomic, one undo step."
+        description = "Create or update a group (id, name?, transform?, visible?, members?). A group is one level deep: it holds placements, whose own transform becomes local to it, so moving the group moves them. members is the full member list; joining and leaving keep each placement's world transform. A hidden group (visible=false) hides its members. Atomic, one undo step."
     )]
     async fn upsert_group(&self, Parameters(r): Parameters<UpsertGroupTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.upsert_group(r.id, r.group))

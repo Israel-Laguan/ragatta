@@ -82,8 +82,22 @@ impl DiffBus {
 
     /// Guarded, synchronous, serialized mutation. Returns the side effects for projections.
     pub fn dispatch(&self, diff: Diff, snapshot: &ResourceSnapshot) -> Result<Vec<SideEffect>, DispatchError> {
-        let op = op_name(&diff);
+        self.dispatch_with(|_| Ok(diff), snapshot)
+    }
+
+    /// Like `dispatch`, but builds the Diff from the current state under the same lock,
+    /// so a read-modify-write (for example a full member list) cannot interleave with another writer.
+    pub fn dispatch_with(
+        &self,
+        build: impl FnOnce(&AppState) -> Result<Diff, ReconcileError>,
+        snapshot: &ResourceSnapshot,
+    ) -> Result<Vec<SideEffect>, DispatchError> {
         let mut g = self.inner.lock().unwrap();
+        let diff = match build(&g.0) {
+            Ok(d) => d,
+            Err(e) => return Err(DispatchError::Rejected(e)),
+        };
+        let op = op_name(&diff);
         let result = ResourcePolicy::can_accept_diff(&g.0, &diff, snapshot).map_err(DispatchError::Blocked).and_then(|()| {
             let (state, history) = &mut *g;
             history.apply(state, diff).map_err(DispatchError::Rejected)
@@ -137,6 +151,16 @@ mod tests {
         let snap = ResourceSnapshot { pressure_level: PressureLevel::Emergency, ..Default::default() };
         let asset = serde_json::from_value(serde_json::json!({ "id": "A", "name": "a", "sourceUri": "builtin:room" })).unwrap();
         let err = bus.dispatch(Diff::ImportAsset { asset }, &snap).unwrap_err();
+        assert_eq!(err, DispatchError::Blocked(ResourceBlockReason::EmergencyFreeze));
+        assert!(bus.state().library.is_empty());
+    }
+
+    #[test]
+    fn policy_sees_inside_a_batch() {
+        let bus = DiffBus::new(AppState::default());
+        let snap = ResourceSnapshot { pressure_level: PressureLevel::Emergency, ..Default::default() };
+        let asset = serde_json::from_value(serde_json::json!({ "id": "A", "name": "a", "sourceUri": "builtin:room" })).unwrap();
+        let err = bus.dispatch(Diff::Batch { diffs: vec![Diff::ImportAsset { asset }] }, &snap).unwrap_err();
         assert_eq!(err, DispatchError::Blocked(ResourceBlockReason::EmergencyFreeze));
         assert!(bus.state().library.is_empty());
     }

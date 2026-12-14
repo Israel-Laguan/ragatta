@@ -6,6 +6,9 @@
 use crate::diff::{ReconcileError, SideEffect};
 use crate::model::{GroupDef, GroupId, PlacementId, SceneDoc, Transform3D, Vec3Arr};
 
+/// `local_of` divides by the group scale; below this it can overflow.
+const MIN_SCALE: f32 = 1e-6;
+
 type Mat3 = [[f32; 3]; 3];
 
 fn mul(a: &Mat3, b: &Mat3) -> Mat3 {
@@ -74,8 +77,8 @@ impl SceneDoc {
 
 pub(crate) fn validate_group(g: &GroupDef) -> Result<(), ReconcileError> {
     let t = &g.transform;
-    if !t.pos.iter().chain(&t.rot).chain(&t.scale).all(|v| v.is_finite()) || t.scale.contains(&0.0) {
-        return Err(ReconcileError::Invalid(format!("group `{}`: transform must be finite with a non-zero scale", g.id)));
+    if !t.pos.iter().chain(&t.rot).chain(&t.scale).all(|v| v.is_finite()) || t.scale.iter().any(|v| v.abs() < MIN_SCALE) {
+        return Err(ReconcileError::Invalid(format!("group `{}`: transform must be finite with a scale of at least {MIN_SCALE} in magnitude", g.id)));
     }
     Ok(())
 }
@@ -100,10 +103,24 @@ pub(crate) fn set_group(scene: &mut SceneDoc, placement_id: &PlacementId, group_
         return Err(ReconcileError::UnknownGroup(g.clone()));
     }
     let world = scene.world_transform(placement_id).ok_or_else(|| ReconcileError::UnknownPlacement(placement_id.clone()))?;
-    let local = match group_id.as_ref().and_then(|g| scene.groups.get(g)) {
-        Some(g) => g.transform.local_of(&world),
-        None => world,
+    let old = scene.placements[placement_id].group.as_ref().and_then(|g| scene.groups.get(g)).map(|g| g.transform.clone());
+    let new = group_id.as_ref().and_then(|g| scene.groups.get(g)).map(|g| g.transform.clone());
+    let rebase = |local: &Transform3D| {
+        let world = old.as_ref().map_or_else(|| local.clone(), |g| g.compose(local));
+        new.as_ref().map_or(world.clone(), |g| g.local_of(&world))
     };
+    let local = new.as_ref().map_or_else(|| world.clone(), |g| g.local_of(&world));
+    if !local.pos.iter().chain(&local.rot).chain(&local.scale).all(|v| v.is_finite()) {
+        return Err(ReconcileError::Invalid(format!("placement `{placement_id}`: transform is not finite in that group")));
+    }
+    // Cut-anchor overrides are group-local too: re-express them so the placement does not jump in a cut.
+    for cut in scene.cuts.iter_mut() {
+        for anchor in [&mut cut.start, &mut cut.end] {
+            if let Some(t) = anchor.placements.get_mut(placement_id).and_then(|o| o.transform.as_mut()) {
+                *t = rebase(t);
+            }
+        }
+    }
     let p = scene.placements.get_mut(placement_id).expect("checked above");
     p.group = group_id;
     p.transform = local;

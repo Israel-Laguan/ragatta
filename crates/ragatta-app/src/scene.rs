@@ -43,7 +43,7 @@ pub struct ScenePanel {
     pub(crate) add_asset: String,
     pub(crate) status: String,
     /// The "delete group: with contents or ungroup?" question is open.
-    pub(crate) confirm_delete: bool,
+    pub(crate) confirm_delete: Option<Vec<Sel>>,
     /// Set when something gets selected: the dock brings the Inspector tab to the front.
     pub focus_inspector: bool,
 }
@@ -63,7 +63,7 @@ impl ScenePanel {
     }
 
     pub fn deselect(&mut self) {
-        (self.selection, self.anchor, self.draft, self.confirm_delete) = (vec![], None, None, false);
+        (self.selection, self.anchor, self.draft, self.confirm_delete) = (vec![], None, None, None);
         self.multi = MultiEdit::default();
     }
 
@@ -78,11 +78,32 @@ impl ScenePanel {
         };
         self.multi = MultiEdit::default();
         self.focus_inspector |= !selection.is_empty();
+        // A selection set by an action (clone, ungroup, ...) restarts Shift ranges from its last row.
+        self.anchor = selection.last().cloned();
         self.selection = selection;
     }
 
+    /// Undo/redo can remove what is selected; drop it (and its stale draft).
+    pub(crate) fn prune_selection(&mut self, live: &LiveScene) {
+        let Some(scene) = live.state.active_scene() else { return };
+        let kept: Vec<Sel> = self.selection.iter().filter(|s| s.exists_in(scene)).cloned().collect();
+        if kept.len() != self.selection.len() {
+            let focus = self.focus_inspector;
+            self.set_selection(live, kept);
+            self.focus_inspector = focus;
+        }
+    }
+
+    /// The Outliner's visibility checkbox changed `sel` live: keep the open draft in step so Apply does not undo it.
+    pub(crate) fn sync_draft_visible(&mut self, sel: &Sel, visible: bool) {
+        match (&mut self.draft, sel) {
+            (Some(Draft::Placement(p)), Sel::Placement(id)) if &p.id == id => p.visible = visible,
+            (Some(Draft::Group(g)), Sel::Group(id)) if &g.id == id => g.visible = visible,
+            _ => {}
+        }
+    }
+
     pub(crate) fn select(&mut self, live: &LiveScene, sel: Sel) {
-        self.anchor = Some(sel.clone());
         self.set_selection(live, vec![sel]);
     }
 
@@ -96,10 +117,12 @@ impl ScenePanel {
                 Some(i) => drop(next.remove(i)),
                 None => next.push(sel.clone()),
             }
-            self.anchor = Some(sel);
             self.set_selection(live, next);
+            self.anchor = Some(sel);
         } else if let (true, Some(a), Some(b)) = (mods.shift, self.anchor.as_ref().and_then(pos), pos(&sel)) {
+            let anchor = self.anchor.clone();
             self.set_selection(live, order[a.min(b)..=a.max(b)].to_vec());
+            self.anchor = anchor; // a range keeps its start for the next Shift+click
         } else {
             self.select(live, sel);
         }
@@ -116,6 +139,7 @@ impl ScenePanel {
         if self.selection.len() > 1 {
             return self.multi_inspector_ui(ui, live);
         }
+        self.prune_selection(live);
         let Some(sid) = live.state.active_scene_id.clone() else { return };
         let (Some(sel), Some(draft)) = (self.selection.first().cloned(), self.draft.as_ref()) else { return };
         let modified = match (draft, live.state.active_scene()) {
@@ -164,9 +188,13 @@ fn edit_group(ui: &mut egui::Ui, g: &mut GroupDef) {
         vec3(ui, &mut g.transform.pos, 0.01);
         ui.end_row();
         ui.label("Rotation (°)");
-        let mut deg = g.transform.rot.map(f32::to_degrees);
+        let shown = g.transform.rot.map(f32::to_degrees);
+        let mut deg = shown;
         vec3(ui, &mut deg, 0.5);
-        g.transform.rot = deg.map(f32::to_radians);
+        if deg != shown {
+            // Only on an edit: the radians-degrees round trip would otherwise change bits and mark the draft modified.
+            g.transform.rot = deg.map(f32::to_radians);
+        }
         ui.end_row();
         ui.label("Scale");
         vec3(ui, &mut g.transform.scale, 0.01);
