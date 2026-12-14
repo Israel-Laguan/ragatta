@@ -59,6 +59,13 @@ pub fn router(svc: Arc<Service>) -> Router {
             patch(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.update_placement(id, r))) })
                 .delete(|State(s): S, Path(id): Path<String>| async move { reply(s.remove_placement(id)) }),
         )
+        .route("/api/v1/placements/remove", post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.remove_placements(r))) }))
+        .route("/api/v1/groups", get(|State(s): S| async move { reply(s.list_groups()) }))
+        .route(
+            "/api/v1/groups/{id}",
+            put(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.upsert_group(id, r))) })
+                .delete(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.remove_group(id, r))) }),
+        )
         .route("/api/v1/camera", put(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.set_camera(r))) }))
         .route(
             "/api/v1/cuts/{id}/activate",

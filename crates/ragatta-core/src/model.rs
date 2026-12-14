@@ -8,6 +8,7 @@ pub type AssetId = String;
 pub type SceneId = String;
 pub type PlacementId = String;
 pub type CutId = String;
+pub type GroupId = String;
 pub type Vec3Arr = [f32; 3];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -222,6 +223,23 @@ pub struct Placement {
     pub material_overrides: BTreeMap<String, String>,
     #[serde(default)]
     pub active_tags: Vec<String>,
+    /// Group this placement belongs to; `transform` is then local to the group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<GroupId>,
+}
+
+/// A named transform that holds placements (one level deep: groups do not nest).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupDef {
+    pub id: GroupId,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub transform: Transform3D,
+    /// A hidden group hides its members, whatever their own `visible`.
+    #[serde(default = "yes")]
+    pub visible: bool,
 }
 
 fn one() -> f32 {
@@ -380,6 +398,8 @@ pub struct SceneDoc {
     pub render_pass: RenderPassMode,
     #[serde(default)]
     pub placements: BTreeMap<PlacementId, Placement>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub groups: BTreeMap<GroupId, GroupDef>,
     #[serde(default)]
     pub lights: BTreeMap<String, LightDef>,
     #[serde(default)]
@@ -431,7 +451,7 @@ impl AppState {
         self.active_scene()?.cuts.iter().find(|c| &c.id == id)
     }
 
-    /// Scene placements with the active cut anchor's overrides merged in, in id order.
+    /// Scene placements with the active cut anchor's overrides merged in, in id order, in world space (group transforms applied).
     pub fn effective_placements(&self) -> Vec<Placement> {
         let Some(scene) = self.active_scene() else { return Vec::new() };
         let anchor = self.active_cut().map(|c| c.anchor(self.active_anchor));
@@ -450,6 +470,10 @@ impl AppState {
                     if let Some(pose) = &o.pose_or_anim {
                         p.pose_or_anim = Some(pose.clone());
                     }
+                }
+                if let Some(g) = p.group.as_ref().and_then(|g| scene.groups.get(g)) {
+                    p.transform = g.transform.compose(&p.transform);
+                    p.visible &= g.visible;
                 }
                 p
             })

@@ -38,6 +38,23 @@ pub enum Diff {
         scene_id: SceneId,
         placement: Placement,
     },
+    /// Add a group, or replace the one with the same id (its members move with it).
+    UpsertGroup {
+        scene_id: SceneId,
+        group: GroupDef,
+    },
+    /// Delete a group: with its members, or ungroup them (they keep their world transform).
+    RemoveGroup {
+        scene_id: SceneId,
+        group_id: GroupId,
+        delete_members: bool,
+    },
+    /// Move a placement into a group, or out with `None`, keeping its world transform.
+    SetPlacementGroup {
+        scene_id: SceneId,
+        placement_id: PlacementId,
+        group_id: Option<GroupId>,
+    },
     /// Add a light, or replace the one with the same id.
     UpsertLight {
         scene_id: SceneId,
@@ -103,6 +120,12 @@ pub enum Diff {
         pass: RenderPassMode,
     },
 
+    /// Apply several Diffs in order, all or nothing: one history step, effects concatenated.
+    /// Must not be empty or contain Undo/Redo.
+    Batch {
+        diffs: Vec<Diff>,
+    },
+
     // History & recovery (Undo/Redo are resolved by `History`, not `reconcile`)
     Undo,
     Redo,
@@ -134,6 +157,8 @@ pub enum ReconcileError {
     UnknownPlacement(PlacementId),
     #[error("placement `{0}` already exists")]
     DuplicatePlacement(PlacementId),
+    #[error("unknown group `{0}`")]
+    UnknownGroup(GroupId),
     #[error("unknown cut `{0}` in the active scene")]
     UnknownCut(CutId),
     #[error("no active scene")]
@@ -254,6 +279,8 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
                 validate_transform(&p.transform)?;
                 p.material_overrides.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
             }
+            scene.groups.values().try_for_each(crate::group::validate_group)?;
+            crate::group::check_membership(&scene)?;
             scene.lights.values().try_for_each(validate_light)?;
             scene.cuts.iter().try_for_each(validate_cut)?;
             s.render_pass = scene.render_pass;
@@ -273,6 +300,9 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
             validate_transform(&placement.transform)?;
             placement.material_overrides.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
             let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::UnknownScene(scene_id))?;
+            if placement.group.as_ref().is_some_and(|g| !scene.groups.contains_key(g)) {
+                return Err(ReconcileError::UnknownGroup(placement.group.unwrap_or_default()));
+            }
             if scene.placements.contains_key(&placement.id) {
                 return Err(ReconcileError::DuplicatePlacement(placement.id));
             }
@@ -292,9 +322,16 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
             validate_transform(&placement.transform)?;
             placement.material_overrides.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
             let fx = vec![SideEffect::LoadAsset { asset_id: placement.asset_id.clone() }, SideEffect::SyncPlacement { placement_id: placement.id.clone() }];
-            scene_mut(&mut s, &scene_id)?.placements.insert(placement.id.clone(), placement);
+            let scene = scene_mut(&mut s, &scene_id)?;
+            if placement.group.as_ref().is_some_and(|g| !scene.groups.contains_key(g)) {
+                return Err(ReconcileError::UnknownGroup(placement.group.unwrap_or_default()));
+            }
+            scene.placements.insert(placement.id.clone(), placement);
             fx
         }
+        Diff::UpsertGroup { scene_id, group } => crate::group::upsert(scene_mut(&mut s, &scene_id)?, group)?,
+        Diff::RemoveGroup { scene_id, group_id, delete_members } => crate::group::remove(scene_mut(&mut s, &scene_id)?, &group_id, delete_members)?,
+        Diff::SetPlacementGroup { scene_id, placement_id, group_id } => crate::group::set_group(scene_mut(&mut s, &scene_id)?, &placement_id, group_id)?,
         Diff::UpsertLight { scene_id, light } => {
             validate_light(&light)?;
             scene_mut(&mut s, &scene_id)?.lights.insert(light.id.clone(), light);
@@ -398,6 +435,18 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
         Diff::SetRenderPass { pass } => {
             s.render_pass = pass;
             vec![SideEffect::SyncRenderPass]
+        }
+        Diff::Batch { diffs } => {
+            if diffs.is_empty() {
+                return Err(ReconcileError::Invalid("empty batch".into()));
+            }
+            let mut fx = vec![];
+            for d in diffs {
+                let (next, f) = reconcile(&s, d)?;
+                s = next;
+                fx.extend(f);
+            }
+            fx
         }
         Diff::RestoreCheckpoint { snapshot } => {
             s = *snapshot;

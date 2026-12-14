@@ -17,12 +17,20 @@ Every edit goes through `ragatta-bus` as a `Diff`: the same resource policy, val
 | --- | --- |
 | **Viewport** | The live scene (the capture engine's projection, PBR). HUD: camera and target coordinates, focal length (and zoom vs 50 mm), field of view, distance to the target, the ground point under the cursor; toggleable world origin and axes. A dimmed loader covers it while a scene loads; edits are blocked until it settles. |
 | **Library** | Import a `.glb`/`.gltf` (path + kind), filter, select an asset. |
-| **Outliner** | Placements (visibility, add from the library, clone, remove) and lights (add, remove). |
-| **Inspector** | The last thing picked: an asset (name, kind, unit scale, material slots, poses, bone tags), a placement (transform, pose/clip and clip time, material overrides) or a light (kind, colour, intensity, position, target, shadows). |
+| **Outliner** | Groups (a tree: each group with its placements), placements and lights. Click selects; **Ctrl+click** toggles, **Shift+click** selects a range. **Add** from the library, **Clone**, **Group** (the selected placements, at their centre), **Ungroup**, **Delete** (button or the Delete key); each acts on every selected item as one undo step. Deleting a group asks whether to delete its contents or ungroup them (they keep their world position). Eye boxes hide a placement or a whole group. |
+| **Inspector** | The last thing picked: an asset (name, kind, unit scale, material slots, poses, bone tags), a placement (transform, pose/clip and clip time, material overrides) a light (kind, colour, intensity, position, target, shadows) or a group (name, transform, visible; its members move with it). With several placements selected it edits them together: each field shows the shared value or *mixed*, **Apply to all** sets the edited fields on every one, and **Move by** offsets them all by the same amount. |
 | **Cuts** | Switch the view to a cut's start/end, add/remove/edit cuts, save the current camera into an anchor, a frame timeline of the cut's beats and a JSON beat editor (any beat kind). |
 | **Photo** | Focal length (presets 24-135 mm) and roll, render pass, output size and folder; **Capture photo** (current view), **Export sequence** (every frame of a cut), **Contact sheet** (start and end of every cut + `contact-sheet.png/.html`). Captures run on the headless capture engine in the background with a progress bar; file names match the CLI. |
 
 Menu bar: scene path, **Open**, **Save** (writes the manifest), **Undo**, **Redo**.
+
+## Groups
+
+A group is one level deep: it holds placements, not other groups. A member's own transform is local to the group, so moving the group moves it; cut-anchor overrides and `placement_path` beats are local too. Joining or leaving a group keeps a placement's world position. The same Diffs are in the REST/MCP API (`upsert_group`, `remove_group`, `remove_placements`, see [ai-api.md](ai-api.md)).
+
+## Tests
+
+The panels are driven without a window or GPU by `egui_kittest` (`crates/ragatta-app/tests/panels.rs`): clicks on the real widgets, then assertions on the `AppState` the bus ends up with. `cargo test -p ragatta-app`.
 
 ## Controls
 

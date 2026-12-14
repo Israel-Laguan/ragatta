@@ -191,6 +191,12 @@ pub enum Diff {
     UpdateTransform { scene_id: SceneId, placement_id: PlacementId, transform: Transform3D },
     SetPose { scene_id: SceneId, placement_id: PlacementId, pose_or_anim: String, anim_time_sec: Option<f32> },
     SetMaterialOverride { scene_id: SceneId, placement_id: PlacementId, slot: String, value: String },
+    // Groups: one level deep; a member's transform is local to its group. Joining/leaving keeps the world transform.
+    UpsertGroup { scene_id: SceneId, group: GroupDef },
+    RemoveGroup { scene_id: SceneId, group_id: GroupId, delete_members: bool },
+    SetPlacementGroup { scene_id: SceneId, placement_id: PlacementId, group_id: Option<GroupId> },
+    // Several Diffs as one: all or nothing, one undo step, effects concatenated.
+    Batch { diffs: Vec<Diff> },
 
     // Photo-Mode Camera & Cuts
     SetActiveCamera { camera: CameraDef },

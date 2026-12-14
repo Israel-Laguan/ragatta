@@ -116,3 +116,117 @@ fn re_importing_the_same_asset_content_is_not_charged_again() {
     a.content_hash = "different".into();
     assert!(ResourcePolicy::can_accept_diff(&s, &Diff::ImportAsset { asset: a }, &snap).is_err(), "new content is charged");
 }
+
+fn grp(id: &str, t: Transform3D) -> GroupDef {
+    GroupDef { id: id.into(), name: id.into(), transform: t, visible: true }
+}
+
+fn near(a: [f32; 3], b: [f32; 3]) {
+    assert!(a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-4), "{a:?} != {b:?}");
+}
+
+#[test]
+fn example_scene_loads_with_its_window_wall_group() {
+    let s = loaded();
+    let scene = s.active_scene().unwrap();
+    assert_eq!(scene.groups["grp_window_wall"].name, "Window wall");
+    assert_eq!(scene.placements.values().filter(|p| p.group.as_deref() == Some("grp_window_wall")).count(), 4);
+}
+
+#[test]
+fn group_transform_composes_into_world_and_effective_placements() {
+    let s = loaded();
+    let sid = s.active_scene_id.clone().unwrap();
+    let t = Transform3D { pos: [10.0, 0.0, 0.0], rot: [0.0, 0.0, std::f32::consts::FRAC_PI_2], scale: [1.0; 3] };
+    let s = apply(&s, Diff::UpsertGroup { scene_id: sid.clone(), group: grp("g", t) }).unwrap();
+    let mut p = s.active_scene().unwrap().placements["pl_subject"].clone();
+    p.id = "pl_m".into();
+    p.group = Some("g".into());
+    p.transform = Transform3D { pos: [1.0, 0.0, 0.0], ..Default::default() };
+    let s = apply(&s, Diff::UpsertPlacement { scene_id: sid.clone(), placement: p }).unwrap();
+    // Rotating +x by 90 degrees about z gives +y, then the group offset.
+    near(s.active_scene().unwrap().world_transform("pl_m").unwrap().pos, [10.0, 1.0, 0.0]);
+    let eff = s.effective_placements().into_iter().find(|p| p.id == "pl_m").unwrap();
+    near(eff.transform.pos, [10.0, 1.0, 0.0]);
+    near(eff.transform.rot, [0.0, 0.0, std::f32::consts::FRAC_PI_2]);
+    // Moving the group moves the member; the local transform is untouched.
+    let moved = apply(&s, Diff::UpsertGroup { scene_id: sid, group: grp("g", Transform3D { pos: [0.0, 0.0, 5.0], ..Default::default() }) }).unwrap();
+    near(moved.effective_placements().into_iter().find(|p| p.id == "pl_m").unwrap().transform.pos, [1.0, 0.0, 5.0]);
+    assert_eq!(moved.active_scene().unwrap().placements["pl_m"].transform.pos, [1.0, 0.0, 0.0]);
+}
+
+#[test]
+fn grouping_and_ungrouping_keep_the_world_transform() {
+    let s = loaded();
+    let sid = s.active_scene_id.clone().unwrap();
+    let world = |s: &AppState| s.active_scene().unwrap().world_transform("pl_subject").unwrap();
+    let before = world(&s);
+    let t = Transform3D { pos: [2.0, 1.0, -3.0], rot: [0.3, -0.5, 0.9], scale: [2.0, 2.0, 2.0] };
+    let s = apply(&s, Diff::UpsertGroup { scene_id: sid.clone(), group: grp("g", t) }).unwrap();
+    let s = apply(&s, Diff::SetPlacementGroup { scene_id: sid.clone(), placement_id: "pl_subject".into(), group_id: Some("g".into()) }).unwrap();
+    let w = world(&s);
+    near(w.pos, before.pos);
+    near(w.rot, before.rot);
+    near(w.scale, before.scale);
+    assert_ne!(s.active_scene().unwrap().placements["pl_subject"].transform, before, "the local transform changed");
+    let s = apply(&s, Diff::RemoveGroup { scene_id: sid.clone(), group_id: "g".into(), delete_members: false }).unwrap();
+    let scene = s.active_scene().unwrap();
+    assert!(!scene.groups.contains_key("g") && scene.placements["pl_subject"].group.is_none());
+    near(scene.placements["pl_subject"].transform.pos, before.pos);
+    assert!(matches!(apply(&s, Diff::RemoveGroup { scene_id: sid, group_id: "g".into(), delete_members: true }), Err(ReconcileError::UnknownGroup(_))));
+}
+
+#[test]
+fn removing_a_group_with_contents_deletes_the_members() {
+    let s = loaded();
+    let sid = s.active_scene_id.clone().unwrap();
+    let (s, fx) = reconcile(&s, Diff::RemoveGroup { scene_id: sid, group_id: "grp_window_wall".into(), delete_members: true }).unwrap();
+    assert_eq!(s.active_scene().unwrap().placements.len(), 11);
+    assert_eq!(fx.iter().filter(|e| matches!(e, SideEffect::DespawnPlacement { .. })).count(), 4);
+    assert!(s.active_scene().unwrap().groups.is_empty());
+}
+
+#[test]
+fn groups_validate_membership_and_transform() {
+    let s = loaded();
+    let sid = s.active_scene_id.clone().unwrap();
+    let flat = Transform3D { scale: [1.0, 0.0, 1.0], ..Default::default() };
+    assert!(apply(&s, Diff::UpsertGroup { scene_id: sid.clone(), group: grp("g", flat) }).is_err());
+    let nan = Transform3D { pos: [f32::NAN, 0.0, 0.0], ..Default::default() };
+    assert!(apply(&s, Diff::UpsertGroup { scene_id: sid.clone(), group: grp("g", nan) }).is_err());
+    assert!(matches!(
+        apply(&s, Diff::SetPlacementGroup { scene_id: sid.clone(), placement_id: "pl_subject".into(), group_id: Some("nope".into()) }),
+        Err(ReconcileError::UnknownGroup(_))
+    ));
+    let mut p = s.active_scene().unwrap().placements["pl_subject"].clone();
+    p.group = Some("nope".into());
+    assert!(matches!(apply(&s, Diff::UpsertPlacement { scene_id: sid.clone(), placement: p.clone() }), Err(ReconcileError::UnknownGroup(_))));
+    assert!(matches!(apply(&s, Diff::AddPlacement { scene_id: sid, placement: Placement { id: "pl_z".into(), ..p } }), Err(ReconcileError::UnknownGroup(_))));
+    let mut scene = s.active_scene().unwrap().clone();
+    scene.placements.get_mut("pl_subject").unwrap().group = Some("nope".into());
+    assert!(matches!(apply(&s, Diff::LoadScene { scene }), Err(ReconcileError::UnknownGroup(_))));
+}
+
+#[test]
+fn state_at_renders_group_members_in_world_space() {
+    let s = loaded();
+    let sid = s.active_scene_id.clone().unwrap();
+    let s = apply(&s, Diff::UpsertGroup { scene_id: sid, group: grp("grp_window_wall", Transform3D { pos: [0.0, 0.0, 7.0], ..Default::default() }) }).unwrap();
+    let cut = s.active_scene().unwrap().cuts[0].id.clone();
+    let f = state_at(&s, &cut, 0).unwrap();
+    let local = f.active_scene().unwrap().placements["pl_wall_sill"].transform.pos;
+    let world = f.effective_placements().into_iter().find(|p| p.id == "pl_wall_sill").unwrap().transform.pos;
+    near(world, [local[0], local[1], local[2] + 7.0]);
+}
+
+#[test]
+fn a_hidden_group_hides_its_members() {
+    let s = loaded();
+    let sid = s.active_scene_id.clone().unwrap();
+    let mut g = s.active_scene().unwrap().groups["grp_window_wall"].clone();
+    g.visible = false;
+    let s = apply(&s, Diff::UpsertGroup { scene_id: sid, group: g }).unwrap();
+    let eff = s.effective_placements();
+    assert!(eff.iter().filter(|p| p.group.is_some()).all(|p| !p.visible));
+    assert!(eff.iter().filter(|p| p.group.is_none()).all(|p| p.visible));
+}
