@@ -517,3 +517,17 @@ fn toggling_a_selected_groups_visibility_does_not_leave_a_stale_draft() {
     h.run();
     assert!(!scene(&h).groups["grp_window_wall"].visible);
 }
+
+#[test]
+fn opening_another_scene_drops_the_selection_and_its_draft() {
+    let mut h = both();
+    row(&h, "grp_window_wall").click();
+    h.run();
+    assert_eq!(h.state().0.selection_len(), 1);
+    let mut other = scene(&h);
+    other.id = "other_scene".into(); // same ids, different scene
+    h.state_mut().1.dispatch(Diff::LoadScene { scene: other }).unwrap();
+    h.run();
+    h.run();
+    assert_eq!(h.state().0.selection_len(), 0);
+}

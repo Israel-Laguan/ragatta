@@ -320,3 +320,18 @@ fn grouping_keeps_a_cut_anchor_override_in_the_same_place() {
     let s = apply(&s, Diff::SetPlacementGroup { scene_id: sid, placement_id: "pl_subject".into(), group_id: None }).unwrap();
     same_transform(&world(&s), &before);
 }
+
+#[test]
+fn a_non_finite_cut_override_rebase_rejects_the_whole_move() {
+    let mut s = loaded();
+    let sid = s.active_scene_id.clone().unwrap();
+    let scene = s.scenes.get_mut(&sid).unwrap();
+    let cut = scene.cuts.first_mut().expect("the example scene has a cut");
+    let huge = Transform3D { pos: [1e35, 0.0, 0.0], ..Default::default() };
+    cut.start.placements.insert("pl_subject".into(), ragatta_core::PlacementOverride { transform: Some(huge), ..Default::default() });
+    // Dividing by a 1e-6 group scale pushes the override past f32::MAX.
+    let tiny = Transform3D { scale: [1e-6; 3], ..Default::default() };
+    let s = apply(&s, Diff::UpsertGroup { scene_id: sid.clone(), group: grp("g", tiny) }).unwrap();
+    let r = apply(&s, Diff::SetPlacementGroup { scene_id: sid, placement_id: "pl_subject".into(), group_id: Some("g".into()) });
+    assert!(matches!(r, Err(ReconcileError::Invalid(_))), "{r:?}");
+}

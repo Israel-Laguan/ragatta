@@ -173,4 +173,14 @@ mod tests {
         let s = log.snapshot();
         assert_eq!(s.iter().map(|e| e.seq).collect::<Vec<_>>(), vec![4, 5]);
     }
+
+    #[test]
+    fn builder_errors_are_logged_and_broadcast_as_rejections() {
+        let bus = DiffBus::new(AppState::default());
+        let mut rx = bus.subscribe();
+        let r = bus.dispatch_with(|_| Err(ragatta_core::ReconcileError::NoActiveScene), &ResourceSnapshot::default());
+        assert!(matches!(r, Err(DispatchError::Rejected(_))));
+        assert!(matches!(rx.try_recv().unwrap(), BusEvent::Rejected { .. }));
+        assert_eq!(bus.log.snapshot().len(), 1);
+    }
 }

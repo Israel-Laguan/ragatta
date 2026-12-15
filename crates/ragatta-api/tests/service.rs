@@ -272,3 +272,12 @@ fn remove_placements_is_all_or_nothing_and_one_undo_step() {
     svc.dispatch(Diff::Undo).unwrap();
     assert_eq!(count(), 2);
 }
+
+#[test]
+fn upsert_group_without_a_scene_is_409_and_removed_ids_are_deduplicated() {
+    let (svc, _d) = service(Fake::default());
+    assert_eq!(svc.upsert_group("g".into(), group_req(json!({}))).unwrap_err().status, 409);
+    two_placements(&svc);
+    let r = svc.remove_placements(RemovePlacementsReq { ids: vec!["p1".into(), "p1".into()] }).unwrap();
+    assert_eq!(r["removed"], json!(["p1"]));
+}
