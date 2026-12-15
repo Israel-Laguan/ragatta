@@ -52,6 +52,15 @@ pub struct CutTool {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct SetCutOverrideTool {
+    /// The cut's id.
+    pub id: String,
+    pub placement_id: String,
+    #[serde(flatten)]
+    pub set: SetCutOverrideReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct UpsertBeatReq {
     pub cut_id: String,
     /// The beat object; see the tool description for the kinds.
@@ -158,6 +167,13 @@ impl RagattaMcp {
     #[tool(description = "Persist the current Photo-Mode camera into a Cut's start or end anchor.")]
     async fn save_camera_to_cut(&self, Parameters(r): Parameters<CutTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.save_camera_to_cut(r.id, CutAnchorReq { anchor: r.anchor }))
+    }
+
+    #[tool(
+        description = "Set or clear how one placement looks at one anchor of a cut (id = cut id, placement_id, anchor = start (default) | end). Give visible, transform {pos,rot,scale} and/or pose_or_anim to set them (fields you omit keep their value), or clear=true to delete the placement's override at that anchor. The cut interpolates between its anchors (position, rotation and scale linearly; visibility and pose switch at the midpoint). Undoable."
+    )]
+    async fn set_cut_override(&self, Parameters(r): Parameters<SetCutOverrideTool>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.set_cut_override(r.id, r.placement_id, r.set))
     }
 
     #[tool(description = "List a cut's timeline beats. Beats run over startFrame..=endFrame of the cut, on top of the start/end interpolation (id).")]

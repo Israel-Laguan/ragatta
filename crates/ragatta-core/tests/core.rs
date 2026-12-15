@@ -465,3 +465,34 @@ fn unknown_keys_are_rejected_but_comment_is_allowed() {
     assert!(asset(serde_json::json!({ "$comment": "note" })).is_ok());
     assert!(asset(serde_json::json!({ "unitscale": 2 })).unwrap_err().to_string().contains("unitscale"));
 }
+
+/// T-053: a per-cut override is set, replaced and cleared through `SetCutOverride`; bad input is rejected; it undoes.
+#[test]
+fn set_cut_override_sets_clears_and_undoes() {
+    let (s, cut) = moving_cut();
+    let at = |s: &AppState, anchor: CutAnchorMode| {
+        let c = s.active_scene().unwrap().cuts.iter().find(|c| c.id == cut).unwrap().clone();
+        (if anchor == CutAnchorMode::Start { c.start } else { c.end }).placements.get("pl_subject").cloned()
+    };
+    let set = |ovr: Option<PlacementOverride>, anchor, placement: &str| Diff::SetCutOverride { cut_id: cut.clone(), anchor, placement_id: placement.into(), ovr };
+    let hidden = PlacementOverride { visible: Some(false), ..Default::default() };
+
+    let mut h = History::default();
+    let (s1, fx) = h.apply(&s, set(Some(hidden.clone()), CutAnchorMode::Start, "pl_subject")).unwrap();
+    assert_eq!(at(&s1, CutAnchorMode::Start), Some(hidden), "the entry is replaced, not merged");
+    assert_eq!(at(&s1, CutAnchorMode::End), at(&s, CutAnchorMode::End), "the other anchor is untouched");
+    assert!(fx.contains(&SideEffect::RebuildProjection));
+
+    let (s2, _) = h.apply(&s1, set(None, CutAnchorMode::Start, "pl_subject")).unwrap();
+    assert_eq!(at(&s2, CutAnchorMode::Start), None, "None clears the entry");
+    assert!(reconcile(&s2, set(None, CutAnchorMode::Start, "pl_subject")).is_ok(), "clearing nothing is fine");
+
+    assert!(matches!(reconcile(&s, set(None, CutAnchorMode::End, "pl_ghost")), Err(ReconcileError::UnknownPlacement(_))));
+    let nan = PlacementOverride { transform: Some(Transform3D { pos: [f32::NAN, 0.0, 0.0], rot: [0.0; 3], scale: [1.0; 3] }), ..Default::default() };
+    assert!(reconcile(&s, set(Some(nan), CutAnchorMode::End, "pl_subject")).is_err());
+    let bad_cut = Diff::SetCutOverride { cut_id: "NOPE".into(), anchor: CutAnchorMode::Start, placement_id: "pl_subject".into(), ovr: None };
+    assert!(matches!(reconcile(&s, bad_cut), Err(ReconcileError::UnknownCut(_))));
+
+    let (undone, _) = h.apply(&s2, Diff::Undo).unwrap();
+    assert_eq!(at(&undone, CutAnchorMode::Start), at(&s1, CutAnchorMode::Start));
+}

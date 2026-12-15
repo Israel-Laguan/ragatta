@@ -109,6 +109,13 @@ pub enum Diff {
         cut_id: CutId,
         beat_id: String,
     },
+    /// Set (`Some`) or clear (`None`) one placement's override at one anchor of a cut; the whole entry is replaced.
+    SetCutOverride {
+        cut_id: CutId,
+        anchor: CutAnchorMode,
+        placement_id: PlacementId,
+        ovr: Option<PlacementOverride>,
+    },
     /// Add a cut to the active scene, or replace the one with the same id.
     UpsertCut {
         cut: CutDef,
@@ -407,6 +414,21 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
                 return Err(ReconcileError::Invalid(format!("cut `{cut_id}` has no beat `{beat_id}`")));
             }
             vec![]
+        }
+        Diff::SetCutOverride { cut_id, anchor, placement_id, ovr } => {
+            if let Some(t) = ovr.as_ref().and_then(|o| o.transform.as_ref()) {
+                validate_transform(t)?;
+            }
+            if !s.active_scene().ok_or(ReconcileError::NoActiveScene)?.placements.contains_key(&placement_id) {
+                return Err(ReconcileError::UnknownPlacement(placement_id));
+            }
+            let cut = active_cut_mut(&mut s, &cut_id)?;
+            let overrides = &mut if anchor == CutAnchorMode::Start { &mut cut.start } else { &mut cut.end }.placements;
+            match ovr {
+                Some(o) => overrides.insert(placement_id, o),
+                None => overrides.remove(&placement_id),
+            };
+            vec![SideEffect::RebuildProjection]
         }
         Diff::UpsertCut { cut } => {
             validate_cut(&cut)?;

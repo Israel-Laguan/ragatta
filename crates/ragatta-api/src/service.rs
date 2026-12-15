@@ -58,7 +58,9 @@ impl From<RuntimeError> for ApiError {
 }
 
 mod beats;
+mod cuts;
 mod groups;
+pub use cuts::SetCutOverrideReq;
 pub use groups::{RemoveGroupReq, RemovePlacementsReq, UpsertGroupReq};
 
 pub type ApiResult = Result<Value, ApiError>;
