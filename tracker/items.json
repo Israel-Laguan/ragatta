@@ -1179,6 +1179,26 @@
       "notes": [],
       "created": "2026-11-30",
       "updated": "2026-11-30"
+    },
+    {
+      "id": "S-006",
+      "type": "spike",
+      "title": "AI Integration: End-to-end testing with real AI agents (Codex, Agent) to catch real-world usage issues beyond unit tests",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [],
+      "created": "2026-12-14",
+      "updated": "2026-12-14"
+    },
+    {
+      "id": "S-007",
+      "type": "spike",
+      "title": "Further Optimization: Explore opportunities beyond S-004 - custom wgpu renderer, browser/Three.js integration, or other performance wins",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [],
+      "created": "2026-12-14",
+      "updated": "2026-12-14"
     }
   ]
 }
