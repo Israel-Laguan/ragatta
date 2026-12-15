@@ -426,3 +426,42 @@ fn libraries_combine_and_a_duplicate_id_is_an_error() {
     assert!(ids(&[a, b, c]).is_err());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T-048 gate: every committed manifest still loads with strict keys.
+#[test]
+fn every_committed_manifest_loads_with_strict_keys() {
+    for lib in ["assets/library.json", "assets/test/test-library.json"] {
+        load_library_file(&root().join(lib)).unwrap_or_else(|e| panic!("{lib}: {e}"));
+    }
+    for scene in ["assets/test/scene.json", "docs/schemas/scene-manifest.example.json", "spikes/s011-matrix-stress/lineup.json"] {
+        load_scene_file(&root().join(scene)).unwrap_or_else(|e| panic!("{scene}: {e}"));
+    }
+}
+
+/// T-048: a misspelt key is an error naming it, at every level of a scene and of a library entry; `$comment` is the exception.
+#[test]
+fn unknown_keys_are_rejected_but_comment_is_allowed() {
+    let scene: serde_json::Value = serde_json::from_slice(&std::fs::read(root().join("assets/test/scene.json")).unwrap()).unwrap();
+    assert!(scene.get("$comment").is_some(), "the fixture carries a $comment");
+    let with = |edit: &dyn Fn(&mut serde_json::Value)| {
+        let mut v = scene.clone();
+        edit(&mut v);
+        serde_json::from_value::<SceneDoc>(v).map_err(|e| e.to_string())
+    };
+    assert!(with(&|_| {}).is_ok());
+    for (what, edit) in [
+        ("top", (&|v: &mut serde_json::Value| v["rendrPass"] = "cel".into()) as &dyn Fn(&mut serde_json::Value)),
+        ("placement", &|v| v["placements"]["pl_man"]["visibel"] = true.into()),
+        ("transform", &|v| v["placements"]["pl_man"]["transform"]["position"] = serde_json::json!([0, 0, 0])),
+    ] {
+        let err = with(edit).expect_err(what);
+        assert!(err.contains("unknown field"), "{what}: {err}");
+    }
+    let asset = |extra: serde_json::Value| {
+        let mut a = serde_json::json!({ "id": "A", "name": "A", "sourceUri": "builtin:box" });
+        a.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        serde_json::from_value::<AssetDef>(a)
+    };
+    assert!(asset(serde_json::json!({ "$comment": "note" })).is_ok());
+    assert!(asset(serde_json::json!({ "unitscale": 2 })).unwrap_err().to_string().contains("unitscale"));
+}

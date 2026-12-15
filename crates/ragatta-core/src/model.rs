@@ -16,6 +16,7 @@ fn is_zero3(v: &Vec3Arr) -> bool {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct Transform3D {
     pub pos: Vec3Arr,
     /// Euler XYZ radians.
@@ -30,7 +31,7 @@ impl Default for Transform3D {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BoneTag {
     pub id: String,
     pub bone_name: String,
@@ -49,7 +50,7 @@ pub enum InstancingMode {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MemoryEstimate {
     pub geometry_bytes: u64,
     pub texture_bytes: u64,
@@ -57,7 +58,7 @@ pub struct MemoryEstimate {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NamedPose {
     pub id: String,
     pub label: String,
@@ -166,7 +167,7 @@ impl AssetDef {
 
 /// Credit owed to the author of a third-party asset (CC-BY and similar).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Attribution {
     pub author: String,
     pub license: String,
@@ -174,8 +175,11 @@ pub struct Attribution {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AssetDef {
+    /// Free-text note for humans (JSON has no comments); written back on save.
+    #[serde(rename = "$comment", default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
     pub id: AssetId,
     #[serde(default)]
     pub kind: AssetKind,
@@ -221,7 +225,7 @@ pub struct AssetDef {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Placement {
     pub id: PlacementId,
     pub asset_id: AssetId,
@@ -246,7 +250,7 @@ pub struct Placement {
 
 /// A named transform that holds placements (one level deep: groups do not nest).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GroupDef {
     pub id: GroupId,
     #[serde(default)]
@@ -267,7 +271,7 @@ fn yes() -> bool {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CameraDef {
     #[serde(default)]
     pub id: String,
@@ -309,7 +313,7 @@ impl CameraDef {
 
 /// Sparse per-cut override of a placement.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlacementOverride {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visible: Option<bool>,
@@ -320,7 +324,7 @@ pub struct PlacementOverride {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CutAnchor {
     pub camera: CameraDef,
     #[serde(default)]
@@ -336,7 +340,7 @@ pub enum CutAnchorMode {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CutDef {
     pub id: CutId,
     pub order: u32,
@@ -384,7 +388,7 @@ impl RenderPassMode {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LightDef {
     pub id: String,
     /// `directional` | `point`
@@ -399,8 +403,11 @@ pub struct LightDef {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SceneDoc {
+    /// Free-text note for humans (JSON has no comments); written back on save.
+    #[serde(rename = "$comment", default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
     pub schema_version: u32,
     pub id: SceneId,
     pub name: String,

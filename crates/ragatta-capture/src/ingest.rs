@@ -49,6 +49,7 @@ pub fn asset_from_gltf(path: &Path, blobs: &BlobStore) -> Result<AssetDef, Inges
         name: path.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
         source_uri,
         source_node: None,
+        comment: None,
         pivot: Default::default(),
         unit_scale: 1.0,
         content_hash: hash,
