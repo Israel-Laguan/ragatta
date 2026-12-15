@@ -36,7 +36,7 @@ mod util;
 
 use gltf_apply::PendingGltf;
 pub use gltf_apply::apply_ready_gltfs;
-use util::{hex_color, mask_color, resolve_bones, slot_values};
+use util::{box_color, hex_color, mask_color, resolve_bones, slot_values};
 
 const MAX_LOAD_FRAMES: u32 = 2000;
 // S-004: the first two frames compile pipelines; one settle frame is byte-identical on every cut tested. 0 renders an empty frame.
@@ -242,6 +242,10 @@ impl Studio {
             })
         };
         let (floor_m, wall_m, magenta) = (mat(Color::srgb(0.55, 0.5, 0.45)), mat(Color::srgb(0.85, 0.83, 0.78)), mat(Color::srgb(1.0, 0.0, 1.0)));
+        let box_m = match asset {
+            Some(a) if a.source_uri == "builtin:box" => box_color(a, p)?.map_or_else(|| wall_m.clone(), &mut mat),
+            _ => wall_m.clone(),
+        };
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
 
         match asset {
@@ -257,7 +261,7 @@ impl Studio {
                 // F-010: unit cube resting on y=0; the placement's scale is its size in metres (furniture stand-ins).
                 let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
                 world.spawn((tf, Visibility::default(), Projected)).with_children(|c| {
-                    c.spawn((Mesh3d(cube), MeshMaterial3d(wall_m), Transform::from_xyz(0.0, 0.5, 0.0)));
+                    c.spawn((Mesh3d(cube), MeshMaterial3d(box_m), Transform::from_xyz(0.0, 0.5, 0.0)));
                 });
             }
             Some(a) if !a.source_uri.starts_with("builtin:") => {

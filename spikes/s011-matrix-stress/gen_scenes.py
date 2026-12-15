@@ -261,7 +261,7 @@ def build():
     ax = nx - 0.95  # the agent, right behind Neo, where she was looking from
     gun = (ax + 0.62, 1.37, NEO_Z + 0.17)  # at the aimed right hand; the box has its origin at its base
     agent = {"agent": placement("agent", "SUIT", (ax, 0, NEO_Z), EAST, poseOrAnim="aim"),
-             "gun": placement("gun", "PROP-GUN", gun, 0, transform=tf(gun, 0, (0.22, 0.12, 0.04)))}
+             "gun": placement("gun", "PROP-GUN", gun, 0, transform=tf(gun, 0, (0.22, 0.12, 0.04)), materialOverrides={"color": BLACK})}  # T-054
     away = {"agent": {"visible": False}, "gun": {"visible": False}}
     stopped = {"neo": {"poseOrAnim": "look_back"}, "morpheus": {"poseOrAnim": "look_r"}}
     c.add("AGENT-ASK", "Two-shot: Morpheus turns to Neo, who is still looking back", 48,

@@ -3,7 +3,7 @@
 use crate::RuntimeError;
 use crate::blob::sha256_hex;
 use bevy::prelude::*;
-use ragatta_core::{BoneTarget, Vec3Arr};
+use ragatta_core::{AssetDef, BoneTarget, Placement, Vec3Arr};
 use std::collections::BTreeMap;
 
 /// What a material slot is set to: a `#hex` colour, or a texture file used as base colour.
@@ -35,6 +35,13 @@ pub(super) fn slot_values<'a>(
             Ok((slot.clone(), value))
         })
         .collect()
+}
+
+/// T-054: a `builtin:box` is coloured by its `color` slot (the placement's `materialOverrides`, else the asset's `materialSlots`).
+/// `None`: the default furniture beige. Only a `#` colour makes sense on a flat box.
+pub(super) fn box_color(asset: &AssetDef, p: &Placement) -> Result<Option<Color>, RuntimeError> {
+    let Some(v) = p.material_overrides.get("color").or_else(|| asset.material_slots.get("color")) else { return Ok(None) };
+    hex_color(v).map(Some).ok_or_else(|| RuntimeError::Asset(format!("builtin:box slot `color` must be a #RRGGBB colour, got `{v}`")))
 }
 
 pub(super) fn hex_color(s: &str) -> Option<Color> {
