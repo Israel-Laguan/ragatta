@@ -1,6 +1,6 @@
 //! Baked clip playback: a placement whose `poseOrAnim` names one of the asset's clips shows that clip at `animTimeSec`.
 //! The clip is paused and sought, never played, so the result depends only on the requested time, not on wall clock or frame count.
-//! A clip id is the animation's name in `AssetDef.clips`; its position in that list is the glTF animation index.
+//! A clip id is the animation's name; its glTF animation index is looked up by that name in the file (`AssetDef.clips` may be partial).
 
 use crate::RuntimeError;
 use bevy::animation::{
@@ -8,6 +8,25 @@ use bevy::animation::{
     graph::{AnimationGraph, AnimationGraphHandle},
 };
 use bevy::prelude::*;
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Mutex, OnceLock};
+
+/// The glTF animation index of the clip named `clip` in the file at `path` (read once per file per process).
+/// A name the file does not have is an error, never another animation: the library's `clips` disagrees with the model.
+pub(super) fn animation_index(path: &str, clip: &str) -> Result<usize, RuntimeError> {
+    static NAMES: OnceLock<Mutex<HashMap<String, Vec<String>>>> = OnceLock::new();
+    let mut cache = NAMES.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    if !cache.contains_key(path) {
+        let names = ragatta_capture::ingest::read_animation_names(&Path::new("/").join(path)).map_err(|e| RuntimeError::Asset(e.to_string()))?;
+        cache.insert(path.to_string(), names);
+    }
+    let names = &cache[path];
+    names
+        .iter()
+        .position(|n| n == clip)
+        .ok_or_else(|| RuntimeError::Asset(format!("clip `{clip}` is not an animation of `{path}` (it has: {})", names.join(", "))))
+}
 
 /// Points the scene's animation roots at `clip` and seeks it to `seconds`. Time wraps modulo the clip's duration, so a walk cycle
 /// keeps cycling through a long sequence. shortcut: every clip loops; add a per-placement `loop: false` for one-shot clips.

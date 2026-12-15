@@ -269,11 +269,15 @@ impl Studio {
                     .with_settings(gltf_settings)
                     // A PathBuf is never parsed for `#label` syntax, so a `#` in the model path stays part of the file name.
                     .load(bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Scene(0).to_string()));
-                // A named clip (not a joint-table pose): its position in `AssetDef.clips` is the glTF animation index.
-                let clip = p.pose_or_anim.as_ref().filter(|id| !a.poses.contains_key(*id)).and_then(|id| a.clips.iter().position(|c| c == id)).map(|i| {
-                    let path = bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Animation(i).to_string());
-                    (world.resource::<AssetServer>().load_builder().with_settings(gltf_settings).load::<AnimationClip>(path), p.anim_time_sec.unwrap_or(0.0))
-                });
+                // A named clip (not a joint-table pose): the glTF animation index is looked up by name (B-014).
+                let clip = match p.pose_or_anim.as_ref().filter(|id| !a.poses.contains_key(*id) && a.clips.contains(*id)) {
+                    Some(id) => {
+                        let i = clip::animation_index(&path, id)?;
+                        let path = bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Animation(i).to_string());
+                        Some((world.resource::<AssetServer>().load_builder().with_settings(gltf_settings).load::<AnimationClip>(path), p.anim_time_sec.unwrap_or(0.0)))
+                    }
+                    None => None,
+                };
                 resident.entry(path).or_insert_with(|| handle.clone().untyped());
                 let server = world.resource::<AssetServer>().clone();
                 // Masks are flat colours: skip slot parsing and texture loads.

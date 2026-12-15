@@ -195,6 +195,7 @@ pub struct AssetDef {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reset_to_bind_pose: bool,
     #[serde(default)]
+    /// Baked clip ids: each is the name of a glTF animation (an unnamed one is `clip<index>`); the list may be partial or reordered.
     pub clips: Vec<String>,
     #[serde(default)]
     pub bone_tags: Vec<BoneTag>,

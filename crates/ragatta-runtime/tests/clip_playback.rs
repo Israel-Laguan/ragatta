@@ -78,3 +78,20 @@ fn library_walker_plays_named_clips() {
     assert_ne!(a, later, "a later walk time must show a different pose");
     assert_ne!(a, idle, "male_Walk and male_Idle must resolve to different glTF animations");
 }
+
+/// B-014: a clip name the glTF does not have is an error, not the animation at the same position in `clips`.
+#[test]
+fn a_clip_missing_from_the_gltf_is_an_error_not_another_animation() {
+    let mut state = state_at_time(0.5);
+    state.library.get_mut("TEST-CESIUMMAN").map_or_else(|| panic!("fixture asset id changed"), |a| a.clips = vec!["walk".into()]);
+    state.scenes.values_mut().next().unwrap().placements.get_mut("pl_man").unwrap().pose_or_anim = Some("walk".into());
+    let dir = tempfile::tempdir().unwrap();
+    let engine = CaptureEngine::spawn(24);
+    let r = engine.capture(state, CaptureRequest { width: 200, height: 150, pass: RenderPassMode::PbrLit, out_path: dir.path().join("x.png") });
+    engine.shutdown();
+    match r {
+        Err(RuntimeError::EngineUnavailable(m)) => eprintln!("SKIP: no render engine: {m}"),
+        Err(RuntimeError::Asset(m)) => assert!(m.contains("`walk`") && m.contains("clip0"), "{m}"),
+        other => panic!("expected an Asset error naming the clip, got {other:?}"),
+    }
+}

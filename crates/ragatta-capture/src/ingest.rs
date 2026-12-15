@@ -61,11 +61,24 @@ pub fn asset_from_gltf(path: &Path, blobs: &BlobStore) -> Result<AssetDef, Inges
         poses: BTreeMap::new(),
         bone_map: BTreeMap::new(),
         reset_to_bind_pose: false,
-        clips: doc.animations().map(|a| a.name().map_or_else(|| format!("clip{}", a.index()), str::to_owned)).collect(),
+        clips: animation_names(&doc),
         bone_tags: vec![],
         attribution: None,
         tags: doc.scenes().flat_map(|s| s.nodes().filter_map(|n| n.name().map(str::to_owned)).collect::<Vec<_>>()).collect(),
     })
+}
+
+/// Animation names in glTF index order; an unnamed animation is `clip<index>`.
+fn animation_names(doc: &gltf::Gltf) -> Vec<String> {
+    doc.animations().map(|a| a.name().map_or_else(|| format!("clip{}", a.index()), str::to_owned)).collect()
+}
+
+/// The animation names of the `.glb`/`.gltf` at `path`, in glTF index order: a clip id in `AssetDef.clips` is looked up here
+/// (B-014), so the library's list may be partial or reordered. shortcut: reads the whole file, so call it once per file.
+pub fn read_animation_names(path: &Path) -> Result<Vec<String>, IngestError> {
+    let bytes = std::fs::read(path).map_err(|e| IngestError::Invalid(format!("cannot read {}: {e}", path.display())))?;
+    let doc = gltf::Gltf::from_slice(&bytes).map_err(|e| IngestError::Invalid(format!("not a valid glTF: {e}")))?;
+    Ok(animation_names(&doc))
 }
 
 /// Content hash of a `.gltf` and every external buffer and image it references, so two manifests that differ only in
@@ -117,6 +130,12 @@ mod tests {
         assert_eq!((a.name.as_str(), a.instancing_mode, a.clips.len()), ("CesiumMan", InstancingMode::CloneSkinned, 1));
         assert!(a.id.starts_with("ASSET-") && Path::new(&a.source_uri).starts_with(d.path()), "{a:?}");
         assert!(matches!(asset_from_gltf(Path::new("x.obj"), &blobs), Err(IngestError::Invalid(_))));
+    }
+
+    #[test]
+    fn animation_names_come_from_the_file_in_index_order() {
+        assert_eq!(read_animation_names(Path::new(FIXTURE)).unwrap(), ["clip0"], "an unnamed animation is clip<index>");
+        assert!(read_animation_names(Path::new("/no/such.glb")).is_err());
     }
 
     #[test]
