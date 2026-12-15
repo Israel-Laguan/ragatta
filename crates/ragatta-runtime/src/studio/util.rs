@@ -69,6 +69,26 @@ pub(super) fn euler_deg(r: Vec3Arr) -> Quat {
     Quat::from_euler(EulerRot::XYZ, r[0].to_radians(), r[1].to_radians(), r[2].to_radians())
 }
 
+/// The product of the local scales from `e` up to the root: what the entity's own local scale is multiplied by in the world.
+pub(super) fn accumulated_scale(world: &World, e: Entity) -> Vec3 {
+    let mut scale = Vec3::ONE;
+    let mut cur = Some(e);
+    while let Some(c) = cur {
+        scale *= world.get::<Transform>(c).map_or(Vec3::ONE, |t| t.scale);
+        cur = world.get::<ChildOf>(c).map(|p| p.parent());
+    }
+    scale
+}
+
+/// A bone tag's marker mesh: a unit-sized primitive, sized by the tag's scale.
+pub(super) fn tag_mesh(shape: &str) -> Option<Mesh> {
+    match shape {
+        "sphere" => Some(Sphere::new(0.5).into()),
+        "cube" | "box" => Some(Cuboid::new(1.0, 1.0, 1.0).into()),
+        _ => None,
+    }
+}
+
 pub(super) fn descendants(world: &World, root: Entity) -> Vec<Entity> {
     let mut out = Vec::new();
     let mut stack = vec![root];

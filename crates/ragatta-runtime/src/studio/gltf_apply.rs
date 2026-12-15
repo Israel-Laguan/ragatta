@@ -1,6 +1,6 @@
 //! Applying node selection, pose and materials to glTF placements once their scene has spawned.
 
-use super::util::{SlotValue, descendants, euler_deg};
+use super::util::{SlotValue, accumulated_scale, descendants, euler_deg, hex_color, tag_mesh};
 use super::*;
 
 /// A glTF placement whose node-selection / pose / materials still need applying after spawn.
@@ -13,6 +13,8 @@ pub(super) struct PendingGltf {
     pub(super) colors: BTreeMap<String, SlotValue>,
     pub(super) mask: Option<Color>,
     pub(super) bind_reset: bool,
+    /// Active bone tags, each with the name of the node it sits on (B-018).
+    pub(super) tags: Vec<(BoneTag, String)>,
     /// A baked clip to show and the time in seconds.
     pub(super) clip: Option<(Handle<AnimationClip>, f32)>,
 }
@@ -83,7 +85,7 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             all_done = false;
             continue;
         };
-        let PendingGltf { pose, root_offset, colors, mask, source_node, bind_reset, clip, .. } = world.entity_mut(root).take::<PendingGltf>().expect("queried");
+        let PendingGltf { pose, root_offset, colors, mask, source_node, bind_reset, tags, clip, .. } = world.entity_mut(root).take::<PendingGltf>().expect("queried");
         // Reset first: it rewrites every joint Transform, which would undo the node placement and root offset below if one is a joint.
         if bind_reset {
             super::bind::reset_to_bind_pose(world, &all);
@@ -111,6 +113,11 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
         }
         if let Some(mut t) = world.get_mut::<Transform>(node) {
             t.translation += Vec3::from(root_offset);
+        }
+        for (tag, node_name) in &tags {
+            if let Err(e) = spawn_tag(world, &all, tag, node_name) {
+                first_error.get_or_insert(e);
+            }
         }
         for &e in &all {
             let joint = world.get::<Name>(e).and_then(|n| pose.get(n.as_str())).copied();
@@ -143,4 +150,18 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
         }
     }
     first_error.map_or(Ok(all_done), Err)
+}
+
+/// B-018: a marker child of the tagged joint. Its offset and size are in metres: the joint's accumulated scale is divided out.
+fn spawn_tag(world: &mut World, all: &[Entity], tag: &BoneTag, node_name: &str) -> Result<(), RuntimeError> {
+    let bad = |what: String| RuntimeError::Asset(format!("bone tag `{}`: {what}", tag.id));
+    let joint = all.iter().copied().find(|&e| world.get::<Name>(e).is_some_and(|n| n.as_str() == node_name)).ok_or_else(|| bad(format!("the model has no node `{node_name}`")))?;
+    let mesh = tag_mesh(&tag.shape).ok_or_else(|| bad(format!("unknown shape `{}` (sphere | cube)", tag.shape)))?;
+    let color = hex_color(&tag.color_hex).ok_or_else(|| bad(format!("invalid colour `{}`", tag.color_hex)))?;
+    let inv = Vec3::ONE / accumulated_scale(world, joint).max(Vec3::splat(1e-6));
+    let mesh = world.resource_mut::<Assets<Mesh>>().add(mesh);
+    let material = world.resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial { base_color: color, unlit: true, ..default() });
+    let transform = Transform { translation: Vec3::from(tag.offset) * inv, scale: Vec3::from(tag.scale) * inv, ..default() };
+    world.spawn((Mesh3d(mesh), MeshMaterial3d(material), transform, ChildOf(joint)));
+    Ok(())
 }

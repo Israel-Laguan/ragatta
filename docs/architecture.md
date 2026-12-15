@@ -130,6 +130,7 @@ pub struct Placement {
     pub anim_time_sec: Option<f32>,
     pub visible: bool,
     pub material_overrides: BTreeMap<String, String>,
+    /// Ids of the asset's bone tags to draw (B-018): a flat `sphere` or `cube` on the tag's bone, sized by `scale` in metres.
     pub active_tags: Vec<String>,
     pub group: Option<GroupId>,   // one level deep; `transform` is then local to the group
 }

@@ -22,7 +22,7 @@ use bevy::{
     window::ExitCondition,
     world_serialization::WorldAssetRoot,
 };
-use ragatta_core::{AppState, AssetDef, Placement, RenderPassMode, SceneDoc, Vec3Arr};
+use ragatta_core::{AppState, AssetDef, BoneTag, Placement, RenderPassMode, SceneDoc, Vec3Arr};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -336,6 +336,13 @@ impl Studio {
                         colors,
                         mask: mask_c,
                         bind_reset: a.reset_to_bind_pose,
+                        // Masks are flat colours per placement: tags would only add noise.
+                        tags: if mask {
+                            vec![]
+                        } else {
+                            let node = |t: &BoneTag| a.bone_map.get(&t.bone_name).map_or(t.bone_name.clone(), |b| b.node().to_string());
+                            a.bone_tags.iter().filter(|t| p.active_tags.contains(&t.id)).map(|t| (t.clone(), node(t))).collect()
+                        },
                         clip,
                     },
                     Projected,
