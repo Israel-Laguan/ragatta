@@ -177,6 +177,7 @@ fn mcp_stdio_lists_tools_and_captures() {
         "set_camera",
         "switch_cut",
         "set_cut_override",
+        "upsert_pose",
         "save_camera_to_cut",
         "capture_photo",
         "get_resource_status",
@@ -348,4 +349,38 @@ fn mcp_cut_override_tool() {
     assert!(call("set_cut_override", json!({ "id": "C1", "placement_id": "p2" })).0, "no fields and no clear");
     assert!(!call("set_cut_override", json!({ "id": "C1", "placement_id": "p2", "clear": true })).0);
     assert_eq!(start(&mut call), json!({}));
+}
+
+/// T-052 over REST on library assets (CHAR-SKETCHFAB-A has clips; CHAR-STUDENT-A has none).
+#[test]
+fn rest_upsert_pose_route() {
+    let d = tempfile::tempdir().unwrap();
+    let mut srv = spawn(d.path(), &["--rest", "127.0.0.1:0"]);
+    let mut err = BufReader::new(srv.0.stderr.take().unwrap());
+    let mut line = String::new();
+    err.read_line(&mut line).unwrap();
+    let addr = line.trim().strip_prefix("ragatta-api REST listening on http://").map(str::to_owned).unwrap_or_else(|| panic!("startup: {line}"));
+    let pose_of = |addr: &str, asset: &str, pose: &str| {
+        http(addr, "GET", "/api/v1/assets", None).1["assets"].as_array().unwrap().iter().find(|a| a["id"] == asset).unwrap()["poses"][pose].clone()
+    };
+
+    let url = "/api/v1/assets/CHAR-STUDENT-A/poses/wave";
+    let (st, v) = http(&addr, "PUT", url, Some(json!({ "bone_overrides": { "Arm.R": [10, 0, 20], "Head": [0, 30, 0] }, "root_offset": [0, -0.5, 0] })));
+    assert_eq!(st, 200, "{v}");
+    assert_eq!((v["pose"]["label"].clone(), v["pose"]["boneOverrides"]["Arm.R"].clone()), (json!("wave"), json!([10.0, 0.0, 20.0])));
+    // Merge: set one bone, drop another; the root offset and label survive.
+    let (st, v) = http(&addr, "PUT", url, Some(json!({ "bone_overrides": { "Arm.R": [15, 0, 20], "Head": null }, "label": "Wave" })));
+    assert_eq!(st, 200, "{v}");
+    let pose = pose_of(&addr, "CHAR-STUDENT-A", "wave");
+    assert_eq!((pose["boneOverrides"].clone(), pose["rootOffset"].clone(), pose["label"].clone()), (json!({ "Arm.R": [15.0, 0.0, 20.0] }), json!([0.0, -0.5, 0.0]), json!("Wave")));
+    // replace=true starts over.
+    let (st, _) = http(&addr, "PUT", url, Some(json!({ "replace": true, "bone_overrides": { "Leg.L": [5, 0, 0] } })));
+    let pose = pose_of(&addr, "CHAR-STUDENT-A", "wave");
+    assert_eq!((st, pose["boneOverrides"].clone(), pose["rootOffset"].clone()), (200, json!({ "Leg.L": [5.0, 0.0, 0.0] }), json!([0.0, 0.0, 0.0])));
+
+    // sourceClip must be one of the asset's clips.
+    assert_eq!(http(&addr, "PUT", url, Some(json!({ "source_clip": "walk" }))).0, 422, "CHAR-STUDENT-A has no clips");
+    let (st, v) = http(&addr, "PUT", "/api/v1/assets/CHAR-SKETCHFAB-A/poses/stride", Some(json!({ "source_clip": "male_Walk", "sample_time_sec": 0.5, "bone_overrides": { "Head": [0, 30, 0] } })));
+    assert_eq!((st, v["pose"]["sourceClip"].clone(), v["pose"]["sampleTimeSec"].clone()), (200, json!("male_Walk"), json!(0.5)), "{v}");
+    assert_eq!(http(&addr, "PUT", "/api/v1/assets/NOPE/poses/x", Some(json!({}))).0, 404);
 }

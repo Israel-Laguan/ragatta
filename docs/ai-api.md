@@ -32,6 +32,7 @@
 | :--- | :--- | :--- |
 | `list_assets` | `GET /api/v1/assets` | List library glTF assets with `id`, `kind`, `poses`, `clips`, `material_slots`, `bone_tags`, and memory footprint. |
 | `import_asset` | `POST /api/v1/assets/import` | Import a `.glb` / `.gltf` file (including Three.js `GLTFExporter` outputs) into the library and extract skeleton/clips/materials. Poses, `boneMap` and `resetToBindPose` are authored in `assets/library.json` (or via `UpsertPose`), not through this call. |
+| `upsert_pose` | `PUT /api/v1/assets/:id/poses/:pose` | Create or edit a named pose of a library asset: `bone_overrides` (bone name, mapped through the asset's `boneMap`, to local Euler XYZ degrees; listed bones are set, others keep their value, `null` removes one), `root_offset`, `label`, `source_clip` (one of the asset's `clips`: that clip with the overrides layered on top) and `sample_time_sec` (freeze the clip; omitted: it keeps playing). `replace: true` starts from an empty pose. A placement shows it through `pose_or_anim`. Validated against the rig and undoable. **Session only:** the edit is not written to the library file. Returns `{ assetId, pose }`. |
 | `get_scene` | `GET /api/v1/scene` | Return current `SceneDoc` (`placements`, `lights`, `cuts`, `active_camera`, `render_pass`). |
 | `load_scene` | `POST /api/v1/scene/load` | Load a `scene.json` manifest into the compositor. |
 | `add_placement` | `POST /api/v1/placements` | Instantiate a library asset into the scene (`asset_id`, `transform`, `pose_or_anim`, `material_overrides`). |
