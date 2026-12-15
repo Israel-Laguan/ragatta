@@ -93,12 +93,11 @@ impl DiffBus {
         snapshot: &ResourceSnapshot,
     ) -> Result<Vec<SideEffect>, DispatchError> {
         let mut g = self.inner.lock().unwrap();
-        let diff = match build(&g.0) {
-            Ok(d) => d,
-            Err(e) => return Err(DispatchError::Rejected(e)),
-        };
-        let op = op_name(&diff);
-        let result = ResourcePolicy::can_accept_diff(&g.0, &diff, snapshot).map_err(DispatchError::Blocked).and_then(|()| {
+        let built = build(&g.0);
+        let op = built.as_ref().map_or_else(|_| "build".to_owned(), op_name);
+        // A builder failure takes the same log + Rejected path as any other rejection.
+        let result = built.map_err(DispatchError::Rejected).and_then(|diff| {
+            ResourcePolicy::can_accept_diff(&g.0, &diff, snapshot).map_err(DispatchError::Blocked)?;
             let (state, history) = &mut *g;
             history.apply(state, diff).map_err(DispatchError::Rejected)
         });

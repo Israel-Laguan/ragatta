@@ -220,13 +220,13 @@ fn rest_groups_routes() {
     // Several placements removed at once: all or nothing.
     assert_eq!(http(&addr, "DELETE", "/api/v1/placements", Some(json!({ "ids": ["p1", "nope"] }))).0, 404);
     assert_eq!(http(&addr, "DELETE", "/api/v1/placements", Some(json!({ "ids": ["p1", "p1"] }))).0, 200, "duplicate ids count once");
-    // DELETE with an explicit flag.
+    // DELETE with a body.
     assert_eq!(http(&addr, "DELETE", "/api/v1/groups/g", Some(json!({ "delete_members": true }))).0, 200);
     let (_, v) = http(&addr, "GET", "/api/v1/scene", None);
     assert_eq!(v["scene"]["placements"].as_object().unwrap().len(), 0, "p2 went with the group");
     assert_eq!(http(&addr, "DELETE", "/api/v1/groups/g", Some(json!({}))).0, 404);
     assert_eq!(http(&addr, "PUT", "/api/v1/groups/g2", Some(json!({}))).0, 200, "an empty request creates an empty group");
-    assert_eq!(http(&addr, "DELETE", "/api/v1/groups/g2", Some(json!({}))).0, 200, "an empty body takes the defaults");
+    assert_eq!(http(&addr, "DELETE", "/api/v1/groups/g2", Some(json!({}))).0, 200, "an empty object takes the defaults");
 }
 
 /// The group tools over MCP stdio (snake_case arguments, flattened ids), no glTF assets needed.

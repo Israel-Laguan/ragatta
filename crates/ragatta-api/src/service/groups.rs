@@ -91,9 +91,9 @@ impl Service {
     pub fn remove_placements(&self, r: RemovePlacementsReq) -> ApiResult {
         let scene_id = self.scene_id()?;
         let mut seen = std::collections::HashSet::new();
-        let diffs =
-            r.ids.iter().filter(|id| seen.insert(*id)).map(|id| Diff::RemovePlacement { scene_id: scene_id.clone(), placement_id: id.clone() }).collect();
+        let ids: Vec<&String> = r.ids.iter().filter(|id| seen.insert(*id)).collect();
+        let diffs = ids.iter().map(|id| Diff::RemovePlacement { scene_id: scene_id.clone(), placement_id: (*id).clone() }).collect();
         self.dispatch(Diff::Batch { diffs })?;
-        Ok(json!({ "removed": r.ids }))
+        Ok(json!({ "removed": ids }))
     }
 }

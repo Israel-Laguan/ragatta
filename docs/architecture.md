@@ -133,6 +133,7 @@ pub struct Placement {
 }
 
 /// `SceneDoc.groups: BTreeMap<GroupId, GroupDef>` (GroupId = String).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct GroupDef {
     pub id: GroupId,
     pub name: String,

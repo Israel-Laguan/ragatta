@@ -39,6 +39,8 @@ pub struct ScenePanel {
     anchor: Option<Sel>,
     /// The editable copy of the selected item; only with exactly one item selected.
     draft: Option<Draft>,
+    /// The scene the selection, draft and pending delete question belong to.
+    scene_id: Option<String>,
     pub(crate) multi: MultiEdit,
     pub(crate) add_asset: String,
     pub(crate) status: String,
@@ -77,6 +79,7 @@ impl ScenePanel {
             _ => None,
         };
         self.multi = MultiEdit::default();
+        self.scene_id = live.state.active_scene_id.clone();
         self.focus_inspector |= !selection.is_empty();
         // A selection set by an action (clone, ungroup, ...) restarts Shift ranges from its last row.
         self.anchor = selection.last().cloned();
@@ -85,6 +88,12 @@ impl ScenePanel {
 
     /// Undo/redo can remove what is selected; drop it (and its stale draft).
     pub(crate) fn prune_selection(&mut self, live: &LiveScene) {
+        // A different scene was opened: ids may repeat there, but the draft and pending edits are the old scene's.
+        if self.scene_id != live.state.active_scene_id {
+            self.deselect();
+            self.scene_id = live.state.active_scene_id.clone();
+            return;
+        }
         let Some(scene) = live.state.active_scene() else { return };
         let kept: Vec<Sel> = self.selection.iter().filter(|s| s.exists_in(scene)).cloned().collect();
         if kept.len() != self.selection.len() {
@@ -136,10 +145,10 @@ impl ScenePanel {
     }
 
     pub fn inspector_ui(&mut self, ui: &mut egui::Ui, live: &mut LiveScene) {
+        self.prune_selection(live);
         if self.selection.len() > 1 {
             return self.multi_inspector_ui(ui, live);
         }
-        self.prune_selection(live);
         let Some(sid) = live.state.active_scene_id.clone() else { return };
         let (Some(sel), Some(draft)) = (self.selection.first().cloned(), self.draft.as_ref()) else { return };
         let modified = match (draft, live.state.active_scene()) {
@@ -231,9 +240,13 @@ fn edit_placement(ui: &mut egui::Ui, p: &mut Placement, library: &std::collectio
         ui.end_row();
         // Stored as Euler XYZ radians; edited in degrees.
         ui.label("Rotation (°)");
-        let mut deg = p.transform.rot.map(f32::to_degrees);
+        let shown = p.transform.rot.map(f32::to_degrees);
+        let mut deg = shown;
         vec3(ui, &mut deg, 0.5);
-        p.transform.rot = deg.map(f32::to_radians);
+        if deg != shown {
+            // Only on an edit: the radians-degrees round trip would otherwise change bits and mark the draft modified.
+            p.transform.rot = deg.map(f32::to_radians);
+        }
         ui.end_row();
         ui.label("Scale");
         vec3(ui, &mut p.transform.scale, 0.01);

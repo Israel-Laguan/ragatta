@@ -30,6 +30,7 @@ impl From<DispatchError> for ApiError {
     fn from(e: DispatchError) -> Self {
         match e {
             DispatchError::Blocked(reason) => Self::new(503, "resourceBlocked", reason),
+            DispatchError::Rejected(ReconcileError::NoActiveScene) => Self::new(409, "noActiveScene", "load a scene first"),
             DispatchError::Rejected(r) => {
                 let status = match r {
                     ReconcileError::UnknownAsset(_)

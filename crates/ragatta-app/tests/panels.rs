@@ -42,7 +42,10 @@ fn placements(h: &Harness<'_, World>) -> usize {
 fn outliner_lists_every_placement_and_light() {
     let h = outliner();
     assert!(h.query_by_label_contains("Placements (15)").is_some());
-    assert!(h.query_all_by_label_contains("pl_subject").count() > 1);
+    let s = h.state().1.state.active_scene().unwrap();
+    for id in s.placements.keys().chain(s.lights.keys()) {
+        assert!(h.query_all_by_label_contains(id).next().is_some(), "{id} has a row");
+    }
 }
 
 #[test]
@@ -121,7 +124,7 @@ fn inspector_apply_sends_the_edited_placement_through_the_bus() {
 }
 
 #[test]
-fn cuts_panel_adds_and_selects_a_cut() {
+fn cuts_panel_adds_a_cut() {
     let mut h = Harness::builder()
         .with_size(egui::vec2(700.0, 400.0))
         .build_ui_state(|ui, (panel, live): &mut (CutsPanel, LiveScene)| panel.ui(ui, live), (CutsPanel::default(), live()));
@@ -494,7 +497,7 @@ fn apply_to_all_keeps_a_pending_move_by_offset() {
     pick(&mut h, &DESKS);
     h.state_mut().0.set_move_by([0.0, 0.0, 2.0]);
     h.run();
-    h.get_by_label_contains("Visible").click(); // an edit to apply
+    h.get_all_by_role(egui::accesskit::Role::CheckBox).last().unwrap().click(); // an edit to apply
     h.run();
     h.get_by_label("Apply to all").click();
     h.run();

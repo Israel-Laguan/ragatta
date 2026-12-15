@@ -110,15 +110,29 @@ pub(crate) fn set_group(scene: &mut SceneDoc, placement_id: &PlacementId, group_
         new.as_ref().map_or(world.clone(), |g| g.local_of(&world))
     };
     let local = new.as_ref().map_or_else(|| world.clone(), |g| g.local_of(&world));
-    if !local.pos.iter().chain(&local.rot).chain(&local.scale).all(|v| v.is_finite()) {
+    if !(local.pos.iter().chain(&local.rot).chain(&local.scale)).all(|v| v.is_finite()) {
         return Err(ReconcileError::Invalid(format!("placement `{placement_id}`: transform is not finite in that group")));
     }
     // Cut-anchor overrides are group-local too: re-express them so the placement does not jump in a cut.
-    for cut in scene.cuts.iter_mut() {
-        for anchor in [&mut cut.start, &mut cut.end] {
-            if let Some(t) = anchor.placements.get_mut(placement_id).and_then(|o| o.transform.as_mut()) {
-                *t = rebase(t);
+    // Validate every result before the first write, so a rejected rebase leaves the scene untouched.
+    let finite = |t: &Transform3D| t.pos.iter().chain(&t.rot).chain(&t.scale).all(|v| v.is_finite());
+    let mut rebased = vec![];
+    for (i, cut) in scene.cuts.iter().enumerate() {
+        for (end, anchor) in [&cut.start, &cut.end].into_iter().enumerate() {
+            if let Some(t) = anchor.placements.get(placement_id).and_then(|o| o.transform.as_ref()) {
+                let t = rebase(t);
+                if !finite(&t) {
+                    return Err(ReconcileError::Invalid(format!("placement `{placement_id}`: cut `{}` override is not finite in that group", cut.id)));
+                }
+                rebased.push((i, end, t));
             }
+        }
+    }
+    for (i, end, t) in rebased {
+        let cut = &mut scene.cuts[i];
+        let anchor = if end == 0 { &mut cut.start } else { &mut cut.end };
+        if let Some(slot) = anchor.placements.get_mut(placement_id).and_then(|o| o.transform.as_mut()) {
+            *slot = t;
         }
     }
     let p = scene.placements.get_mut(placement_id).expect("checked above");

@@ -75,12 +75,12 @@ fn moved(scene: &SceneDoc, p: &Placement, by: [f32; 3]) -> Placement {
 }
 
 impl ScenePanel {
-    /// Pre-fills the "Move by" offset (what typing into its fields does).
     /// The "Move by" offset as it stands (test hook).
     pub fn move_by(&self) -> [f32; 3] {
         self.multi.by
     }
 
+    /// Pre-fills the "Move by" offset (what typing into its fields does).
     pub fn set_move_by(&mut self, by: [f32; 3]) {
         self.multi.by = by;
     }
