@@ -55,7 +55,7 @@ Current state of ragatta-app (from `docs/app.md` and `tracker/BOARD.md`):
 ### 3. Camera Controls
 - [ ] Orbit/fly controls exist but could be smoother
 - [ ] No camera bookmarks
-- [x] Focal presets (24/35/50/85/135 mm) exist in the Photo panel; only camera bookmarks are missing
+- [ ] No camera bookmarks (focal presets 24/35/50/85/135 mm already exist in the Photo panel)
 - [ ] No field-of-view overlay
 - [ ] No safe frame guides
 
@@ -70,7 +70,7 @@ Current state of ragatta-app (from `docs/app.md` and `tracker/BOARD.md`):
 - [ ] No thumbnail previews in library
 - [ ] No drag-and-drop import
 - [ ] No asset metadata display
-- [x] The library already filters by id or name; no tag or kind filter
+- [ ] No tag or kind filter in the library (id/name filtering already exists)
 - [ ] No recent assets list
 
 ### 6. Scene Composition
