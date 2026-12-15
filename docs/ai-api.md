@@ -35,8 +35,12 @@
 | `get_scene` | `GET /api/v1/scene` | Return current `SceneDoc` (`placements`, `lights`, `cuts`, `active_camera`, `render_pass`). |
 | `load_scene` | `POST /api/v1/scene/load` | Load a `scene.json` manifest into the compositor. |
 | `add_placement` | `POST /api/v1/placements` | Instantiate a library asset into the scene (`asset_id`, `transform`, `pose_or_anim`, `material_overrides`). |
-| `update_placement` | `PATCH /api/v1/placements/:id` | Move/rotate/scale a placement, change its pose/clip timestamp, toggle visibility, or override material slots. |
+| `update_placement` | `PATCH /api/v1/placements/:id` | Move/rotate/scale a placement, change its pose/clip timestamp, toggle visibility, or override material slots. All fields in one request apply together or not at all, as one undo step. |
 | `remove_placement` | `DELETE /api/v1/placements/:id` | Remove a placement from the scene. |
+| `remove_placements` | `DELETE /api/v1/placements` | Remove several placements (`ids`) at once: all or nothing, one undo step. |
+| `list_groups` | `GET /api/v1/groups` | The scene's groups with `transform`, `visible` and `members` (placement ids). |
+| `upsert_group` | `PUT /api/v1/groups/:id` | Create or update a group (`name`, `transform`, `visible`, `members`; a hidden group hides its members). A group is one level deep and holds placements; a member's own `transform` becomes local to the group, so moving the group moves it (cut-anchor overrides and `placement_path` beats are local too). `members` is the full member list; joining or leaving keeps the placement's world transform. Atomic, one undo step. |
+| `remove_group` | `DELETE /api/v1/groups/:id` | Delete a group. Body `{ "delete_members": true }` deletes its placements too; by default they are ungrouped and keep their world transform. |
 | `set_camera` | `PUT /api/v1/camera` | Move the Photo-Mode camera (`pos`, `target`, `focal_length_mm`, `roll_deg`, `render_pass`). |
 | `switch_cut` | `POST /api/v1/cuts/:id/activate` | Jump to a Cut's `start` or `end` anchor (or scrub to a specific frame). |
 | `save_camera_to_cut` | `POST /api/v1/cuts/:id/save-camera` | Persist the current Photo-Mode camera into a Cut's `start` or `end` anchor. |

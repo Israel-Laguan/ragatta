@@ -1,8 +1,10 @@
 //! `Service` against a fake `Capturer`: no Bevy, no GPU, no glTF assets.
 
-use ragatta_api::service::{CapturePhotoReq, LoadSceneReq, RenderSequenceReq, Service};
+use ragatta_api::service::{
+    AddPlacementReq, CapturePhotoReq, LoadSceneReq, RemoveGroupReq, RemovePlacementsReq, RenderSequenceReq, Service, UpdatePlacementReq, UpsertGroupReq,
+};
 use ragatta_capture::{CaptureRequest, CaptureResult, Capturer, RuntimeError};
-use ragatta_core::AppState;
+use ragatta_core::{AppState, Diff};
 use serde_json::json;
 use std::sync::{Arc, Mutex};
 
@@ -191,4 +193,91 @@ fn renderer_gpu_memory_fills_vram_only_when_sysfs_has_none() {
         let r = svc.get_resource_status().unwrap();
         assert!(r["vram_total_mb"].is_null() && r["vram_source"].is_null(), "no source: stays unknown");
     }
+}
+
+#[test]
+fn update_placement_applies_every_field_or_none_as_one_undo_step() {
+    let (svc, _d) = service(Fake::default());
+    with_scene(&svc);
+    let asset = serde_json::from_value(json!({ "id": "A", "name": "a", "sourceUri": "builtin:box" })).unwrap();
+    svc.dispatch(Diff::ImportAsset { asset }).unwrap();
+    let add: AddPlacementReq = serde_json::from_value(json!({ "id": "p", "asset_id": "A" })).unwrap();
+    svc.add_placement(add).unwrap();
+    let patch = |value: &str| -> UpdatePlacementReq {
+        serde_json::from_value(json!({ "transform": { "pos": [1.0, 2.0, 3.0] }, "visible": false, "material_overrides": { "Skin": value } })).unwrap()
+    };
+    // A bad colour rejects the whole patch: the transform and visibility stay as they were.
+    assert_eq!(svc.update_placement("p".into(), patch("#zzz")).unwrap_err().status, 422);
+    let p = svc.update_placement("p".into(), UpdatePlacementReq::default()).unwrap()["placement"].clone();
+    assert_eq!((p["visible"].clone(), p["transform"]["pos"].clone()), (json!(true), json!([0.0, 0.0, 0.0])));
+    let p = svc.update_placement("p".into(), patch("#ff0000")).unwrap()["placement"].clone();
+    assert_eq!((p["visible"].clone(), p["transform"]["pos"].clone()), (json!(false), json!([1.0, 2.0, 3.0])));
+    // One undo step reverts all of it.
+    svc.dispatch(Diff::Undo).unwrap();
+    let p = svc.update_placement("p".into(), UpdatePlacementReq::default()).unwrap()["placement"].clone();
+    assert_eq!(p["visible"], json!(true));
+}
+
+fn two_placements(svc: &Service) {
+    with_scene(svc);
+    let asset = serde_json::from_value(json!({ "id": "A", "name": "a", "sourceUri": "builtin:box" })).unwrap();
+    svc.dispatch(Diff::ImportAsset { asset }).unwrap();
+    for id in ["p1", "p2"] {
+        svc.add_placement(serde_json::from_value(json!({ "id": id, "asset_id": "A", "transform": { "pos": [1.0, 0.0, 0.0] } })).unwrap()).unwrap();
+    }
+}
+
+fn group_req(v: serde_json::Value) -> UpsertGroupReq {
+    serde_json::from_value(v).unwrap()
+}
+
+#[test]
+fn groups_are_edited_atomically_and_keep_world_transforms() {
+    let (svc, _d) = service(Fake::default());
+    two_placements(&svc);
+    let r = svc.upsert_group("g".into(), group_req(json!({ "transform": { "pos": [10.0, 0.0, 0.0] }, "members": ["p1", "p2"] }))).unwrap();
+    assert_eq!(r["groups"][0]["members"], json!(["p1", "p2"]));
+    let eff = |id: &str| {
+        let scene = svc.get_scene().unwrap();
+        scene["effectivePlacements"].as_array().unwrap().iter().find(|p| p["id"] == id).map_or(serde_json::Value::Null, |p| p["transform"]["pos"].clone())
+    };
+    assert_eq!(eff("p1"), json!([1.0, 0.0, 0.0]), "joining keeps the world position");
+    // Moving the group moves its members; p2 leaves and stays where it is.
+    svc.upsert_group("g".into(), group_req(json!({ "transform": { "pos": [0.0, 5.0, 0.0] }, "members": ["p1"] }))).unwrap();
+    assert_eq!(eff("p1")[1], json!(5.0));
+    assert_eq!(eff("p2"), json!([1.0, 0.0, 0.0]));
+    // An unknown member rejects the whole request, nothing changes.
+    let before = svc.list_groups().unwrap();
+    assert_eq!(svc.upsert_group("g".into(), group_req(json!({ "members": ["p1", "nope"] }))).unwrap_err().status, 404);
+    assert_eq!(svc.list_groups().unwrap(), before);
+    // Ungroup on delete keeps the world transform; deleting with contents removes them.
+    svc.remove_group("g".into(), RemoveGroupReq::default()).unwrap();
+    assert_eq!(eff("p1")[1], json!(5.0));
+    assert_eq!(svc.remove_group("g".into(), RemoveGroupReq::default()).unwrap_err().status, 404);
+    svc.upsert_group("g2".into(), group_req(json!({ "members": ["p1"] }))).unwrap();
+    svc.remove_group("g2".into(), RemoveGroupReq { delete_members: true }).unwrap();
+    assert_eq!(eff("p1"), serde_json::Value::Null);
+}
+
+#[test]
+fn remove_placements_is_all_or_nothing_and_one_undo_step() {
+    let (svc, _d) = service(Fake::default());
+    two_placements(&svc);
+    let ids = |v: &[&str]| RemovePlacementsReq { ids: v.iter().map(|s| s.to_string()).collect() };
+    assert_eq!(svc.remove_placements(ids(&["p1", "nope"])).unwrap_err().status, 404);
+    let count = || svc.get_scene().unwrap()["scene"]["placements"].as_object().unwrap().len();
+    assert_eq!(count(), 2);
+    svc.remove_placements(ids(&["p1", "p2"])).unwrap();
+    assert_eq!(count(), 0);
+    svc.dispatch(Diff::Undo).unwrap();
+    assert_eq!(count(), 2);
+}
+
+#[test]
+fn upsert_group_without_a_scene_is_409_and_removed_ids_are_deduplicated() {
+    let (svc, _d) = service(Fake::default());
+    assert_eq!(svc.upsert_group("g".into(), group_req(json!({}))).unwrap_err().status, 409);
+    two_placements(&svc);
+    let r = svc.remove_placements(RemovePlacementsReq { ids: vec!["p1".into(), "p1".into()] }).unwrap();
+    assert_eq!(r["removed"], json!(["p1"]));
 }

@@ -31,6 +31,20 @@ pub struct UpdatePlacementTool {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct UpsertGroupTool {
+    pub id: String,
+    #[serde(flatten)]
+    pub group: UpsertGroupReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct RemoveGroupTool {
+    pub id: String,
+    #[serde(flatten)]
+    pub remove: RemoveGroupReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct CutTool {
     pub id: String,
     /// start (default) | end
@@ -107,6 +121,28 @@ impl RagattaMcp {
     #[tool(description = "Remove a placement from the active scene.")]
     async fn remove_placement(&self, Parameters(r): Parameters<IdReq>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.remove_placement(r.id))
+    }
+
+    #[tool(description = "Remove several placements from the active scene at once (ids). All or nothing, one undo step.")]
+    async fn remove_placements(&self, Parameters(r): Parameters<RemovePlacementsReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.remove_placements(r))
+    }
+
+    #[tool(description = "List the active scene's groups with their transform and member placement ids.")]
+    async fn list_groups(&self) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.list_groups())
+    }
+
+    #[tool(
+        description = "Create or update a group (id, name?, transform?, visible?, members?). A group is one level deep: it holds placements, whose own transform becomes local to it, so moving the group moves them. members is the full member list; joining and leaving keep each placement's world transform. A hidden group (visible=false) hides its members. Atomic, one undo step."
+    )]
+    async fn upsert_group(&self, Parameters(r): Parameters<UpsertGroupTool>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.upsert_group(r.id, r.group))
+    }
+
+    #[tool(description = "Delete a group (id). delete_members=true deletes its placements too; otherwise they are ungrouped and keep their world transform.")]
+    async fn remove_group(&self, Parameters(r): Parameters<RemoveGroupTool>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.remove_group(r.id, r.remove))
     }
 
     #[tool(description = "Move the Photo-Mode camera (pos, target, focal_length_mm 24-135 typical, roll_deg, render_pass).")]

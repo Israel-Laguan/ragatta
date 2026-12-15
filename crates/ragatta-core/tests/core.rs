@@ -357,3 +357,23 @@ fn state_at_plays_baked_clips_through_the_cut_and_leaves_other_placements_alone(
     assert_eq!(time(&at(12), "table"), Some(1.0), "a joint-table pose is a still: its time does not advance");
     assert_eq!(time(&at(12), "none"), None, "no pose, no clip time");
 }
+
+#[test]
+fn batch_is_all_or_nothing_and_one_undo_step() {
+    let s = loaded();
+    let sid = "classroom_demo".to_string();
+    let add = |id: &str| Diff::AddPlacement { scene_id: sid.clone(), placement: placement(id, "CHAR-STUDENT-A") };
+    let mut h = History::default();
+    let (s1, fx) = h.apply(&s, Diff::Batch { diffs: vec![add("pl_a"), add("pl_b")] }).unwrap();
+    assert_eq!(fx.len(), 4);
+    assert!(s1.scenes[&sid].placements.contains_key("pl_a") && s1.scenes[&sid].placements.contains_key("pl_b"));
+    // One undo step undoes both.
+    assert_eq!(h.apply(&s1, Diff::Undo).unwrap().0, s);
+    // A failing member rejects the whole batch and records no history.
+    let mut h = History::default();
+    let bad = Diff::Batch { diffs: vec![add("pl_a"), add("pl_a")] };
+    assert_eq!(h.apply(&s, bad).unwrap_err(), ReconcileError::DuplicatePlacement("pl_a".into()));
+    assert!(!h.can_undo());
+    assert!(reconcile(&s, Diff::Batch { diffs: vec![] }).is_err());
+    assert_eq!(reconcile(&s, Diff::Batch { diffs: vec![Diff::Undo] }).unwrap_err(), ReconcileError::NotReconcilable);
+}

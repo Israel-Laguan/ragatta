@@ -30,11 +30,14 @@ impl From<DispatchError> for ApiError {
     fn from(e: DispatchError) -> Self {
         match e {
             DispatchError::Blocked(reason) => Self::new(503, "resourceBlocked", reason),
+            DispatchError::Rejected(ReconcileError::NoActiveScene) => Self::new(409, "noActiveScene", "load a scene first"),
             DispatchError::Rejected(r) => {
                 let status = match r {
-                    ReconcileError::UnknownAsset(_) | ReconcileError::UnknownScene(_) | ReconcileError::UnknownPlacement(_) | ReconcileError::UnknownCut(_) => {
-                        404
-                    }
+                    ReconcileError::UnknownAsset(_)
+                    | ReconcileError::UnknownScene(_)
+                    | ReconcileError::UnknownPlacement(_)
+                    | ReconcileError::UnknownGroup(_)
+                    | ReconcileError::UnknownCut(_) => 404,
                     ReconcileError::DuplicatePlacement(_) => 409,
                     _ => 422,
                 };
@@ -55,6 +58,8 @@ impl From<RuntimeError> for ApiError {
 }
 
 mod beats;
+mod groups;
+pub use groups::{RemoveGroupReq, RemovePlacementsReq, UpsertGroupReq};
 
 pub type ApiResult = Result<Value, ApiError>;
 
@@ -222,6 +227,11 @@ impl Service {
         Ok(self.bus.dispatch(diff, &self.snapshot())?)
     }
 
+    /// Builds the Diff from the state under the bus lock (see `DiffBus::dispatch_with`).
+    pub fn dispatch_with(&self, build: impl FnOnce(&AppState) -> Result<Diff, ReconcileError>) -> Result<Vec<SideEffect>, ApiError> {
+        Ok(self.bus.dispatch_with(build, &self.snapshot())?)
+    }
+
     fn scene_id(&self) -> Result<String, ApiError> {
         self.bus.state().active_scene_id.ok_or_else(|| ApiError::new(409, "noActiveScene", "load a scene first"))
     }
@@ -284,6 +294,7 @@ impl Service {
             visible: true,
             material_overrides: r.material_overrides,
             active_tags: vec![],
+            group: None,
         };
         let effects = self.dispatch(Diff::AddPlacement { scene_id: self.scene_id()?, placement: placement.clone() })?;
         Ok(json!({ "placement": placement, "effects": effects }))
@@ -295,23 +306,23 @@ impl Service {
         if !exists {
             return Err(ApiError::from(DispatchError::Rejected(ReconcileError::UnknownPlacement(id))));
         }
-        // shortcut: one Diff per field (one undo step each); add a batched Diff if agents need atomic multi-field edits.
-        let p = |placement_id: &str| (scene_id.clone(), placement_id.to_string());
+        let mut diffs = vec![];
+        let (sid, pid) = (scene_id.clone(), id.clone());
         if let Some(t) = r.transform {
-            let (scene_id, placement_id) = p(&id);
-            self.dispatch(Diff::UpdateTransform { scene_id, placement_id, transform: t.into() })?;
+            diffs.push(Diff::UpdateTransform { scene_id: sid.clone(), placement_id: pid.clone(), transform: t.into() });
         }
         if let Some(pose_or_anim) = r.pose_or_anim {
-            let (scene_id, placement_id) = p(&id);
-            self.dispatch(Diff::SetPose { scene_id, placement_id, pose_or_anim, anim_time_sec: r.anim_time_sec })?;
+            diffs.push(Diff::SetPose { scene_id: sid.clone(), placement_id: pid.clone(), pose_or_anim, anim_time_sec: r.anim_time_sec });
         }
         if let Some(visible) = r.visible {
-            let (scene_id, placement_id) = p(&id);
-            self.dispatch(Diff::SetVisible { scene_id, placement_id, visible })?;
+            diffs.push(Diff::SetVisible { scene_id: sid.clone(), placement_id: pid.clone(), visible });
         }
         for (slot, value) in r.material_overrides {
-            let (scene_id, placement_id) = p(&id);
-            self.dispatch(Diff::SetMaterialOverride { scene_id, placement_id, slot, value })?;
+            diffs.push(Diff::SetMaterialOverride { scene_id: sid.clone(), placement_id: pid.clone(), slot, value });
+        }
+        // All fields apply together or not at all, as one undo step; an empty patch is a no-op.
+        if !diffs.is_empty() {
+            self.dispatch(Diff::Batch { diffs })?;
         }
         let s = self.bus.state();
         Ok(json!({ "placement": s.scenes[&scene_id].placements.get(&id) }))

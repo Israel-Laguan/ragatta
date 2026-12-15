@@ -82,9 +82,22 @@ impl DiffBus {
 
     /// Guarded, synchronous, serialized mutation. Returns the side effects for projections.
     pub fn dispatch(&self, diff: Diff, snapshot: &ResourceSnapshot) -> Result<Vec<SideEffect>, DispatchError> {
-        let op = op_name(&diff);
+        self.dispatch_with(|_| Ok(diff), snapshot)
+    }
+
+    /// Like `dispatch`, but builds the Diff from the current state under the same lock,
+    /// so a read-modify-write (for example a full member list) cannot interleave with another writer.
+    pub fn dispatch_with(
+        &self,
+        build: impl FnOnce(&AppState) -> Result<Diff, ReconcileError>,
+        snapshot: &ResourceSnapshot,
+    ) -> Result<Vec<SideEffect>, DispatchError> {
         let mut g = self.inner.lock().unwrap();
-        let result = ResourcePolicy::can_accept_diff(&g.0, &diff, snapshot).map_err(DispatchError::Blocked).and_then(|()| {
+        let built = build(&g.0);
+        let op = built.as_ref().map_or_else(|_| "build".to_owned(), op_name);
+        // A builder failure takes the same log + Rejected path as any other rejection.
+        let result = built.map_err(DispatchError::Rejected).and_then(|diff| {
+            ResourcePolicy::can_accept_diff(&g.0, &diff, snapshot).map_err(DispatchError::Blocked)?;
             let (state, history) = &mut *g;
             history.apply(state, diff).map_err(DispatchError::Rejected)
         });
@@ -142,6 +155,16 @@ mod tests {
     }
 
     #[test]
+    fn policy_sees_inside_a_batch() {
+        let bus = DiffBus::new(AppState::default());
+        let snap = ResourceSnapshot { pressure_level: PressureLevel::Emergency, ..Default::default() };
+        let asset = serde_json::from_value(serde_json::json!({ "id": "A", "name": "a", "sourceUri": "builtin:room" })).unwrap();
+        let err = bus.dispatch(Diff::Batch { diffs: vec![Diff::ImportAsset { asset }] }, &snap).unwrap_err();
+        assert_eq!(err, DispatchError::Blocked(ResourceBlockReason::EmergencyFreeze));
+        assert!(bus.state().library.is_empty());
+    }
+
+    #[test]
     fn ring_log_is_bounded() {
         let log = RingLog::new(2);
         for i in 0..5 {
@@ -149,5 +172,15 @@ mod tests {
         }
         let s = log.snapshot();
         assert_eq!(s.iter().map(|e| e.seq).collect::<Vec<_>>(), vec![4, 5]);
+    }
+
+    #[test]
+    fn builder_errors_are_logged_and_broadcast_as_rejections() {
+        let bus = DiffBus::new(AppState::default());
+        let mut rx = bus.subscribe();
+        let r = bus.dispatch_with(|_| Err(ragatta_core::ReconcileError::NoActiveScene), &ResourceSnapshot::default());
+        assert!(matches!(r, Err(DispatchError::Rejected(_))));
+        assert!(matches!(rx.try_recv().unwrap(), BusEvent::Rejected { .. }));
+        assert_eq!(bus.log.snapshot().len(), 1);
     }
 }

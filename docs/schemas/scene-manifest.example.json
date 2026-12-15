@@ -7,6 +7,9 @@
   "renderWidth": 1672,
   "renderHeight": 941,
   "renderPass": "CelOutline",
+  "groups": {
+    "grp_window_wall": { "id": "grp_window_wall", "name": "Window wall", "transform": { "pos": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } }
+  },
   "placements": {
     "pl_room": {
       "id": "pl_room",
@@ -112,6 +115,7 @@
     },
     "pl_wall_sill": {
       "id": "pl_wall_sill",
+      "group": "grp_window_wall",
       "assetId": "ENV-BOX",
       "name": "pl_wall_sill",
       "transform": { "pos": [-4.55, 0.0, 0.0], "rot": [0, 0, 0], "scale": [0.1, 0.9, 9.0] },
@@ -121,6 +125,7 @@
     },
     "pl_wall_head": {
       "id": "pl_wall_head",
+      "group": "grp_window_wall",
       "assetId": "ENV-BOX",
       "name": "pl_wall_head",
       "transform": { "pos": [-4.55, 2.6, 0.0], "rot": [0, 0, 0], "scale": [0.1, 0.4, 9.0] },
@@ -130,6 +135,7 @@
     },
     "pl_wall_back_pier": {
       "id": "pl_wall_back_pier",
+      "group": "grp_window_wall",
       "assetId": "ENV-BOX",
       "name": "pl_wall_back_pier",
       "transform": { "pos": [-4.55, 0.9, -3.95], "rot": [0, 0, 0], "scale": [0.1, 1.7, 1.1] },
@@ -139,6 +145,7 @@
     },
     "pl_wall_front_pier": {
       "id": "pl_wall_front_pier",
+      "group": "grp_window_wall",
       "assetId": "ENV-BOX",
       "name": "pl_wall_front_pier",
       "transform": { "pos": [-4.55, 0.9, 2.35], "rot": [0, 0, 0], "scale": [0.1, 1.7, 4.3] },

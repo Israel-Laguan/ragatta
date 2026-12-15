@@ -129,6 +129,16 @@ pub struct Placement {
     pub visible: bool,
     pub material_overrides: BTreeMap<String, String>,
     pub active_tags: Vec<String>,
+    pub group: Option<GroupId>,   // one level deep; `transform` is then local to the group
+}
+
+/// `SceneDoc.groups: BTreeMap<GroupId, GroupDef>` (GroupId = String).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct GroupDef {
+    pub id: GroupId,
+    pub name: String,
+    pub transform: Transform3D,   // applied to every member; non-zero scale (|s| >= 1e-6)
+    pub visible: bool,            // false hides every member
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -191,6 +201,12 @@ pub enum Diff {
     UpdateTransform { scene_id: SceneId, placement_id: PlacementId, transform: Transform3D },
     SetPose { scene_id: SceneId, placement_id: PlacementId, pose_or_anim: String, anim_time_sec: Option<f32> },
     SetMaterialOverride { scene_id: SceneId, placement_id: PlacementId, slot: String, value: String },
+    // Groups: one level deep; a member's transform is local to its group. Joining/leaving keeps the world transform.
+    UpsertGroup { scene_id: SceneId, group: GroupDef },
+    RemoveGroup { scene_id: SceneId, group_id: GroupId, delete_members: bool },
+    SetPlacementGroup { scene_id: SceneId, placement_id: PlacementId, group_id: Option<GroupId> },
+    // Several Diffs as one: all or nothing, one undo step, effects concatenated. Must be non-empty and must not contain Undo/Redo. The resource policy estimates its members.
+    Batch { diffs: Vec<Diff> },
 
     // Photo-Mode Camera & Cuts
     SetActiveCamera { camera: CameraDef },

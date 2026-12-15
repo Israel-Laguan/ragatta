@@ -1,16 +1,6 @@
 //! `ragatta-app`: native Linux desktop UI (Asset Studio, Scene Compositor, Photo-Mode HUD) over the shared runtime.
 //! The scene camera renders the live `AppState` projection inside the dock's Viewport tab.
 
-mod assets;
-mod camera;
-mod cuts;
-mod dock;
-mod hud;
-mod photo;
-mod scene;
-mod shell;
-mod viewport;
-
 use bevy::{
     camera::{CameraOutputMode, Viewport, visibility::RenderLayers},
     prelude::*,
@@ -22,19 +12,11 @@ use camera::SceneCamera;
 use clap::Parser;
 use dock::{Dock, Viewer, ViewportRect};
 use egui_dock::DockArea;
+use ragatta_app::{Panels, assets, camera, dock, hud, shell, viewport};
 use ragatta_core::{AppState, Diff, load_library_file, load_scene_file, reconcile};
 use shell::Shell;
 use std::path::PathBuf;
 use viewport::LiveScene;
-
-/// The editing panels, as one resource so the dock system stays within its parameter budget.
-#[derive(Resource)]
-pub struct Panels {
-    pub assets: assets::AssetPanel,
-    pub scene: scene::ScenePanel,
-    pub cuts: cuts::CutsPanel,
-    pub photo: photo::PhotoPanel,
-}
 
 #[derive(Parser)]
 #[command(version, about = "Ragatta desktop app: Asset Studio, Scene Compositor and Photo-Mode")]

@@ -2,6 +2,7 @@
 
 pub mod beat;
 pub mod diff;
+pub mod group;
 pub mod history;
 pub mod model;
 pub mod particles;
