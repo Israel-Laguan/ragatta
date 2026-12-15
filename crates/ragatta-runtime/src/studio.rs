@@ -317,7 +317,9 @@ impl Studio {
                 };
                 let pose = named.map(|np| resolve_bones(&np.bone_overrides, &a.bone_map)).unwrap_or_default();
                 let root_offset = named.map(|np| np.root_offset).unwrap_or_default();
-                let tf = Transform { scale: tf.scale * a.unit_scale, ..tf };
+                // T-049: the pivot point of the model lands on the placement position, turned and scaled with the placement.
+                let translation = tf.translation - tf.rotation * (Vec3::from(a.pivot) * tf.scale);
+                let tf = Transform { translation, scale: tf.scale * a.unit_scale, ..tf };
                 world.spawn((
                     tf,
                     Visibility::default(),

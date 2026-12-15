@@ -11,6 +11,10 @@ pub type CutId = String;
 pub type GroupId = String;
 pub type Vec3Arr = [f32; 3];
 
+fn is_zero3(v: &Vec3Arr) -> bool {
+    *v == [0.0; 3]
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Transform3D {
     pub pos: Vec3Arr,
@@ -181,6 +185,11 @@ pub struct AssetDef {
     /// Named top-level node to keep when the file holds several models.
     #[serde(default)]
     pub source_node: Option<String>,
+    /// The point of the model, in metres at placement scale 1, that lands on the placement's position (T-049). Packs bake their
+    /// origin far from the item (a tile's vertices, a ground level in the file); the offset is applied before the placement's
+    /// rotation and scale, so a turned or scaled placement still pivots on the same point.
+    #[serde(default, skip_serializing_if = "is_zero3")]
+    pub pivot: Vec3Arr,
     /// Multiplier converting the file's units to metres.
     #[serde(default = "one")]
     pub unit_scale: f32,

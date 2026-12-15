@@ -10,7 +10,7 @@ to an agent aiming at his head, and the crowd freezes. Everything runs on one co
 up the positions where the previous one left off.
 
 Why it's a generator: a JSON scene has no reuse, so the street, props and crowd are expanded into plain placements and per-cut
-beats, repeated in every scene file. The *_OFFSET values are pack workarounds (docs/spikes/011-json-packs-crowds-stress.md).
+beats, repeated in every scene file. Pack offsets are asset `pivot`s (T-049; docs/spikes/011-json-packs-crowds-stress.md).
 """
 
 import json
@@ -23,11 +23,8 @@ FPS = 24
 EAST, WEST = math.pi / 2, -math.pi / 2  # character rot.y facing +x / -x (models face +z)
 V = 1.3  # walking speed, m/s; the crowd walks in lockstep at it
 
-# Pack workarounds: offsets each placement must add so the item lands on its placement position.
-TILE = {"len": 10.93, "center": (7.845, 2.095)}  # road pack tile `4in 2.007_6`: vertices baked at that offset
-GROUND_Y = {"CITY-TREE": -3.106, "CITY-LAMP": -3.106, "CITY-BENCH": -3.926, "CITY-STREET": -3.1}
+TILE_LEN = 10.93  # road pack tile `4in 2.007_6`, along x
 BG_PEOPLE = ["BG-BUMAN10", "BG-MAN10", "BG-MAN11", "BG-MAN12", "BG-WOMAN10", "BG-BUWOMAN13", "BG-WOMAN14"]
-BG_Y = -0.44  # Background People armatures sit 0.44 m up in their file
 CLOTHES = ["#2E4057", "#6B705C", "#A5A58D", "#3D405B", "#81B29A", "#F2CC8F", "#5C4D7D", "#8D99AE", "#BC6C25", "#283618"]  # never red
 RED, BLACK, BROWN = "#D0101A", "#111111", "#4A3426"
 
@@ -61,6 +58,16 @@ LIBRARY = [
     {"id": "BG-WOMAN14", "kind": "Character", "name": "Background person Woman14 (Sketchfab, jungle_jim, CC-BY)", "attribution": {"author": "jungle_jim", "license": "CC Attribution", "sourceUrl": "https://sketchfab.com/3d-models/background-people-add-on-for-blender-90c6afc1f0374bed98ecf404d9ce228c"}, "sourceUri": "../../input/sketchfab/Background-People-add-on-for-Blender-90c6afc1/scene.gltf", "sourceNode": "Armature.006", "clips": ["Scene"]},
     {"id": "PROP-GUN", "kind": "Prop", "name": "Pistol proxy (box)", "sourceUri": "builtin:box"},
 ]
+
+# T-049: the model point (metres) each pack bakes away from the item's origin; it lands on the placement position.
+PIVOTS = {
+    "ROAD-TILE": (7.845, 0, 2.095),  # the tile's vertices sit that far from its node origin
+    "CITY-TREE": (0, 3.106, 0), "CITY-LAMP": (0, 3.106, 0), "CITY-BENCH": (0, 3.926, 0), "CITY-STREET": (0, 3.1, 0),  # ground level in the file
+    **{a: (0, 0.44, 0) for a in BG_PEOPLE},  # Background People armatures sit 0.44 m up
+}
+for _a in LIBRARY:
+    if _a["id"] in PIVOTS:
+        _a["pivot"] = list(PIVOTS[_a["id"]])
 
 # The timeline (seconds). Heroes walk east from NEO_X0 and stop at STOP_T; the crowd walks west forever.
 NEO_X0, NEO_Z, MOR_Z, MOR_LEAD = -12.0, 1.2, 0.45, 0.6
@@ -105,17 +112,16 @@ def straight(pid, x_at, z, t0, frames, speed):
 def street():
     """Two rows of the straight road tile (a 9.4 m wide street from x=-38 to 38), props on the far side, the city far behind."""
     out = {}
-    cx, cz = TILE["center"]
     for i in range(-3, 4):
-        x = i * TILE["len"]
-        out[f"road_a{i + 3}"] = placement(f"road_a{i + 3}", "ROAD-TILE", (x - cx, 0, -2.355 - cz))
-        out[f"road_b{i + 3}"] = placement(f"road_b{i + 3}", "ROAD-TILE", (x + cx, 0, 2.355 + cz), math.pi)  # 180 deg: offset flips
+        x = i * TILE_LEN
+        out[f"road_a{i + 3}"] = placement(f"road_a{i + 3}", "ROAD-TILE", (x, 0, -2.355))
+        out[f"road_b{i + 3}"] = placement(f"road_b{i + 3}", "ROAD-TILE", (x, 0, 2.355), math.pi)
     for i, x in enumerate(range(-35, 36, 7)):
         asset = "CITY-TREE" if i % 2 == 0 else "CITY-LAMP"
-        out[f"far_{i}"] = placement(f"far_{i}", asset, (x, GROUND_Y[asset], -5.6))
+        out[f"far_{i}"] = placement(f"far_{i}", asset, (x, 0, -5.6))
         if i % 3 == 1:
-            out[f"bench_{i}"] = placement(f"bench_{i}", "CITY-BENCH", (x + 2.5, GROUND_Y["CITY-BENCH"], -5.3))
-    out["city"] = placement("city", "CITY-STREET", (0, GROUND_Y["CITY-STREET"], -250))  # the pack is ~600 m across
+            out[f"bench_{i}"] = placement(f"bench_{i}", "CITY-BENCH", (x + 2.5, 0, -5.3))
+    out["city"] = placement("city", "CITY-STREET", (0, 0, -250))  # the pack is ~600 m across
     return out
 
 
@@ -142,7 +148,7 @@ def crowd(rng):
                 walkers[pid] = (x, z)
     for i in range(10):
         pid = f"stand_{i:02d}"
-        places[pid] = placement(pid, BG_PEOPLE[i % len(BG_PEOPLE)], (rng.uniform(-30, 30), BG_Y, rng.uniform(-4.6, -4.1)),
+        places[pid] = placement(pid, BG_PEOPLE[i % len(BG_PEOPLE)], (rng.uniform(-30, 30), 0, rng.uniform(-4.6, -4.1)),
                                 rng.uniform(-0.6, 0.6), poseOrAnim="Scene", animTimeSec=round(rng.uniform(0, 2.0), 3))
     return places, walkers
 
