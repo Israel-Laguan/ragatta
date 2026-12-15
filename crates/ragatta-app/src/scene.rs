@@ -42,6 +42,8 @@ pub struct ScenePanel {
     draft: Option<Draft>,
     /// The scene the selection, draft and pending delete question belong to.
     loads: u64,
+    /// The active scene when the selection was made: Undo of an Open swaps scenes without a load.
+    scene_id: Option<String>,
     /// What the draft was copied from: a clean draft (equal to this) follows the scene, e.g. after Undo.
     origin: Option<Draft>,
     pub(crate) multi: MultiEdit,
@@ -82,7 +84,7 @@ impl ScenePanel {
             _ => None,
         };
         self.multi = MultiEdit::default();
-        self.loads = live.loads;
+        (self.loads, self.scene_id) = (live.loads, live.state.active_scene_id.clone());
         self.origin = self.draft.clone();
         self.focus_inspector |= !selection.is_empty();
         // A selection set by an action (clone, ungroup, ...) restarts Shift ranges from its last row.
@@ -93,9 +95,9 @@ impl ScenePanel {
     /// Undo/redo can remove what is selected; drop it (and its stale draft).
     pub(crate) fn prune_selection(&mut self, live: &LiveScene) {
         // A different scene was opened: ids may repeat there, but the draft and pending edits are the old scene's.
-        if self.loads != live.loads {
+        if self.loads != live.loads || self.scene_id != live.state.active_scene_id {
             self.deselect();
-            self.loads = live.loads;
+            (self.loads, self.scene_id) = (live.loads, live.state.active_scene_id.clone());
             return;
         }
         let Some(scene) = live.state.active_scene() else { return };

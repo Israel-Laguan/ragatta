@@ -39,7 +39,7 @@ Current state of ragatta-app (from `docs/app.md` and `tracker/BOARD.md`):
 ### 1. Visual Polish
 - [ ] No ground grid in viewport
 - [ ] No world origin axes
-- [ ] Basic wireframe rendering only
+- [ ] Only PBR, cel, depth and mask passes; no wireframe mode
 - [ ] No post-processing (blur, glow, etc.)
 - [ ] Flat, unthemed UI
 - [ ] No icons
@@ -55,7 +55,7 @@ Current state of ragatta-app (from `docs/app.md` and `tracker/BOARD.md`):
 ### 3. Camera Controls
 - [ ] Orbit/fly controls exist but could be smoother
 - [ ] No camera bookmarks
-- [ ] No camera presets (24mm, 35mm, 50mm, 85mm, 135mm)
+- [x] Focal presets (24/35/50/85/135 mm) exist in the Photo panel; only camera bookmarks are missing
 - [ ] No field-of-view overlay
 - [ ] No safe frame guides
 
@@ -70,7 +70,7 @@ Current state of ragatta-app (from `docs/app.md` and `tracker/BOARD.md`):
 - [ ] No thumbnail previews in library
 - [ ] No drag-and-drop import
 - [ ] No asset metadata display
-- [ ] No search/filter in library
+- [x] The library already filters by id or name; no tag or kind filter
 - [ ] No recent assets list
 
 ### 6. Scene Composition
@@ -143,7 +143,7 @@ Current state of ragatta-app (from `docs/app.md` and `tracker/BOARD.md`):
    - Focus on selected
 
 3. **Camera improvements**
-   - Camera bookmarks/presets
+   - Camera bookmarks (focal presets exist)
    - Quick camera angles (front, back, left, right, top, bottom, isometric)
    - Frame selected (F key)
    - Frame all (Shift+F)
@@ -151,7 +151,7 @@ Current state of ragatta-app (from `docs/app.md` and `tracker/BOARD.md`):
 4. **Asset workflow**
    - Thumbnail generation for library assets
    - Drag-and-drop import from file browser
-   - Asset search and filtering
+   - Asset tag/kind filters (id/name filtering exists)
    - Recent assets quick access
 
 **Success criteria**:

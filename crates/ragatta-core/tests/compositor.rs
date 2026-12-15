@@ -243,7 +243,7 @@ fn axes(t: &Transform3D) -> [[f32; 3]; 3] {
     [probe(0), probe(1), probe(2)]
 }
 
-/// Position and scale to 1e-4; orientation to 1e-3 (0.06 degrees): within ~0.005 rad of gimbal lock `euler()` folds
+/// Position and scale to 1e-4; orientation to 1e-3 (0.06 degrees): within ~5e-4 rad of gimbal lock `euler()` folds
 /// the third angle into the first, which costs a little precision by design.
 fn same_transform(a: &Transform3D, b: &Transform3D) {
     near(a.pos, b.pos);
@@ -341,4 +341,13 @@ fn near_gimbal_rotation_survives_a_round_trip_through_a_group() {
     let t = Transform3D { rot: [0.0, 89.8_f32.to_radians(), 30.0_f32.to_radians()], ..Default::default() };
     let g = Transform3D { pos: [1.0, -2.0, 0.5], rot: [0.2, -0.4, 0.7], scale: [2.0, 2.0, 2.0] };
     same_transform(&g.compose(&g.local_of(&t)), &t);
+}
+
+#[test]
+fn rotations_at_the_poles_survive_a_round_trip_through_a_group() {
+    let g = Transform3D { pos: [1.0, -2.0, 0.5], rot: [0.2, -0.4, 0.7], scale: [2.0, 2.0, 2.0] };
+    for deg in [89.9999_f32, -89.9999, 89.99, -89.99, 90.0, -90.0] {
+        let t = Transform3D { rot: [0.3, deg.to_radians(), 0.5], ..Default::default() };
+        same_transform(&g.compose(&g.local_of(&t)), &t);
+    }
 }

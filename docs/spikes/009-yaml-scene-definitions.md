@@ -106,31 +106,34 @@ placements:
 # Lighting
 lights:
   sun_key:
+    id: sun_key
     kind: directional
-    color_hex: "#EBF3FA"
+    colorHex: "#EBF3FA"
     intensity: 2.4
     pos: [-14.0, 7.5, 1.5]
     target: [-1.5, 0.8, -1.6]
-    cast_shadow: true
+    castShadow: true
 
 # Camera cuts
 cuts:
   - id: CUT-01
     name: Wide shot
     order: 1
+    durationFrames: 48
+    deterministicSeed: 1
     start:
       camera:
         pos: [-2.55, 1.24, 3.05]
         target: [-2.6, 1.12, -2.5]
-        focal_length_mm: 35
-        roll_deg: 0
+        focalLengthMm: 35
+        rollDeg: 0
       placements: {}
     end:
       camera:
         pos: [-2.55, 1.24, 3.05]
         target: [-2.6, 1.12, -2.5]
-        focal_length_mm: 35
-        roll_deg: 0
+        focalLengthMm: 35
+        rollDeg: 0
       placements: {}
 ```
 
@@ -204,7 +207,8 @@ cuts:
 **Implementation**:
 ```rust
 // In ragatta-core
-pub fn load_scene(path: &Path) -> Result<SceneDoc, SceneError> {
+// LoadError (today: Io, Json) gains a `Yaml { path: String, source: String }` variant for this.
+pub fn load_scene(path: &Path) -> Result<SceneDoc, LoadError> {
     let content = std::fs::read_to_string(path)?;
     
     // Try JSON first, then YAML
@@ -215,7 +219,7 @@ pub fn load_scene(path: &Path) -> Result<SceneDoc, SceneError> {
     } else {
         // Try both; when both fail, report both errors rather than hiding the JSON one.
         serde_json::from_str(&content).or_else(|json| {
-            serde_yaml::from_str(&content).map_err(|yaml| SceneError::Parse(format!("not JSON ({json}); not YAML ({yaml})")))
+            serde_yaml::from_str(&content).map_err(|yaml| LoadError::Yaml { path: path.display().to_string(), source: format!("not JSON ({json}); not YAML ({yaml})") })
         })
     }
 }

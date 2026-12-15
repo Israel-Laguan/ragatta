@@ -573,10 +573,13 @@ fn undo_after_applying_a_group_edit_leaves_a_clean_draft() {
     row(&h, "grp_window_wall").click();
     h.run();
     let before = scene(&h).groups["grp_window_wall"].clone();
-    h.get_all_by_role(egui::accesskit::Role::CheckBox).next().unwrap().click(); // Visible
+    // The Inspector's Visible box (the Outliner's, first in this harness, would commit at once).
+    h.get_all_by_role(egui::accesskit::Role::CheckBox).last().unwrap().click();
     h.run();
+    assert_eq!(scene(&h).groups["grp_window_wall"].visible, before.visible, "not applied yet");
     h.get_by_label("Apply").click();
     h.run();
+    assert_ne!(scene(&h).groups["grp_window_wall"].visible, before.visible, "applied");
     h.state_mut().1.dispatch(Diff::Undo).unwrap();
     h.run();
     h.run();
@@ -585,4 +588,19 @@ fn undo_after_applying_a_group_edit_leaves_a_clean_draft() {
     h.run();
     assert_eq!(h.state().1.state, state);
     assert_eq!(scene(&h).groups["grp_window_wall"], before);
+}
+
+#[test]
+fn undoing_an_open_does_not_carry_a_draft_into_the_restored_scene() {
+    let mut h = both();
+    let a = scene(&h);
+    row(&h, "grp_window_wall").click();
+    h.run();
+    let mut b = a.clone();
+    b.id = "scene_b".into();
+    h.state_mut().1.dispatch(Diff::LoadScene { scene: b }).unwrap();
+    h.state_mut().1.dispatch(Diff::Undo).unwrap();
+    h.run();
+    h.run();
+    assert_eq!(h.state().0.selection_len(), 0);
 }

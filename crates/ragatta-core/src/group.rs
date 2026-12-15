@@ -9,6 +9,10 @@ use crate::model::{GroupDef, GroupId, PlacementId, SceneDoc, Transform3D, Vec3Ar
 /// `local_of` divides by the group scale; below this it can overflow.
 const MIN_SCALE: f32 = 1e-6;
 
+/// Within ~5e-4 rad (0.03 degrees) of +-90 the matrix entries are f32 noise divided by a ~0 cosine, so Z folds into X
+/// (an error of that order). Farther out the exact angles are kept: at 89.8 degrees folding would exceed 1e-3.
+const GIMBAL_COS: f32 = 5e-4;
+
 type Mat3 = [[f32; 3]; 3];
 
 fn mul(a: &Mat3, b: &Mat3) -> Mat3 {
@@ -32,7 +36,7 @@ fn rot_matrix(r: Vec3Arr) -> Mat3 {
 fn euler(m: &Mat3) -> Vec3Arr {
     let sb = m[0][2].clamp(-1.0, 1.0);
     // Singular only when cos(b) is ~0; testing sin(b) would fold a still-resolvable Z away within ~0.3 degrees of 90.
-    if m[0][0].hypot(m[0][1]) < 1e-6 {
+    if m[0][0].hypot(m[0][1]) < GIMBAL_COS {
         // Gimbal lock: fold the rotation into X.
         [(m[1][0] * sb).atan2(m[1][1]), sb.asin(), 0.0]
     } else {

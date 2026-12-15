@@ -87,7 +87,7 @@ Test with a local AI agent (e.g.,Claude Code, Cursor, or similar):
 - **AI Agents**: 
   - Codex (via API)
   - Local LLM with MCP support (e.g., claude-code, cursor)
-- **Scenes**: Use test fixtures (assets/test/test-library.json)
+- **Scenes**: Use test fixtures (`assets/test/scene.json` with `assets/test/test-library.json` as the library)
 - **Hardware**: llvmpipe for determinism, Intel GPU for performance
 
 ## Expected Outcomes
