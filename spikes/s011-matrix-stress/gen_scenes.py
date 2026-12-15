@@ -256,7 +256,7 @@ def build():
     gun = (ax + 0.62, 1.37, NEO_Z + 0.17)  # at the aimed right hand; the box has its origin at its base
     agent = {"agent": placement("agent", "SUIT", (ax, 0, NEO_Z), EAST, poseOrAnim="aim"),
              "gun": placement("gun", "PROP-GUN", gun, 0, transform=tf(gun, 0, (0.22, 0.12, 0.04)))}
-    away = {"agent": {"transform": tf((-200, 0, 0))}, "gun": {"transform": tf((-200, 0, 0), 0, (0.22, 0.12, 0.04))}}  # off-stage, not hidden (B-015)
+    away = {"agent": {"visible": False}, "gun": {"visible": False}}
     stopped = {"neo": {"poseOrAnim": "look_back"}, "morpheus": {"poseOrAnim": "look_r"}}
     c.add("AGENT-ASK", "Two-shot: Morpheus turns to Neo, who is still looking back", 48,
           (camera([nx + 3.0, 1.6, 0.8], [nx + 0.3, 1.45, 0.8], 40), camera([nx + 2.8, 1.6, 0.8], [nx + 0.3, 1.45, 0.8], 40)), walk,

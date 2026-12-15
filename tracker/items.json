@@ -1386,7 +1386,9 @@
       "title": "Skinned placement hidden in an earlier cut renders in bind pose when shown in a later cut (warm renderer: cuts command)",
       "status": "backlog",
       "milestone": "M-006",
-      "notes": [],
+      "notes": [
+        "2026-12-15: Not reproduced (2026-12-15): hidden->visible on a warm engine renders identically to a fresh one, on fixtures (runtime/tests/warm_reveal.rs, kept as a guard) and on the real scene-4-agent (cuts and sequence, hide via visible:false, SUIT agent). Pre-fix commit cb093b4 also matched. No runtime change made; gen_scenes.py now hides the agent instead of moving it off-stage. Reopen with a repro if it returns."
+      ],
       "created": "2026-12-15",
       "updated": "2026-12-15"
     },
