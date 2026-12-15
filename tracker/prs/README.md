@@ -18,8 +18,8 @@ A plan file (items, order, file estimate) lives here only while its PR is planne
 | [—](pr-m6-sessions.md) | m6-sessions | F-021, F-022 (S-009 closed: JSON-only) | planned (after #8) |
 | [—](pr-m6-ai-api.md) | m6-ai-api | F-023, F-024, T-046, B-012 (from completed S-006) | planned (after m6-sessions) |
 | [—](pr-m6-visual.md) | m6-visual | T-043, S-007, S-008; closes M-006 | planned (after #8; independent) |
-| [—](pr-m6-stress-fixes.md) | s-009-yaml-scenes | S-009 decision, S-011 results (docs, spikes/s011-matrix-stress) | planned (gate: library.json size) |
-| [—](pr-m6-stress-fixes.md) | m6-stress-fixes | part A: B-016, B-014, B-017, T-051, B-015, T-049, T-050, T-048, T-054 | planned (after the spike branch) |
-| [—](pr-m6-stress-fixes.md) | m6-mcp-authoring | part B: T-053, T-052, B-018, B-019; then S-012 | planned (after part A) |
+| [—](pr-m6-stress-fixes.md) | s-009-yaml-scenes | S-009 decision, S-011 results (docs, spikes/s011-matrix-stress) | implemented on s-009-yaml-scenes (library.json is gitignored and generated) |
+| [—](pr-m6-stress-fixes.md) | m6-stress-fixes | part A: B-016, B-014, B-017, T-051, T-049, T-050, T-048, T-054 (B-015 not reproduced, guard test only) | implemented on s-009-yaml-scenes, one commit per item, no PR yet |
+| [—](pr-m6-stress-fixes.md) | m6-mcp-authoring | part B: T-053, T-052, B-018, B-019; then S-012 | implemented on s-009-yaml-scenes, no PR yet; S-012 not run as a spike |
 | [—](pr-m7-reactive.md) | m7-reactive | F-025, F-026 | planned (after m6-ai-api) |
 | [—](pr-m7-recovery.md) | m7-recovery | F-027, F-028; closes M-007 | planned (after m7-reactive) |

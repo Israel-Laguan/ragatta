@@ -1,4 +1,4 @@
-# PR plan: m6-stress-fixes (planned)
+# PR plan: m6-stress-fixes (implemented on `s-009-yaml-scenes`, no PR yet)
 
 Fix what the S-011 "woman in red" stress test found (`docs/spikes/011-json-packs-crowds-stress.md`), so JSON scenes with asset packs,
 crowds, poses and props work without the generator's workarounds, and so the whole edit loop can be done through MCP. When both parts are
@@ -60,6 +60,17 @@ Two PRs, split at an item boundary, because together they exceed the 1000-line c
 | **Total** | **~20–24** | **~580–790** |
 
 Part B is below the 25-file floor. If it stays there, fold in the next small M-006 item rather than opening a smaller PR.
+
+## Outcome (all on `s-009-yaml-scenes`, one commit per item)
+
+- **B-015 not reproduced.** Hidden -> visible on a warm engine renders identically to a fresh one (fixtures, and the real `scene-4-agent` through `cuts` and `sequence`; the pre-fix commit also matched). No runtime change; `runtime/tests/warm_reveal.rs` guards it and the generator now hides the agent. The item stays in the backlog with a note.
+- **T-049 `pivot`** is the model point (metres, placement scale 1) that lands on the placement position, applied when the root is spawned (`studio.rs`), not a node-local offset: the packs' nodes carry baked matrices.
+- **B-014** is a capture error (`RuntimeError::Asset`) when a clip name is missing from the glTF, plus lookup by name; `ragatta-capture` gained `read_animation_names`.
+- **T-051/B-017**: `state_at` advances a pose-on-clip without `sampleTimeSec`; overrides go on two updates after the clip is sought, then the player is removed (`LayerPose`). `validate_rigging` rejects a `sourceClip` outside `clips`.
+- **T-048** also allows `$comment` on `AssetDef` and writes it back on save.
+- **T-052** is session-only (no library writer exists). B-019's values live in `gen_scenes.py` (`FEMALE_POSES`), found with `upsert_pose` + `set_cut_override` + `render_sequence` over `--mcp-stdio`.
+- **B-018** needs `activeTags` in the scene JSON; no API tool edits it yet.
+- Items are in `review`, not `done`, because no PR is open.
 
 ## Gates before build or commit
 
