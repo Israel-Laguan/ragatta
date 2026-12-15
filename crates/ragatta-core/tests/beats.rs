@@ -183,3 +183,14 @@ fn invalid_particle_beats_are_rejected() {
         assert!(reconcile(&s, Diff::UpsertBeat { cut_id: CUT.into(), beat }).is_err());
     }
 }
+
+/// B-016: a contact-sheet anchor is `state_at` of its first/last frame, so it shows the beats active there (SwitchCut does not).
+#[test]
+fn an_anchor_state_includes_the_beats_active_on_that_frame() {
+    let s = state_with(json!([{ "kind": "light", "id": "b", "startFrame": 8, "endFrame": 9, "lightId": "key", "intensity": [4.0, 4.0], "colorHex": ["#000000", "#000000"] }]));
+    let end = state_at_anchor(&s, CUT, CutAnchorMode::End).unwrap();
+    assert_eq!(light(&end).intensity, 4.0);
+    assert_eq!(end, at(&s, 9));
+    assert_eq!(light(&state_at_anchor(&s, CUT, CutAnchorMode::Start).unwrap()).intensity, 1.0);
+    assert!(state_at_anchor(&s, "nope", CutAnchorMode::Start).is_err());
+}

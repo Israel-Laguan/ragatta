@@ -11,7 +11,7 @@
 
 use crate::beat::CutBeat;
 use crate::diff::ReconcileError;
-use crate::model::{AppState, CameraDef, CutDef, Placement, Transform3D};
+use crate::model::{AppState, CameraDef, CutAnchorMode, CutDef, Placement, Transform3D};
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
@@ -48,6 +48,13 @@ fn placement_at(base: &Placement, cut: &CutDef, t: f32) -> Placement {
         pose_or_anim: if late { pb } else { pa }.or_else(|| base.pose_or_anim.clone()),
         ..base.clone()
     }
+}
+
+/// `state_at` at the cut's first or last frame: what a contact sheet shows for an anchor (beats and clip time included).
+pub fn state_at_anchor(state: &AppState, cut_id: &str, anchor: CutAnchorMode) -> Result<AppState, ReconcileError> {
+    let scene = state.active_scene().ok_or(ReconcileError::NoActiveScene)?;
+    let cut = scene.cuts.iter().find(|c| c.id == cut_id).ok_or_else(|| ReconcileError::UnknownCut(cut_id.to_string()))?;
+    state_at(state, cut_id, if anchor == CutAnchorMode::Start { 0 } else { cut.duration_frames.max(1) - 1 })
 }
 
 /// The state to render for `frame` of `cut_id` in the active scene. The input is not modified; the result has no active cut,

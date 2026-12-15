@@ -2,7 +2,7 @@
 //! Every mutation goes through `History`/`reconcile()`, exactly like the GUI and the AI API.
 
 use clap::{Parser, Subcommand};
-use ragatta_core::{AppState, CutAnchorMode, Diff, History, RenderPassMode, load_library_file, load_scene_file, state_at};
+use ragatta_core::{AppState, CutAnchorMode, Diff, History, RenderPassMode, load_library_file, load_scene_file, state_at, state_at_anchor};
 use ragatta_runtime::{CaptureEngine, CaptureRequest};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -174,7 +174,7 @@ fn prepare(a: PhotoArgs) -> Result<(AppState, CaptureRequest, u32), String> {
             Anchor::Start => CutAnchorMode::Start,
             Anchor::End => CutAnchorMode::End,
         };
-        apply(&mut state, Diff::SwitchCut { cut_id, anchor, hard_cut: true })?;
+        state = state_at_anchor(&state, &cut_id, anchor).map_err(|e| e.to_string())?;
     }
     let mut camera = state.active_camera.clone();
     camera.pos = pos.unwrap_or(camera.pos);

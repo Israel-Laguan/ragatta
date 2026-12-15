@@ -15,7 +15,7 @@ pub use history::History;
 pub use model::*;
 pub use particles::Particle;
 pub use policy::{PressureLevel, ResourceBlockReason, ResourcePolicy, ResourceSnapshot};
-pub use sequence::state_at;
+pub use sequence::{state_at, state_at_anchor};
 
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {
