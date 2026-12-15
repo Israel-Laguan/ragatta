@@ -1199,6 +1199,26 @@
       "notes": [],
       "created": "2026-12-14",
       "updated": "2026-12-14"
+    },
+    {
+      "id": "S-008",
+      "type": "spike",
+      "title": "Improve app/gui UX/UI for better usability and visual polish",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [],
+      "created": "2026-12-14",
+      "updated": "2026-12-14"
+    },
+    {
+      "id": "S-009",
+      "type": "spike",
+      "title": "Add YAML file support for scene definitions as alternative to UI/json workflow",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [],
+      "created": "2026-12-14",
+      "updated": "2026-12-14"
     }
   ]
 }
