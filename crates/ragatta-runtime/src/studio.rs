@@ -269,12 +269,18 @@ impl Studio {
                     .with_settings(gltf_settings)
                     // A PathBuf is never parsed for `#label` syntax, so a `#` in the model path stays part of the file name.
                     .load(bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Scene(0).to_string()));
-                // A named clip (not a joint-table pose): the glTF animation index is looked up by name (B-014).
-                let clip = match p.pose_or_anim.as_ref().filter(|id| !a.poses.contains_key(*id) && a.clips.contains(*id)) {
-                    Some(id) => {
+                let named = p.pose_or_anim.as_ref().and_then(|id| a.poses.get(id));
+                // A baked clip to show: the placement's own, or a pose's `sourceClip` (T-051): frozen at `sampleTimeSec`, else at the
+                // placement's `animTimeSec`, which `state_at` advances through a cut. The glTF animation index is looked up by name (B-014).
+                let clip_at = match named {
+                    Some(np) => np.source_clip.as_ref().map(|c| (c, np.sample_time_sec.or(p.anim_time_sec).unwrap_or(0.0))),
+                    None => p.pose_or_anim.as_ref().filter(|id| a.clips.contains(*id)).map(|id| (id, p.anim_time_sec.unwrap_or(0.0))),
+                };
+                let clip = match clip_at {
+                    Some((id, seconds)) => {
                         let i = clip::animation_index(&path, id)?;
                         let path = bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Animation(i).to_string());
-                        Some((world.resource::<AssetServer>().load_builder().with_settings(gltf_settings).load::<AnimationClip>(path), p.anim_time_sec.unwrap_or(0.0)))
+                        Some((world.resource::<AssetServer>().load_builder().with_settings(gltf_settings).load::<AnimationClip>(path), seconds))
                     }
                     None => None,
                 };
@@ -309,7 +315,6 @@ impl Studio {
                         h.clone().typed()
                     })?
                 };
-                let named = p.pose_or_anim.as_ref().and_then(|id| a.poses.get(id));
                 let pose = named.map(|np| resolve_bones(&np.bone_overrides, &a.bone_map)).unwrap_or_default();
                 let root_offset = named.map(|np| np.root_offset).unwrap_or_default();
                 let tf = Transform { scale: tf.scale * a.unit_scale, ..tf };

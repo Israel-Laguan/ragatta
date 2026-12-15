@@ -57,6 +57,9 @@ pub struct MemoryEstimate {
 pub struct NamedPose {
     pub id: String,
     pub label: String,
+    /// One of the asset's `clips`: the pose is that clip's skeleton with `boneOverrides` layered on top. Without
+    /// `sampleTimeSec` the clip keeps playing (the placement's `animTimeSec`, advancing through a cut); with it, the clip is
+    /// frozen at that time.
     #[serde(default)]
     pub source_clip: Option<String>,
     #[serde(default)]
@@ -142,6 +145,9 @@ impl AssetDef {
             }
         }
         for pose in self.poses.values() {
+            if let Some(c) = pose.source_clip.as_ref().filter(|c| !self.clips.contains(c)) {
+                return Err(format!("pose `{}`: sourceClip `{c}` is not one of the asset's clips", pose.id));
+            }
             let mut seen: BTreeMap<&str, &str> = BTreeMap::new();
             for bone in pose.bone_overrides.keys() {
                 let node = self.bone_map.get(bone).map_or(bone.as_str(), BoneTarget::node);

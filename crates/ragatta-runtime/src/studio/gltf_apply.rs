@@ -17,6 +17,19 @@ pub(super) struct PendingGltf {
     pub(super) clip: Option<(Handle<AnimationClip>, f32)>,
 }
 
+/// Updates the animation system needs to show a freshly sought clip in the joints' transforms.
+const LAYER_WAIT: u8 = 2;
+
+/// Bone overrides waiting for the clip under them to be evaluated (T-051). The animation system rewrites every animated joint
+/// each frame, so the overrides go on after the first evaluation, and the players are then removed to keep the result.
+#[derive(Component)]
+pub(super) struct LayerPose {
+    pose: BTreeMap<String, Vec3Arr>,
+    entities: Vec<Entity>,
+    /// Calls to `apply_ready_gltfs` (one update each) still to wait.
+    wait: u8,
+}
+
 /// Applies node selection, pose and materials to glTF placements whose scene has spawned.
 /// Returns true once none are pending. A placement whose file, texture or clip failed to load stops being pending
 /// (so the others still get applied and later calls do not repeat the error); the first such error is returned.
@@ -24,6 +37,25 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
     let pending: Vec<Entity> = world.query_filtered::<Entity, With<PendingGltf>>().iter(world).collect();
     let mut all_done = true;
     let mut first_error = None;
+    // Phase 2 of a posed clip: one update has run since `play_clip`, so the joints hold the clip's pose.
+    let layered: Vec<Entity> = world.query_filtered::<Entity, With<LayerPose>>().iter(world).collect();
+    for root in layered {
+        let mut layer = world.entity_mut(root).take::<LayerPose>().expect("queried");
+        if layer.wait > 0 {
+            layer.wait -= 1;
+            all_done = false;
+            world.entity_mut(root).insert(layer);
+            continue;
+        }
+        let LayerPose { pose, entities, .. } = layer;
+        for e in entities {
+            let joint = world.get::<Name>(e).and_then(|n| pose.get(n.as_str())).copied();
+            if let (Some(r), Some(mut t)) = (joint, world.get_mut::<Transform>(e)) {
+                t.rotation *= euler_deg(r);
+            }
+            world.entity_mut(e).remove::<AnimationPlayer>();
+        }
+    }
     for root in pending {
         let p = world.get::<PendingGltf>(root).expect("queried");
         let server = world.resource::<AssetServer>();
@@ -57,8 +89,13 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             super::bind::reset_to_bind_pose(world, &all);
         }
 
+        let layer = clip.is_some() && !pose.is_empty();
         if let Some((handle, seconds)) = clip {
             super::clip::play_clip(world, &all, handle, seconds)?;
+        }
+        if layer {
+            all_done = false;
+            world.entity_mut(root).insert(LayerPose { pose: pose.clone(), entities: all.clone(), wait: LAYER_WAIT });
         }
         if source_node.is_some() {
             let parent = world.get::<ChildOf>(node).map(|c| c.parent());
@@ -77,7 +114,7 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
         }
         for &e in &all {
             let joint = world.get::<Name>(e).and_then(|n| pose.get(n.as_str())).copied();
-            if let (Some(r), Some(mut t)) = (joint, world.get_mut::<Transform>(e)) {
+            if let (Some(r), Some(mut t)) = (joint.filter(|_| !layer), world.get_mut::<Transform>(e)) {
                 t.rotation *= euler_deg(r);
             }
             let slot = world.get::<GltfMaterialName>(e).map(|m| m.0.clone());

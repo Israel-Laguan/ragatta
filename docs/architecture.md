@@ -94,6 +94,8 @@ pub struct MemoryEstimate {
 pub struct NamedPose {
     pub id: String,
     pub label: String,
+    /// A clip of the asset: its skeleton with `bone_overrides` layered on top. No `sample_time_sec`: the clip plays (the
+    /// placement's `animTimeSec`, advancing through a cut); with it: frozen at that time.
     pub source_clip: Option<String>,
     pub sample_time_sec: Option<f32>,
     pub bone_overrides: BTreeMap<String, Vec3Arr>,

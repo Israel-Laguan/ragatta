@@ -377,3 +377,32 @@ fn batch_is_all_or_nothing_and_one_undo_step() {
     assert!(reconcile(&s, Diff::Batch { diffs: vec![] }).is_err());
     assert_eq!(reconcile(&s, Diff::Batch { diffs: vec![Diff::Undo] }).unwrap_err(), ReconcileError::NotReconcilable);
 }
+
+/// T-051: a pose on a clip keeps playing through a cut unless `sampleTimeSec` freezes it; `sourceClip` must name a clip.
+#[test]
+fn a_pose_on_a_clip_plays_through_a_cut_unless_sampled() {
+    let mut s = AppState::default();
+    for mut a in load_library_file(&root().join("assets/test/test-library.json")).unwrap() {
+        if a.id == "TEST-CESIUMMAN" {
+            for (id, at) in [("play", None), ("frozen", Some(0.5))] {
+                a.poses.insert(id.into(), serde_json::from_value(serde_json::json!({ "id": id, "label": id, "sourceClip": "clip0", "sampleTimeSec": at })).unwrap());
+            }
+            let mut bad = a.clone();
+            bad.poses.get_mut("play").unwrap().source_clip = Some("nope".into());
+            assert!(reconcile(&s, Diff::ImportAsset { asset: bad }).is_err(), "sourceClip outside `clips`");
+        }
+        s = reconcile(&s, Diff::ImportAsset { asset: a }).unwrap().0;
+    }
+    let mut scene = load_scene_file(&root().join("assets/test/scene.json")).unwrap();
+    scene.cuts[0].duration_frames = 25;
+    let (cut, fps) = (scene.cuts[0].id.clone(), scene.fps as f32);
+    let s = reconcile(&s, Diff::LoadScene { scene }).unwrap().0;
+    let time_of = |pose: &str| {
+        let mut s = s.clone();
+        let id = s.active_scene_id.clone().unwrap();
+        s.scenes.get_mut(&id).unwrap().placements.get_mut("pl_man").unwrap().pose_or_anim = Some(pose.into());
+        state_at(&s, &cut, 12).unwrap().active_scene().unwrap().placements["pl_man"].anim_time_sec
+    };
+    assert_eq!(time_of("play"), Some(12.0 / fps));
+    assert_eq!(time_of("frozen"), None, "a sampled pose does not advance");
+}
