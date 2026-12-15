@@ -13,7 +13,7 @@ use clap::Parser;
 use dock::{Dock, Viewer, ViewportRect};
 use egui_dock::DockArea;
 use ragatta_app::{Panels, assets, camera, dock, hud, shell, viewport};
-use ragatta_core::{AppState, Diff, load_library_file, load_scene_file, reconcile};
+use ragatta_core::{AppState, Diff, load_libraries, load_scene_file, reconcile};
 use shell::Shell;
 use std::path::PathBuf;
 use viewport::LiveScene;
@@ -21,8 +21,9 @@ use viewport::LiveScene;
 #[derive(Parser)]
 #[command(version, about = "Ragatta desktop app: Asset Studio, Scene Compositor and Photo-Mode")]
 struct Args {
+    /// Repeat to combine libraries; an id defined twice is an error.
     #[arg(long, default_value = "assets/library.json")]
-    library: PathBuf,
+    library: Vec<PathBuf>,
     /// Scene manifest to open.
     #[arg(long)]
     scene: Option<PathBuf>,
@@ -34,7 +35,7 @@ struct Args {
 /// Library and optional scene, through the same Diffs the API uses.
 fn load(args: &Args) -> Result<AppState, String> {
     let mut state = AppState::default();
-    for asset in load_library_file(&args.library).map_err(|e| format!("{}: {e}", args.library.display()))? {
+    for asset in load_libraries(&args.library).map_err(|e| e.to_string())? {
         state = reconcile(&state, Diff::ImportAsset { asset }).map_err(|e| e.to_string())?.0;
     }
     if let Some(path) = &args.scene {

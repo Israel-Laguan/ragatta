@@ -3,7 +3,7 @@
 
 use clap::Parser;
 use ragatta_api::{mcp, rest, service};
-use ragatta_core::{Diff, load_library_file};
+use ragatta_core::{Diff, load_libraries};
 use rmcp::ServiceExt;
 use service::{LoadSceneReq, Service};
 use std::path::PathBuf;
@@ -37,8 +37,9 @@ struct Args {
     #[cfg(feature = "tls")]
     #[arg(long, requires = "tls_cert")]
     tls_key: Option<PathBuf>,
+    /// Repeat to combine libraries; an id defined twice is an error.
     #[arg(long, default_value = "assets/library.json")]
-    library: PathBuf,
+    library: Vec<PathBuf>,
     /// Optional scene manifest to load at startup.
     #[arg(long)]
     scene: Option<PathBuf>,
@@ -95,7 +96,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let engine = ragatta_runtime::CaptureEngine::spawn(24);
     let svc = Arc::new(Service::new(engine, args.out_dir, args.blob_dir)?);
-    for asset in load_library_file(&args.library)? {
+    for asset in load_libraries(&args.library)? {
         svc.dispatch(Diff::ImportAsset { asset }).map_err(|e| e.body.to_string())?;
     }
     if let Some(p) = args.scene {

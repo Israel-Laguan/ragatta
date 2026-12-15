@@ -2,7 +2,7 @@
 //! Every mutation goes through `History`/`reconcile()`, exactly like the GUI and the AI API.
 
 use clap::{Parser, Subcommand};
-use ragatta_core::{AppState, CutAnchorMode, Diff, History, RenderPassMode, load_library_file, load_scene_file, state_at, state_at_anchor};
+use ragatta_core::{AppState, CutAnchorMode, Diff, History, RenderPassMode, load_libraries, load_scene_file, state_at, state_at_anchor};
 use ragatta_runtime::{CaptureEngine, CaptureRequest};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -26,8 +26,9 @@ enum Cmd {
     },
     /// Print the NOTICE "Third-party assets" credit lines generated from the library's attribution fields.
     Notice {
+        /// Repeat to combine libraries; an id defined twice is an error.
         #[arg(long, default_value = "assets/library.json")]
-        library: PathBuf,
+        library: Vec<PathBuf>,
     },
     /// Capture many photos in one process: one `photo` argument line per line of the jobs file,
     /// sharing a single warm renderer (no per-photo Bevy startup).
@@ -40,8 +41,9 @@ enum Cmd {
     /// Capture every cut (start and end anchors) of a scene in one process, one warm renderer.
     /// Files: `<out-dir>/<CUT>-<start|end>-<pass>.png`.
     Cuts {
+        /// Repeat to combine libraries; an id defined twice is an error.
         #[arg(long, default_value = "assets/library.json")]
-        library: PathBuf,
+        library: Vec<PathBuf>,
         #[arg(long)]
         scene: PathBuf,
         /// One or more of pbr | mask (repeat the flag); default: the scene's renderPass.
@@ -63,8 +65,9 @@ enum Cmd {
     /// Render the frames of one cut, interpolated between its start and end anchors, in one process with one warm renderer.
     /// Frame 0 is the start anchor and the last frame the end anchor. Files: `<out-dir>/<CUT>-<frame, 5 digits>-<pass>.png`.
     Sequence {
+        /// Repeat to combine libraries; an id defined twice is an error.
         #[arg(long, default_value = "assets/library.json")]
-        library: PathBuf,
+        library: Vec<PathBuf>,
         #[arg(long)]
         scene: PathBuf,
         /// Cut id to render.
@@ -93,8 +96,9 @@ enum Cmd {
 
 #[derive(Parser)]
 struct PhotoArgs {
+    /// Repeat to combine libraries; an id defined twice is an error.
     #[arg(long, default_value = "assets/library.json")]
-    library: PathBuf,
+    library: Vec<PathBuf>,
     #[arg(long)]
     scene: PathBuf,
     /// Jump to a cut before applying camera overrides.
@@ -136,9 +140,9 @@ fn vec3(s: &str) -> Result<[f32; 3], String> {
 }
 
 /// Library + scene loaded into a fresh `AppState` through `reconcile`, plus the scene's `(fps, width, height)`.
-fn load_state(library: &std::path::Path, scene: &std::path::Path) -> Result<(AppState, (u32, u32, u32)), String> {
+fn load_state(library: &[PathBuf], scene: &std::path::Path) -> Result<(AppState, (u32, u32, u32)), String> {
     let mut state = AppState::default();
-    for asset in load_library_file(library).map_err(|e| e.to_string())? {
+    for asset in load_libraries(library).map_err(|e| e.to_string())? {
         state = ragatta_core::reconcile(&state, Diff::ImportAsset { asset }).map_err(|e| e.to_string())?.0;
     }
     let doc = load_scene_file(scene).map_err(|e| e.to_string())?;
@@ -193,7 +197,7 @@ fn prepare(a: PhotoArgs) -> Result<(AppState, CaptureRequest, u32), String> {
 /// One engine, every frame of `cut` (optionally `from..=to`) in every requested pass.
 #[allow(clippy::too_many_arguments)]
 fn run_sequence(
-    library: &std::path::Path,
+    library: &[PathBuf],
     scene: &std::path::Path,
     cut: &str,
     passes: &[String],
@@ -253,7 +257,7 @@ fn run_sequence(
 fn run(cli: Cli) -> Result<serde_json::Value, String> {
     let is_batch = !matches!(cli.cmd, Cmd::Photo { .. });
     if let Cmd::Notice { library } = &cli.cmd {
-        let assets = load_library_file(library).map_err(|e| e.to_string())?;
+        let assets = load_libraries(library).map_err(|e| e.to_string())?;
         return Ok(serde_json::Value::String(ragatta_core::attribution_notice(&assets)));
     }
     if let Cmd::Sequence { library, scene, cut, passes, out_dir, from, to, width, height, software } = cli.cmd {
@@ -283,8 +287,6 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
                         let out = out_dir.join(format!("{}-{anchor}-{pass}.png", cut.id));
                         let mut argv: Vec<std::ffi::OsString> = vec![
                             "photo".into(),
-                            "--library".into(),
-                            library.clone().into(),
                             "--scene".into(),
                             scene.clone().into(),
                             // `--cut=<id>` keeps ids that start with `-` from being parsed as flags.
@@ -294,6 +296,9 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
                             "--out".into(),
                             out.into(),
                         ];
+                        for l in &library {
+                            argv.extend(["--library".into(), l.clone().into()]);
+                        }
                         for (flag, v) in [("--width", width), ("--height", height)] {
                             if let Some(v) = v {
                                 argv.extend([flag.into(), v.to_string().into()]);

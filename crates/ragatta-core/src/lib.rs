@@ -23,6 +23,8 @@ pub enum LoadError {
     Io { path: String, source: std::io::Error },
     #[error("invalid JSON in {path}: {source}")]
     Json { path: String, source: serde_json::Error },
+    #[error("asset `{id}` is defined in both {first} and {second}")]
+    DuplicateAsset { id: String, first: String, second: String },
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(path: &std::path::Path) -> Result<T, LoadError> {
@@ -59,6 +61,21 @@ pub fn load_library_file(path: &std::path::Path) -> Result<Vec<AssetDef>, LoadEr
         }
     }
     Ok(assets)
+}
+
+/// Load several library files in order (T-050). An asset id defined by two of them is an error, never a silent override.
+pub fn load_libraries(paths: &[std::path::PathBuf]) -> Result<Vec<AssetDef>, LoadError> {
+    let mut all = Vec::new();
+    let mut origin: std::collections::HashMap<String, &std::path::Path> = Default::default();
+    for path in paths {
+        for a in load_library_file(path)? {
+            if let Some(first) = origin.insert(a.id.clone(), path) {
+                return Err(LoadError::DuplicateAsset { id: a.id, first: first.display().to_string(), second: path.display().to_string() });
+            }
+            all.push(a);
+        }
+    }
+    Ok(all)
 }
 
 #[cfg(test)]

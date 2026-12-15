@@ -4,7 +4,7 @@ A native Linux window over the same state, Diffs and renderer as the CLI and the
 
 ```bash
 cargo run -p ragatta-app -- --scene docs/schemas/scene-manifest.example.json
-# options: --library assets/library.json (default) --blob-dir .ragatta/blobs (default, shared with ragatta-api)
+# options: --library assets/library.json (default; repeat to combine libraries, a duplicate id is an error) --blob-dir .ragatta/blobs (default, shared with ragatta-api)
 ```
 
 Building it needs the Wayland client headers (`wayland-sys` asks pkg-config for `wayland-client` even though the library is loaded at runtime): `sudo apt-get install libwayland-dev` on Debian/Ubuntu. X11 needs no extra packages.

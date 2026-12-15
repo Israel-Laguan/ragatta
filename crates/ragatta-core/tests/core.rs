@@ -406,3 +406,23 @@ fn a_pose_on_a_clip_plays_through_a_cut_unless_sampled() {
     assert_eq!(time_of("play"), Some(12.0 / fps));
     assert_eq!(time_of("frozen"), None, "a sampled pose does not advance");
 }
+
+/// T-050: several library files combine in order; an id defined by two of them is an error naming both.
+#[test]
+fn libraries_combine_and_a_duplicate_id_is_an_error() {
+    let dir = std::env::temp_dir().join(format!("ragatta-libs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |name: &str, ids: &[&str]| {
+        let assets: Vec<_> = ids.iter().map(|id| serde_json::json!({ "id": id, "name": id, "sourceUri": "builtin:box" })).collect();
+        let p = dir.join(name);
+        std::fs::write(&p, serde_json::to_string(&assets).unwrap()).unwrap();
+        p
+    };
+    let (a, b, c) = (write("a.json", &["X", "Y"]), write("b.json", &["Z"]), write("c.json", &["Y"]));
+    let ids = |ps: &[std::path::PathBuf]| load_libraries(ps).map(|v| v.into_iter().map(|a| a.id).collect::<Vec<_>>());
+    assert_eq!(ids(&[a.clone(), b.clone()]).unwrap(), ["X", "Y", "Z"]);
+    let err = ids(&[a.clone(), c.clone()]).unwrap_err().to_string();
+    assert!(err.contains("`Y`") && err.contains("a.json") && err.contains("c.json"), "{err}");
+    assert!(ids(&[a, b, c]).is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}
