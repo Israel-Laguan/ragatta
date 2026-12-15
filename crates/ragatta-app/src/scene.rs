@@ -26,6 +26,7 @@ impl Sel {
     }
 }
 
+#[derive(Clone, PartialEq)]
 enum Draft {
     Placement(Placement),
     Light(LightDef),
@@ -40,7 +41,9 @@ pub struct ScenePanel {
     /// The editable copy of the selected item; only with exactly one item selected.
     draft: Option<Draft>,
     /// The scene the selection, draft and pending delete question belong to.
-    scene_id: Option<String>,
+    loads: u64,
+    /// What the draft was copied from: a clean draft (equal to this) follows the scene, e.g. after Undo.
+    origin: Option<Draft>,
     pub(crate) multi: MultiEdit,
     pub(crate) add_asset: String,
     pub(crate) status: String,
@@ -79,7 +82,8 @@ impl ScenePanel {
             _ => None,
         };
         self.multi = MultiEdit::default();
-        self.scene_id = live.state.active_scene_id.clone();
+        self.loads = live.loads;
+        self.origin = self.draft.clone();
         self.focus_inspector |= !selection.is_empty();
         // A selection set by an action (clone, ungroup, ...) restarts Shift ranges from its last row.
         self.anchor = selection.last().cloned();
@@ -89,12 +93,23 @@ impl ScenePanel {
     /// Undo/redo can remove what is selected; drop it (and its stale draft).
     pub(crate) fn prune_selection(&mut self, live: &LiveScene) {
         // A different scene was opened: ids may repeat there, but the draft and pending edits are the old scene's.
-        if self.scene_id != live.state.active_scene_id {
+        if self.loads != live.loads {
             self.deselect();
-            self.scene_id = live.state.active_scene_id.clone();
+            self.loads = live.loads;
             return;
         }
         let Some(scene) = live.state.active_scene() else { return };
+        let current = match self.selection.as_slice() {
+            [Sel::Placement(id)] => scene.placements.get(id).cloned().map(Draft::Placement),
+            [Sel::Light(id)] => scene.lights.get(id).cloned().map(Draft::Light),
+            [Sel::Group(id)] => scene.groups.get(id).cloned().map(Draft::Group),
+            _ => None,
+        };
+        // Undo/redo changed the selected item under a clean draft: show it (an edited draft is kept).
+        if current.is_some() && current != self.origin && self.draft == self.origin {
+            self.draft = current.clone();
+            self.origin = current;
+        }
         let kept: Vec<Sel> = self.selection.iter().filter(|s| s.exists_in(scene)).cloned().collect();
         if kept.len() != self.selection.len() {
             let focus = self.focus_inspector;
@@ -106,6 +121,12 @@ impl ScenePanel {
     /// The Outliner's visibility checkbox changed `sel` live: keep the open draft in step so Apply does not undo it.
     pub(crate) fn sync_draft_visible(&mut self, sel: &Sel, visible: bool) {
         match (&mut self.draft, sel) {
+            (Some(Draft::Placement(p)), Sel::Placement(id)) if &p.id == id => p.visible = visible,
+            (Some(Draft::Group(g)), Sel::Group(id)) if &g.id == id => g.visible = visible,
+            _ => return,
+        }
+        // The scene changed the same field, so a clean draft stays clean.
+        match (&mut self.origin, sel) {
             (Some(Draft::Placement(p)), Sel::Placement(id)) if &p.id == id => p.visible = visible,
             (Some(Draft::Group(g)), Sel::Group(id)) if &g.id == id => g.visible = visible,
             _ => {}

@@ -531,3 +531,38 @@ fn opening_another_scene_drops_the_selection_and_its_draft() {
     h.run();
     assert_eq!(h.state().0.selection_len(), 0);
 }
+
+#[test]
+fn reloading_the_same_scene_id_drops_the_selection() {
+    let mut h = both();
+    row(&h, "grp_window_wall").click();
+    h.run();
+    let same = scene(&h);
+    h.state_mut().1.dispatch(Diff::LoadScene { scene: same }).unwrap();
+    h.run();
+    h.run();
+    assert_eq!(h.state().0.selection_len(), 0);
+}
+
+#[test]
+fn undo_refreshes_a_clean_group_draft() {
+    let mut h = both();
+    row(&h, "grp_window_wall").click();
+    h.run();
+    let before = scene(&h).groups["grp_window_wall"].clone();
+    let mut g = before.clone();
+    g.transform.pos[0] += 3.0;
+    let sid = h.state().1.state.active_scene_id.clone().unwrap();
+    h.state_mut().1.dispatch(Diff::UpsertGroup { scene_id: sid, group: g }).unwrap();
+    h.run();
+    h.run();
+    h.state_mut().1.dispatch(Diff::Undo).unwrap();
+    h.run();
+    h.run();
+    // The draft matches the scene again, so Apply is disabled (a stale draft would enable it).
+    let before_state = h.state().1.state.clone();
+    h.get_by_label("Apply").click();
+    h.run();
+    assert_eq!(h.state().1.state, before_state);
+    assert_eq!(scene(&h).groups["grp_window_wall"], before);
+}

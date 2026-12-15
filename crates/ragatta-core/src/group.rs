@@ -31,7 +31,8 @@ fn rot_matrix(r: Vec3Arr) -> Mat3 {
 
 fn euler(m: &Mat3) -> Vec3Arr {
     let sb = m[0][2].clamp(-1.0, 1.0);
-    if sb.abs() > 0.99999 {
+    // Singular only when cos(b) is ~0; testing sin(b) would fold a still-resolvable Z away within ~0.3 degrees of 90.
+    if m[0][0].hypot(m[0][1]) < 1e-6 {
         // Gimbal lock: fold the rotation into X.
         [(m[1][0] * sb).atan2(m[1][1]), sb.asin(), 0.0]
     } else {

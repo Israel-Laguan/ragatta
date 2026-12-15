@@ -26,6 +26,8 @@ pub struct LiveScene {
     pub error: Option<String>,
     /// A scene load (startup or Open) whose projection has not finished: the UI shows the loader and blocks edits.
     pub loading: bool,
+    /// Counts successful scene loads: a reload of the same scene id is still a different scene instance.
+    pub loads: u64,
     settle: u32,
     pending_since: Option<std::time::Instant>,
     /// Past READY_TIMEOUT: the UI is unblocked, but pending placements are still polled and applied if they arrive.
@@ -43,6 +45,7 @@ impl LiveScene {
             pending: false,
             error: None,
             loading: true,
+            loads: 0,
             settle: SETTLE_FRAMES,
             pending_since: None,
             timed_out: false,
@@ -65,6 +68,7 @@ impl LiveScene {
         // shortcut: every edit re-projects the whole scene (residency keeps glTFs loaded); diff by SideEffect if edits feel slow.
         (self.state, self.dirty) = (self.bus.state(), true);
         self.loading |= load && result.is_ok();
+        self.loads += (load && result.is_ok()) as u64;
         result.map(|_| ()).map_err(|e| e.to_string())
     }
 

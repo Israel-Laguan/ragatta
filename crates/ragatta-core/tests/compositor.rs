@@ -335,3 +335,10 @@ fn a_non_finite_cut_override_rebase_rejects_the_whole_move() {
     let r = apply(&s, Diff::SetPlacementGroup { scene_id: sid, placement_id: "pl_subject".into(), group_id: Some("g".into()) });
     assert!(matches!(r, Err(ReconcileError::Invalid(_))), "{r:?}");
 }
+
+#[test]
+fn near_gimbal_rotation_survives_a_round_trip_through_a_group() {
+    let t = Transform3D { rot: [0.0, 89.8_f32.to_radians(), 30.0_f32.to_radians()], ..Default::default() };
+    let g = Transform3D::default();
+    same_transform(&g.compose(&g.local_of(&t)), &t);
+}

@@ -34,7 +34,10 @@ pub struct RemovePlacementsReq {
 impl Service {
     pub fn list_groups(&self) -> ApiResult {
         let state = self.bus.state();
-        let scene = state.active_scene().ok_or_else(|| ApiError::new(409, "noActiveScene", "load a scene first"))?;
+        Self::groups_json(state.active_scene().ok_or_else(|| ApiError::new(409, "noActiveScene", "load a scene first"))?)
+    }
+
+    fn groups_json(scene: &ragatta_core::SceneDoc) -> ApiResult {
         let groups: Vec<_> = scene
             .groups
             .values()
@@ -47,8 +50,10 @@ impl Service {
     }
 
     pub fn upsert_group(&self, id: String, r: UpsertGroupReq) -> ApiResult {
+        let mut edited = String::new();
         self.dispatch_with(|state| {
             let scene_id = state.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;
+            edited = scene_id.clone();
             let scene = state.scenes.get(&scene_id).ok_or_else(|| ReconcileError::UnknownScene(scene_id.clone()))?;
             let old = scene.groups.get(&id);
             let group = GroupDef {
@@ -79,7 +84,9 @@ impl Service {
             }
             Ok(Diff::Batch { diffs })
         })?;
-        self.list_groups()
+        // The scene that was edited, even if another request has loaded a different one since.
+        let state = self.bus.state();
+        Self::groups_json(state.scenes.get(&edited).ok_or_else(|| ApiError::new(409, "noActiveScene", "scene was replaced"))?)
     }
 
     pub fn remove_group(&self, id: String, r: RemoveGroupReq) -> ApiResult {
