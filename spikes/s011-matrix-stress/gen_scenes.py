@@ -59,6 +59,16 @@ LIBRARY = [
     {"id": "PROP-GUN", "kind": "Prop", "name": "Pistol proxy (box)", "sourceUri": "builtin:box"},
 ]
 
+# B-019: the female rig's arms hang at X 45 where the male's hang at X 80 (80 swings hers behind her back). Found by trying values
+# through the MCP `upsert_pose` tool on CITIZEN-F and rendering RED-LOOK (S-012); other poses keep their values.
+FEMALE_POSES = {
+    pid: {**pose, "boneOverrides": {b: [45, v[1], v[2]] if b.startswith("upper_arm") and v[0] == 80 else v for b, v in pose["boneOverrides"].items()}}
+    for pid, pose in POSES.items()
+}
+for _a in LIBRARY:
+    if _a["id"] == "CITIZEN-F":
+        _a["poses"] = FEMALE_POSES
+
 # T-049: the model point (metres) each pack bakes away from the item's origin; it lands on the placement position.
 PIVOTS = {
     "ROAD-TILE": (7.845, 0, 2.095),  # the tile's vertices sit that far from its node origin
