@@ -50,7 +50,7 @@ Current state of ragatta-app (from `docs/app.md` and `tracker/BOARD.md`):
 - [ ] No transform gizmos (translate/rotate/scale)
 - [ ] No snap-to-grid
 - [ ] No alignment tools
-- [ ] No duplicate functionality
+- [ ] No Ctrl+D shortcut for duplicate (the outliner already has a **Clone** action)
 
 ### 3. Camera Controls
 - [ ] Orbit/fly controls exist but could be smoother
@@ -137,7 +137,7 @@ Current state of ragatta-app (from `docs/app.md` and `tracker/BOARD.md`):
    - Alignment tools
 
 2. **Quick actions**
-   - Duplicate selected (Ctrl+D)
+   - Ctrl+D shortcut for the existing Clone action
    - Delete selected (Delete/Backspace)
    - Hide/show selected
    - Focus on selected

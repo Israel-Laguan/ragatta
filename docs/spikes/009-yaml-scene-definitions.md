@@ -66,7 +66,9 @@ Example of current JSON (partial):
 # Author: anthony
 # Date: 2026-12-14
 
-schema_version: 1
+# Keys are the existing camelCase ones and every placement carries its `id`:
+# the YAML must deserialize into the same SceneDoc as the JSON.
+schemaVersion: 1
 id: example-scene
 name: Classroom Scene
 
@@ -82,20 +84,22 @@ defaults: &defaults
 placements:
   pl_room:
     <<: *defaults
-    asset_id: ENV-CLASSROOM-LOWPOLY
+    id: pl_room
+    assetId: ENV-CLASSROOM-LOWPOLY
     name: Classroom Set (floor + back wall)
 
   pl_subject:
     <<: *defaults
-    asset_id: CHAR-STUDENT-B
+    id: pl_subject
+    assetId: CHAR-STUDENT-B
     name: Window Subject
     transform:
       <<: *default-transform
       pos: [-2.35, 0, -1.6]
       rot: [0, -0.35, 0]
       scale: [0.5, 0.5, 0.5]
-    pose_or_anim: seated_chin_on_right_palm
-    active_tags:
+    poseOrAnim: seated_chin_on_right_palm
+    activeTags:
       - face_cross
       - collar_prop
 
@@ -209,10 +213,10 @@ pub fn load_scene(path: &Path) -> Result<SceneDoc, SceneError> {
     } else if path.extension() == Some("yaml".as_ref()) || path.extension() == Some("yml".as_ref()) {
         serde_yaml::from_str(&content).map_err(|e| e.into())
     } else {
-        // Try both
-        serde_json::from_str(&content)
-            .or_else(|_| serde_yaml::from_str(&content))
-            .map_err(|e| e.into())
+        // Try both; when both fail, report both errors rather than hiding the JSON one.
+        serde_json::from_str(&content).or_else(|json| {
+            serde_yaml::from_str(&content).map_err(|yaml| SceneError::Parse(format!("not JSON ({json}); not YAML ({yaml})")))
+        })
     }
 }
 ```
@@ -248,7 +252,7 @@ pub fn load_scene(path: &Path) -> Result<SceneDoc, SceneError> {
 **Estimate**: 3-5 days
 
 **Tasks**:
-1. Add `serde_yaml` and `yaml-rust` dependencies
+1. Add the `serde_yaml` dependency (Decision Point 1)
 2. Implement YAML deserialization for `SceneDoc`
 3. Add file extension detection (`.yaml`, `.yml`)
 4. Update scene loading to support both formats

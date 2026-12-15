@@ -18,11 +18,13 @@ S-004 Results:
 - **RSS**: 418MB → 401MB (-4%)
 - **Determinism**: ✅ Identical pixels
 
-ThreeNative comparison (from S-002):
-- **Small scenes (640x360)**: ThreeNative faster (0.31s vs 0.39s)
-- **Production scenes (1672x941)**: Ragatta faster (0.48s vs 0.89s)
-- **Warm batch**: Ragatta much faster (0.75s vs 3.64s)
-- **Memory**: Ragatta better (217MB vs 329MB)
+S-002 (kiss3d 0.47 prototype, [002-kiss3d-prototype.md](002-kiss3d-prototype.md)) is the closest prior evaluation of a non-Bevy renderer. Verdict: **NO-GO**.
+- **Runtime**: pbr 1672x941 in 0.35-0.36 s / 327 MB vs Bevy 0.95-1.00 s / 418 MB; determinism 10/10.
+- **Dependencies**: 252 normalized (311 with the brief's command) vs the <=220 target; Bevy is 331 normalized.
+- **Clean build**: 0.54-0.57x of Bevy's vs the <=0.5x target.
+- **Relevance to a custom wgpu + gltf renderer**: S-002 names `winit`, `wgpu`/`naga`, `image` and `gltf` as dependencies it could not drop, and a custom renderer needs the same ones. Reaching <220 dependencies is therefore doubtful, and the runtime gain is the part S-002 already shows. This spike's prototype must beat S-002 on dependencies and build time, or it repeats its NO-GO.
+
+No ThreeNative measurements exist in this repo; an earlier draft quoted numbers for it without a source, so they were removed.
 
 ## Optimization Opportunities
 
@@ -73,7 +75,7 @@ ThreeNative comparison (from S-002):
 - MatthewLacerda2/rusty (64-bone uniform skinning, PCF/PCSS)
 - schell/renderling (MIT/Apache-2.0)
 
-**Go/no-go criteria** (3-day prototype):
+**Go/no-go criteria** (3-day timebox, a hard stop; the work plan below allots Week 2 to it):
 - Render `HumanModels.glb` with `seated_chin_on_right_palm` pose
 - Offscreen PNG with repeatable SHA-256 on llvmpipe
 - <1,500 lines of custom code
@@ -88,12 +90,10 @@ ThreeNative comparison (from S-002):
 
 ### 3. Browser/Three.js Integration (Medium Effort, Situational Gain)
 
-**From ThreeNative tests**:
-- ✅ Feature parity achieved
-- ❌ Slower for production scenes
-- ❌ Higher memory usage
-- ❌ No headless CI support
-- ✅ Better for web-based workflows
+**Unverified** (no ThreeNative or Three.js benchmark is in this repo; measure before relying on any of these):
+- Likely better for web-based workflows
+- No headless CI path is known
+- Speed and memory against the native renderer are unmeasured
 
 **Potential approaches**:
 
@@ -175,7 +175,7 @@ ThreeNative comparison (from S-002):
 - [ ] Remove any remaining unused Bevy features
 - [ ] Measure gains
 
-### Week 2-3: Custom Renderer Prototype (if Week 1 gains <10%)
+### Week 2: Custom Renderer Prototype (3-day timebox plus 2 days to measure and decide; if Week 1 gains <15%)
 - [ ] Implement basic wgpu + gltf renderer
 - [ ] Add skinning support
 - [ ] Add PBR materials
@@ -210,7 +210,7 @@ ThreeNative comparison (from S-002):
 
 **Keep trimmed Bevy if:**
 - Custom renderer prototype fails
-- Gains from quick wins >15%
+- Gains from quick wins >=15% (below 15% the Week 2 prototype starts)
 - Maintenance overhead not justified
 
 **Add browser integration if:**

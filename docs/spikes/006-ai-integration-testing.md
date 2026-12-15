@@ -17,7 +17,7 @@ Current testing:
 However, these are **programmatic tests** that:
 - Use predictable, scripted sequences
 - Don't exercise error recovery paths an AI might trigger
-- Don't test the full MCP protocol flow (initialization, capabilities negotiation)
+- Don't test interoperability with real MCP clients or validate the negotiated capability schemas (the basic `initialize` flow is already covered over stdio and HTTP)
 - Don't verify AI-specific use cases (multi-step workflows, tool chaining)
 
 ## What to Test
