@@ -14,8 +14,11 @@ fn state(pose: &str, seconds: f32) -> AppState {
     for mut a in load_library_file(&Path::new(ROOT).join("assets/test/test-library.json")).unwrap() {
         if a.id == "TEST-CESIUMMAN" {
             let head = json!({ "Skeleton_neck_joint_1": [0.0, 70.0, 0.0] });
-            for (id, clip, at, overrides) in [("play_head", "clip0", None, head.clone()), ("frozen_head", "clip0", Some(0.5), head), ("frozen", "clip0", Some(0.5), json!({}))] {
-                let p: NamedPose = serde_json::from_value(json!({ "id": id, "label": id, "sourceClip": clip, "sampleTimeSec": at, "boneOverrides": overrides })).unwrap();
+            for (id, clip, at, overrides) in
+                [("play_head", "clip0", None, head.clone()), ("frozen_head", "clip0", Some(0.5), head), ("frozen", "clip0", Some(0.5), json!({}))]
+            {
+                let p: NamedPose =
+                    serde_json::from_value(json!({ "id": id, "label": id, "sourceClip": clip, "sampleTimeSec": at, "boneOverrides": overrides })).unwrap();
                 a.poses.insert(id.into(), p);
             }
         }

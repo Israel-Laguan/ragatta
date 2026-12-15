@@ -62,8 +62,8 @@ mod cuts;
 mod groups;
 mod poses;
 pub use cuts::SetCutOverrideReq;
-pub use poses::UpsertPoseReq;
 pub use groups::{RemoveGroupReq, RemovePlacementsReq, UpsertGroupReq};
+pub use poses::UpsertPoseReq;
 
 pub type ApiResult = Result<Value, ApiError>;
 

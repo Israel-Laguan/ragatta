@@ -85,7 +85,8 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             all_done = false;
             continue;
         };
-        let PendingGltf { pose, root_offset, colors, mask, source_node, bind_reset, tags, clip, .. } = world.entity_mut(root).take::<PendingGltf>().expect("queried");
+        let PendingGltf { pose, root_offset, colors, mask, source_node, bind_reset, tags, clip, .. } =
+            world.entity_mut(root).take::<PendingGltf>().expect("queried");
         // Reset first: it rewrites every joint Transform, which would undo the node placement and root offset below if one is a joint.
         if bind_reset {
             super::bind::reset_to_bind_pose(world, &all);
@@ -155,7 +156,11 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
 /// B-018: a marker child of the tagged joint. Its offset and size are in metres: the joint's accumulated scale is divided out.
 fn spawn_tag(world: &mut World, all: &[Entity], tag: &BoneTag, node_name: &str) -> Result<(), RuntimeError> {
     let bad = |what: String| RuntimeError::Asset(format!("bone tag `{}`: {what}", tag.id));
-    let joint = all.iter().copied().find(|&e| world.get::<Name>(e).is_some_and(|n| n.as_str() == node_name)).ok_or_else(|| bad(format!("the model has no node `{node_name}`")))?;
+    let joint = all
+        .iter()
+        .copied()
+        .find(|&e| world.get::<Name>(e).is_some_and(|n| n.as_str() == node_name))
+        .ok_or_else(|| bad(format!("the model has no node `{node_name}`")))?;
     let mesh = tag_mesh(&tag.shape).ok_or_else(|| bad(format!("unknown shape `{}` (sphere | cube)", tag.shape)))?;
     let color = hex_color(&tag.color_hex).ok_or_else(|| bad(format!("invalid colour `{}`", tag.color_hex)))?;
     let inv = Vec3::ONE / accumulated_scale(world, joint).max(Vec3::splat(1e-6));

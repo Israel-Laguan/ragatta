@@ -52,7 +52,12 @@ fn builtin_box_renders_a_scaled_cube() {
 fn builtin_box_takes_its_colour_from_the_color_slot() {
     let coloured = |value: &str| {
         let s = scene_with(Some("BOX"), [0.6, 0.8, 0.6]);
-        let d = Diff::SetMaterialOverride { scene_id: s.active_scene_id.clone().unwrap(), placement_id: "pl_box".into(), slot: "color".into(), value: value.into() };
+        let d = Diff::SetMaterialOverride {
+            scene_id: s.active_scene_id.clone().unwrap(),
+            placement_id: "pl_box".into(),
+            slot: "color".into(),
+            value: value.into(),
+        };
         reconcile(&s, d).unwrap().0
     };
     let dir = tempfile::tempdir().unwrap();

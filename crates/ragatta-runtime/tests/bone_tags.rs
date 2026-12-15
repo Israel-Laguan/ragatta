@@ -45,7 +45,8 @@ fn an_active_tag_renders_on_its_bone_and_bad_tags_are_errors() {
     let (sphere, sphere_again) = (h(state(bone, "sphere", &["dot"]), RenderPassMode::PbrLit), h(state(bone, "sphere", &["dot"]), RenderPassMode::PbrLit));
     let cube = h(state(bone, "cube", &["dot"]), RenderPassMode::PbrLit);
     let other_id = h(state(bone, "sphere", &["not-this-one"]), RenderPassMode::PbrLit);
-    let (mask_plain, mask_tagged) = (h(state(bone, "sphere", &[]), RenderPassMode::SemanticMask), h(state(bone, "sphere", &["dot"]), RenderPassMode::SemanticMask));
+    let (mask_plain, mask_tagged) =
+        (h(state(bone, "sphere", &[]), RenderPassMode::SemanticMask), h(state(bone, "sphere", &["dot"]), RenderPassMode::SemanticMask));
     let bad_shape = shot(state(bone, "teapot", &["dot"]), RenderPassMode::PbrLit);
     let bad_bone = shot(state("no_such_joint", "sphere", &["dot"]), RenderPassMode::PbrLit);
     engine.shutdown();

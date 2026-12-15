@@ -385,7 +385,10 @@ fn a_pose_on_a_clip_plays_through_a_cut_unless_sampled() {
     for mut a in load_library_file(&root().join("assets/test/test-library.json")).unwrap() {
         if a.id == "TEST-CESIUMMAN" {
             for (id, at) in [("play", None), ("frozen", Some(0.5))] {
-                a.poses.insert(id.into(), serde_json::from_value(serde_json::json!({ "id": id, "label": id, "sourceClip": "clip0", "sampleTimeSec": at })).unwrap());
+                a.poses.insert(
+                    id.into(),
+                    serde_json::from_value(serde_json::json!({ "id": id, "label": id, "sourceClip": "clip0", "sampleTimeSec": at })).unwrap(),
+                );
             }
             let mut bad = a.clone();
             bad.poses.get_mut("play").unwrap().source_clip = Some("nope".into());
@@ -474,7 +477,8 @@ fn set_cut_override_sets_clears_and_undoes() {
         let c = s.active_scene().unwrap().cuts.iter().find(|c| c.id == cut).unwrap().clone();
         (if anchor == CutAnchorMode::Start { c.start } else { c.end }).placements.get("pl_subject").cloned()
     };
-    let set = |ovr: Option<PlacementOverride>, anchor, placement: &str| Diff::SetCutOverride { cut_id: cut.clone(), anchor, placement_id: placement.into(), ovr };
+    let set =
+        |ovr: Option<PlacementOverride>, anchor, placement: &str| Diff::SetCutOverride { cut_id: cut.clone(), anchor, placement_id: placement.into(), ovr };
     let hidden = PlacementOverride { visible: Some(false), ..Default::default() };
 
     let mut h = History::default();
