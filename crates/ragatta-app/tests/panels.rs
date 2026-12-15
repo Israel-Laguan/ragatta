@@ -566,3 +566,23 @@ fn undo_refreshes_a_clean_group_draft() {
     assert_eq!(h.state().1.state, before_state);
     assert_eq!(scene(&h).groups["grp_window_wall"], before);
 }
+
+#[test]
+fn undo_after_applying_a_group_edit_leaves_a_clean_draft() {
+    let mut h = both();
+    row(&h, "grp_window_wall").click();
+    h.run();
+    let before = scene(&h).groups["grp_window_wall"].clone();
+    h.get_all_by_role(egui::accesskit::Role::CheckBox).next().unwrap().click(); // Visible
+    h.run();
+    h.get_by_label("Apply").click();
+    h.run();
+    h.state_mut().1.dispatch(Diff::Undo).unwrap();
+    h.run();
+    h.run();
+    let state = h.state().1.state.clone();
+    h.get_by_label("Apply").click(); // disabled when the draft is clean
+    h.run();
+    assert_eq!(h.state().1.state, state);
+    assert_eq!(scene(&h).groups["grp_window_wall"], before);
+}

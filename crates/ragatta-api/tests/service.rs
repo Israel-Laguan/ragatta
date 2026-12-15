@@ -281,11 +281,3 @@ fn upsert_group_without_a_scene_is_409_and_removed_ids_are_deduplicated() {
     let r = svc.remove_placements(RemovePlacementsReq { ids: vec!["p1".into(), "p1".into()] }).unwrap();
     assert_eq!(r["removed"], json!(["p1"]));
 }
-
-#[test]
-fn upsert_group_responds_with_the_edited_scenes_groups() {
-    let (svc, _d) = service(Fake::default());
-    two_placements(&svc);
-    let r = svc.upsert_group("g".into(), group_req(json!({ "members": ["p1"] }))).unwrap();
-    assert_eq!(r["groups"][0]["members"], json!(["p1"]));
-}

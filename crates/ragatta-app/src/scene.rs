@@ -192,7 +192,9 @@ impl ScenePanel {
                         Some(Draft::Group(g)) => Diff::UpsertGroup { scene_id: sid.clone(), group: g.clone() },
                         None => return,
                     };
-                    self.run(live, "Applied", diff);
+                    if self.run(live, "Applied", diff) {
+                        self.origin = self.draft.clone(); // the scene now matches the draft: it is clean again
+                    }
                 }
                 if ui.add_enabled(modified, egui::Button::new("Revert")).clicked() {
                     self.select(live, sel.clone());

@@ -339,6 +339,6 @@ fn a_non_finite_cut_override_rebase_rejects_the_whole_move() {
 #[test]
 fn near_gimbal_rotation_survives_a_round_trip_through_a_group() {
     let t = Transform3D { rot: [0.0, 89.8_f32.to_radians(), 30.0_f32.to_radians()], ..Default::default() };
-    let g = Transform3D::default();
+    let g = Transform3D { pos: [1.0, -2.0, 0.5], rot: [0.2, -0.4, 0.7], scale: [2.0, 2.0, 2.0] };
     same_transform(&g.compose(&g.local_of(&t)), &t);
 }

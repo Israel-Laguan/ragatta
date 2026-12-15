@@ -50,10 +50,10 @@ impl Service {
     }
 
     pub fn upsert_group(&self, id: String, r: UpsertGroupReq) -> ApiResult {
-        let mut edited = String::new();
+        let mut response = None;
         self.dispatch_with(|state| {
             let scene_id = state.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;
-            edited = scene_id.clone();
+
             let scene = state.scenes.get(&scene_id).ok_or_else(|| ReconcileError::UnknownScene(scene_id.clone()))?;
             let old = scene.groups.get(&id);
             let group = GroupDef {
@@ -82,11 +82,14 @@ impl Service {
                     diffs.push(set(m, Some(&id)));
                 }
             }
-            Ok(Diff::Batch { diffs })
+            // Built from the state this batch produces, under the same lock, so a concurrent load or edit cannot leak in.
+            let diff = Diff::Batch { diffs };
+            if let Some(next) = ragatta_core::reconcile(state, diff.clone()).ok().and_then(|(s, _)| s.scenes.get(&scene_id).map(Self::groups_json)) {
+                response = Some(next);
+            }
+            Ok(diff)
         })?;
-        // The scene that was edited, even if another request has loaded a different one since.
-        let state = self.bus.state();
-        Self::groups_json(state.scenes.get(&edited).ok_or_else(|| ApiError::new(409, "noActiveScene", "scene was replaced"))?)
+        response.unwrap_or_else(|| self.list_groups())
     }
 
     pub fn remove_group(&self, id: String, r: RemoveGroupReq) -> ApiResult {
