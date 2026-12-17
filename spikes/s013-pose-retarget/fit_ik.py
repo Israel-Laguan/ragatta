@@ -20,7 +20,7 @@ def build_camera_basis(cam_pos, cam_target, roll_deg=0.0):
     right = retarget.vec_norm(retarget.vec_cross(fwd, (0.0, 1.0, 0.0)))
     up = retarget.vec_cross(right, fwd)
     if abs(roll_deg) > 1e-6:
-        r = math.radians(roll_deg)
+        r = math.radians(-roll_deg)
         c, s = math.cos(r), math.sin(r)
         right_rot = retarget.vec_add(retarget.vec_scale(right, c), retarget.vec_scale(up, s))
         up_rot = retarget.vec_sub(retarget.vec_scale(up, c), retarget.vec_scale(right, s))
@@ -106,9 +106,16 @@ def forward_kinematics_joints(skel, bone_map, root_pos, root_yaw_rad, overrides_
     head_name, _, _ = retarget.parse_bone_target(bone_map["head"])
     head_m = world_mat(skel["name_to_idx"][head_name])
     head_q = retarget.mat4_to_quat(head_m)
-    head_fwd = retarget.quat_rotate(head_q, (0.0, 0.0, 0.12))
-    ear_l_off = retarget.quat_rotate(head_q, (0.08, 0.03, 0.0))
-    ear_r_off = retarget.quat_rotate(head_q, (-0.08, 0.03, 0.0))
+    q_asset_head = retarget.quat_mul(retarget.quat_conj(root_q), head_q)
+
+    def facial_offset(local_off):
+        v_asset = retarget.quat_rotate(q_asset_head, local_off)
+        v_scaled = (v_asset[0] * root_scale[0], v_asset[1] * root_scale[1], v_asset[2] * root_scale[2])
+        return retarget.quat_rotate(root_q, v_scaled)
+
+    head_fwd = facial_offset((0.0, 0.0, 0.12))
+    ear_l_off = facial_offset((0.08, 0.03, 0.0))
+    ear_r_off = facial_offset((-0.08, 0.03, 0.0))
     nose_pos = np.array([head_m[12] + head_fwd[0], head_m[13] + head_fwd[1], head_m[14] + head_fwd[2]])
     ear_l_pos = np.array([head_m[12] + ear_l_off[0], head_m[13] + ear_l_off[1], head_m[14] + ear_l_off[2]])
     ear_r_pos = np.array([head_m[12] + ear_r_off[0], head_m[13] + ear_r_off[1], head_m[14] + ear_r_off[2]])

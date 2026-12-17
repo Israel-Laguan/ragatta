@@ -22,10 +22,10 @@
   "provenance": {
     "mpfb-base-body": { "author": "MakeHuman / MPFB2", "sourceUrl": "https://static.makehumancommunity.org/mpfb.html", "version": "2.0", "license": "CC0-1.0" },
     "mpfb-face-a": { "author": "MakeHuman / MPFB2", "sourceUrl": "https://static.makehumancommunity.org/mpfb.html", "version": "2.0", "license": "CC0-1.0" },
-    "mpfb-jacket-a": { "author": "MakeHuman / MPFB2", "sourceUrl": "https://static.makehumancommunity.org/mpfb.html", "version": "2.0", "license": "CC0-1.0" },
-    "mpfb-jeans-a": { "author": "MakeHuman / MPFB2", "sourceUrl": "https://static.makehumancommunity.org/mpfb.html", "version": "2.0", "license": "CC0-1.0" },
-    "hair-short": { "author": "MakeHuman / MPFB2", "sourceUrl": "https://static.makehumancommunity.org/mpfb.html", "version": "2.0", "license": "CC0-1.0" },
-    "glasses": { "author": "MakeHuman / MPFB2", "sourceUrl": "https://static.makehumancommunity.org/mpfb.html", "version": "2.0", "license": "CC0-1.0" },
-    "baton": { "author": "MakeHuman / MPFB2", "sourceUrl": "https://static.makehumancommunity.org/mpfb.html", "version": "2.0", "license": "CC0-1.0" }
+    "mpfb-jacket-a": { "author": "TBD (community asset)", "sourceUrl": "TBD", "version": "TBD", "license": "PENDING-VERIFICATION" },
+    "mpfb-jeans-a": { "author": "TBD (community asset)", "sourceUrl": "TBD", "version": "TBD", "license": "PENDING-VERIFICATION" },
+    "hair-short": { "author": "TBD (community asset)", "sourceUrl": "TBD", "version": "TBD", "license": "PENDING-VERIFICATION" },
+    "glasses": { "author": "TBD (community asset)", "sourceUrl": "TBD", "version": "TBD", "license": "PENDING-VERIFICATION" },
+    "baton": { "author": "TBD (community asset)", "sourceUrl": "TBD", "version": "TBD", "license": "PENDING-VERIFICATION" }
   }
 }

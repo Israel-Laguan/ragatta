@@ -260,7 +260,7 @@ def rtmw3d_to_canonical(person: dict, min_conf: float = 0.45) -> dict:
         head_fwd = vec_norm(vec_sub(spt(0), ear_mid))
         head_fwd_local = quat_rotate(quat_conj(q_spine), head_fwd)
         # Compute full-range yaw from XZ (+Y right-handed), and pitch from eyes-to-ears
-        yaw_rad = math.atan2(-head_fwd_local[0], head_fwd_local[2])
+        yaw_rad = math.atan2(head_fwd_local[0], head_fwd_local[2])
         if ok(1, 2):
             eye_mid = vec_scale(vec_add(spt(1), spt(2)), 0.5)
             eye_vec = vec_norm(vec_sub(eye_mid, ear_mid))
@@ -398,15 +398,13 @@ def load_glb_skeleton(glb_path: Path, reset_to_bind_pose: bool = True):
                 top = cur
         return top
 
+    use_ibm = reset_to_bind_pose and "inverseBindMatrices" in skin
     bind_globals = {}
-    if reset_to_bind_pose:
-        if "inverseBindMatrices" in skin:
-            acc = gltf["accessors"][skin["inverseBindMatrices"]]
-            bv = gltf["bufferViews"][acc["bufferView"]]
-            offset = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
-            ibms = [list(struct.unpack_from("<16f", bin_data, offset + i * 64)) for i in range(len(joints))]
-        else:
-            ibms = [mat4_identity() for _ in joints]
+    if use_ibm:
+        acc = gltf["accessors"][skin["inverseBindMatrices"]]
+        bv = gltf["bufferViews"][acc["bufferView"]]
+        offset = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+        ibms = [list(struct.unpack_from("<16f", bin_data, offset + i * 64)) for i in range(len(joints))]
         for j, ibm in zip(joints, ibms):
             root = root_of(j)
             frame = raw_global(parents[root]) if root in parents else mat4_identity()
@@ -423,7 +421,7 @@ def load_glb_skeleton(glb_path: Path, reset_to_bind_pose: bool = True):
 
     bind_locals = {}
     for j in joints:
-        if reset_to_bind_pose:
+        if use_ibm:
             p_glob = resolved_global(parents[j]) if j in parents else mat4_identity()
             bind_locals[j] = mat4_mul(mat4_inverse(p_glob), bind_globals[j])
         else:

@@ -33,15 +33,14 @@ def frame_camera_to_reference(ref_doc, ref_person_idx, rig_neck_y=1.42, rig_th=0
 
     tan_half = (sensor_h_mm * 0.5) / focal_mm
     vis_h = rig_th / ref_th_frac
+    # Ensure top of head (rig_neck_y + 0.36m) stays inside top 8% of viewport (<= target_y + 0.42 * vis_h)
+    if neck_v > 0.08:
+        vis_h = max(vis_h, 0.36 / (neck_v - 0.08))
     vis_w = vis_h * (out_w / out_h)
     target_x = -(neck_u - 0.5) * vis_w
     target_y = rig_neck_y + (neck_v - 0.5) * vis_h
-    # Ensure top of head (rig_neck_y + 0.36m) stays inside top 8% of viewport, then recompute target
-    if rig_neck_y + 0.36 > target_y + 0.42 * vis_h:
-        vis_h = (rig_neck_y + 0.36 - (rig_neck_y + (neck_v - 0.5) * vis_h)) / 0.42
-        vis_w = vis_h * (out_w / out_h)
-        target_x = -(neck_u - 0.5) * vis_w
-        target_y = rig_neck_y + (neck_v - 0.5) * vis_h
+    if neck_v <= 0.08:
+        target_y = max(target_y, rig_neck_y + 0.36 - 0.42 * vis_h)
     dist = vis_h / (2.0 * tan_half)
     return {
         "id": "cam",
@@ -62,11 +61,15 @@ def main():
     args = parser.parse_args()
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
+    ref_dir = args.out_dir / "reference"
+    iter_dir = args.out_dir / "iterations"
+    ref_dir.mkdir(parents=True, exist_ok=True)
+    iter_dir.mkdir(parents=True, exist_ok=True)
     stem = args.ref_image.stem
 
     # 1. Extract RTMW3D on reference image
-    run([str(args.venv_py), "spikes/s013-pose-retarget/extract_rtmw3d.py", str(args.ref_image), "--out-dir", str(args.out_dir)])
-    ref_json = args.out_dir / f"{stem}.rtmw3d.json"
+    run([str(args.venv_py), "spikes/s013-pose-retarget/extract_rtmw3d.py", str(args.ref_image), "--out-dir", str(ref_dir)])
+    ref_json = ref_dir / f"{stem}.rtmw3d.json"
     ref_doc = json.loads(ref_json.read_text())
 
     # Pick largest/highest-confidence foreground person
@@ -140,10 +143,10 @@ def main():
         lib_path.write_text(json.dumps(lib, indent=2))
         scene["placements"]["hero"]["transform"]["rot"][1] = yaw_rad
         scene_path.write_text(json.dumps(scene, indent=2))
-        png = args.out_dir / f"{tag}.png"
+        png = iter_dir / f"{tag}.png"
         run(["cargo", "run", "-q", "-p", "ragatta-cli", "--", "photo", "--library", str(lib_path), "--scene", str(scene_path), "--cut", "SHOT", "--out", str(png), "--width", "960", "--height", "404"])
-        run([str(args.venv_py), "spikes/s013-pose-retarget/extract_rtmw3d.py", str(png), "--out-dir", str(args.out_dir)])
-        diff = json.loads(run([sys.executable, "spikes/s013-pose-retarget/retarget.py", "--diff", str(ref_json), str(ref_person), str(args.out_dir / f"{tag}.rtmw3d.json"), "auto"]))
+        run([str(args.venv_py), "spikes/s013-pose-retarget/extract_rtmw3d.py", str(png), "--out-dir", str(iter_dir)])
+        diff = json.loads(run([sys.executable, "spikes/s013-pose-retarget/retarget.py", "--diff", str(ref_json), str(ref_person), str(iter_dir / f"{tag}.rtmw3d.json"), "auto"]))
         return png, diff
 
     png1, diff1 = render_and_diff("iter1", ik["rootYawRad"], ik["boneOverrides"])
@@ -193,9 +196,9 @@ cv2.imwrite(out_path, np.vstack(rows))
     run([
         str(args.venv_py), "-c", comp_script, str(comp_out),
         f"1. Reference ({args.ref_image.name})", str(args.ref_image),
-        "2. RTMW3D Overlay on Reference", str(args.out_dir / f"{stem}.overlay.png"),
+        "2. RTMW3D Overlay on Reference", str(ref_dir / f"{stem}.overlay.png"),
         f"3. Ragatta ({best_tag}: meanDist={best_diff['meanDistTh']}th, PCK={best_diff['pck015Th']}%)", str(best_png),
-        "4. Closed-Loop RTMW3D Overlay on Ragatta Render", str(args.out_dir / f"{best_tag}.overlay.png"),
+        "4. Closed-Loop RTMW3D Overlay on Ragatta Render", str(iter_dir / f"{best_tag}.overlay.png"),
     ])
     print("Wrote", comp_out)
 
