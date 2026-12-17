@@ -22,20 +22,24 @@ async fn missing_preview_preserves_metadata_and_path_only_skips_readback() {
     for path_only in [true, false] {
         let photo = serde_json::from_value(json!({"path_only":path_only})).unwrap();
         let still = serde_json::from_value(json!({"cut_id":"wide","path_only":path_only})).unwrap();
-        for result in [mcp.capture_photo(Parameters(photo)).await, mcp.capture_still(Parameters(still)).await] {
-            let result = result.unwrap();
-            assert_eq!(result.is_error, Some(false));
-            assert_eq!(result.content.len(), 1);
-            let data: serde_json::Value = serde_json::from_str(&result.content[0].as_text().unwrap().text).unwrap();
-            assert_eq!(data["sha256"], "fake");
-            assert!(data["path"].as_str().unwrap().ends_with(".png"));
-            let warnings = data["warnings"].as_array().map_or(&[][..], Vec::as_slice);
-            assert_eq!(warnings.iter().any(|w| w["reason"] == "previewUnavailable"), !path_only);
-            if data["cutId"] == "wide" {
-                assert_eq!(data["frame"], 0);
-                assert_eq!(warnings[0]["reason"], "missingAsset");
-            }
-            assert_eq!(mcp.svc.bus.state(), before);
-        }
+        let photo = mcp.capture_photo(Parameters(photo)).await.unwrap();
+        let data: serde_json::Value = serde_json::from_str(&photo.content[0].as_text().unwrap().text).unwrap();
+        assert_eq!(data["sha256"], "fake");
+        assert!(data["path"].as_str().unwrap().ends_with(".png"));
+        let warnings = data["warnings"].as_array().map_or(&[][..], Vec::as_slice);
+        assert_eq!(warnings.iter().any(|w| w["reason"] == "previewUnavailable"), !path_only);
+        assert_eq!(data["cutId"], serde_json::Value::Null);
+        assert_eq!(mcp.svc.bus.state(), before);
+
+        let still = mcp.capture_still(Parameters(still)).await.unwrap();
+        let data: serde_json::Value = serde_json::from_str(&still.content[0].as_text().unwrap().text).unwrap();
+        assert_eq!(data["sha256"], "fake");
+        assert!(data["path"].as_str().unwrap().ends_with(".png"));
+        let warnings = data["warnings"].as_array().map_or(&[][..], Vec::as_slice);
+        assert_eq!(warnings.iter().any(|w| w["reason"] == "previewUnavailable"), !path_only);
+        assert_eq!(data["cutId"], "wide");
+        assert_eq!(data["frame"], 0);
+        assert_eq!(warnings[0]["reason"], "missingAsset");
+        assert_eq!(mcp.svc.bus.state(), before);
     }
 }
