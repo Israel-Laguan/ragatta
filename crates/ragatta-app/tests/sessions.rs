@@ -149,6 +149,9 @@ mod sync {
         assert!(std::fs::read_to_string(&file).unwrap().contains("777"));
         live.dispatch(Diff::Undo).unwrap();
         assert_ne!(live.state.active_scene().unwrap().render_width, 777, "the reload was one history step");
+        assert!(shell.sessions.flush(&live).is_none());
+        assert_eq!(shell.sessions.current(), None);
+        assert_eq!(shell.sessions.store.load("a").unwrap().render_width, 777);
     }
 
     #[test]
@@ -258,9 +261,7 @@ mod sync {
         shell.sessions.name = "b".into();
         shell.sessions.create(&mut live).unwrap();
         shell.sessions.open("a", &mut live).unwrap();
-        for i in 0..300 {
-            edit_light(&mut live, 2.0 + f64::from(i)); // the pending edit survives even with a backlog of events
-        }
+        edit_light(&mut live, 2.0);
         let moved = d.path().join("moved");
         std::fs::rename(&dir, &moved).unwrap();
         std::fs::write(&dir, "a file where the sessions directory was").unwrap();

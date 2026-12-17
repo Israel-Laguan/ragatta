@@ -24,10 +24,10 @@ impl From<SessionError> for ApiError {
     }
 }
 
-/// The current session and, when it was opened with a LoadScene, its undo boundary.
+/// The latest successful session load or reload sets the undo boundary.
 pub(super) struct Attached {
     sync: SessionSync,
-    opening: Option<UndoWatch>,
+    load_watch: Option<UndoWatch>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -48,7 +48,7 @@ impl Service {
     /// `scene` is what the session's file holds, `stamp` its mtime from before it was read; call after the scene is loaded.
     fn attach(&self, name: &str, scene: SceneDoc, stamp: Option<std::time::SystemTime>) {
         let sync = SessionSync::new(self.sessions.clone(), name, scene, Instant::now()).stamped(stamp);
-        *self.sync.lock().unwrap() = Some(Attached { sync, opening: self.bus.watch_undo() });
+        *self.sync.lock().unwrap() = Some(Attached { sync, load_watch: self.bus.watch_undo() });
     }
 
     fn saved(&self, done: &Synced) {
@@ -57,9 +57,9 @@ impl Service {
         }
     }
 
-    /// Skip all writes to the session once undo has crossed its opening load.
+    /// Skip all writes to the session once undo has crossed its load boundary.
     fn detach_if_undone(&self, attached: &mut Option<Attached>) {
-        if attached.as_ref().and_then(|a| a.opening.as_ref()).is_some_and(UndoWatch::was_undone) {
+        if attached.as_ref().and_then(|a| a.load_watch.as_ref()).is_some_and(UndoWatch::was_undone) {
             *attached = None;
             self.bus.log.push("info", "session detached", json!({ "reason": "its load was undone" }));
         }
@@ -128,10 +128,10 @@ impl Service {
             Some(current) => current.sync.save(scene)?,
             None => {
                 let written = self.sessions.save(&name, scene)?;
-                // Saving under a new name keeps the same opening load, if any.
-                let opening = guard.take().and_then(|old| old.opening);
+                // Saving under a new name keeps the same load boundary, if any.
+                let load_watch = guard.take().and_then(|old| old.load_watch);
                 let sync = SessionSync::new(self.sessions.clone(), &name, scene.clone(), Instant::now()).stamped(Some(written));
-                *guard = Some(Attached { sync, opening });
+                *guard = Some(Attached { sync, load_watch });
                 Synced::Saved { path: self.sessions.path(&name)?, conflict: None }
             }
         };
@@ -171,6 +171,7 @@ impl Service {
                     Ok(_) => {
                         if let Some(a) = self.sync.lock().unwrap().as_mut() {
                             a.sync.reloaded(&doc);
+                            a.load_watch = self.bus.watch_undo();
                         }
                         self.bus.announce_reloaded(path.display().to_string());
                     }

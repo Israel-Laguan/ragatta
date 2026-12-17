@@ -13,10 +13,10 @@ use std::time::{Duration, Instant, SystemTime};
 /// How long the menu's session list is reused before the directory is read again.
 const LIST_TTL: Duration = Duration::from_millis(500);
 
-/// The current session and, when it was opened with a LoadScene, its undo boundary.
+/// The latest successful session load or reload sets the undo boundary.
 struct Attached {
     sync: SessionSync,
-    opening: Option<UndoWatch>,
+    load_watch: Option<UndoWatch>,
 }
 
 /// The sessions directory, the current session's sync state, and the name typed into the menu.
@@ -56,9 +56,9 @@ impl Sessions {
         self.attach(name, scene, stamp, None);
     }
 
-    /// Skip all writes to the session once undo has crossed its opening load.
+    /// Skip all writes to the session once undo has crossed its load boundary.
     fn detach_if_undone(&mut self) -> bool {
-        let undone = self.attached.as_ref().and_then(|a| a.opening.as_ref()).is_some_and(UndoWatch::was_undone);
+        let undone = self.attached.as_ref().and_then(|a| a.load_watch.as_ref()).is_some_and(UndoWatch::was_undone);
         if undone {
             self.detach();
         }
@@ -91,9 +91,9 @@ impl Sessions {
         if name.is_empty() { Err("type a session name first".into()) } else { Ok(name) }
     }
 
-    fn attach(&mut self, name: &str, scene: SceneDoc, stamp: Option<SystemTime>, opening: Option<UndoWatch>) {
+    fn attach(&mut self, name: &str, scene: SceneDoc, stamp: Option<SystemTime>, load_watch: Option<UndoWatch>) {
         let sync = SessionSync::new(self.store.clone(), name, scene, Instant::now()).stamped(stamp);
-        self.attached = Some(Attached { sync, opening });
+        self.attached = Some(Attached { sync, load_watch });
         self.listing = None;
     }
 
@@ -145,9 +145,9 @@ impl Sessions {
             Some(current) => current.sync.save(scene).map_err(|e| e.to_string())?,
             None => {
                 let written = self.store.create(&name, scene).map_err(|e| e.to_string())?;
-                // Saving under a new name keeps the same opening load, if any.
-                let opening = self.attached.take().and_then(|old| old.opening);
-                self.attach(&name, scene.clone(), Some(written), opening);
+                // Saving under a new name keeps the same load boundary, if any.
+                let load_watch = self.attached.take().and_then(|old| old.load_watch);
+                self.attach(&name, scene.clone(), Some(written), load_watch);
                 Synced::Saved { path: self.store.path(&name).map_err(|e| e.to_string())?, conflict: None }
             }
         };
@@ -182,6 +182,7 @@ impl Sessions {
                     Ok(()) => {
                         if let Some(a) = self.attached.as_mut() {
                             a.sync.reloaded(&doc);
+                            a.load_watch = live.watch_undo();
                         }
                         live.announce_reloaded(path.display().to_string());
                         Ok(format!("Session {name} reloaded: the file changed outside"))

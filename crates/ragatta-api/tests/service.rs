@@ -428,6 +428,10 @@ mod sync {
         assert_eq!(f.file(), on_disk);
         f.svc.dispatch(Diff::Undo).unwrap();
         assert_ne!(f.svc.get_scene().unwrap()["scene"]["renderWidth"], 777, "the reload was one history step");
+        f.svc.sync_tick(f.at(6.1));
+        f.svc.sync_tick(f.at(8.0));
+        assert!(f.svc.list_sessions().unwrap()["current"].is_null());
+        assert_eq!(f.file(), on_disk, "undo must preserve the outside edit");
     }
 
     #[test]

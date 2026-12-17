@@ -158,9 +158,26 @@ mod tests {
         let mut sessions = Sessions::new(store);
         let args = Args { library: vec![], scene: None, session: Some("a".into()), sessions_dir: dir.path().to_owned(), blob_dir: dir.path().join("blobs") };
         let mut live = LiveScene::new(load(&args, &mut sessions).unwrap());
-        assert!(sessions.tick(&mut live, std::time::Instant::now()).is_none());
+        let now = std::time::Instant::now();
+        let debounce = ragatta_session::watch::DEBOUNCE;
+        assert!(sessions.tick(&mut live, now).is_none());
+        live.dispatch(Diff::Undo).unwrap(); // empty history at startup
+        assert!(sessions.tick(&mut live, now).is_none());
+        assert_eq!(sessions.current(), Some("a"));
+
+        let light = serde_json::from_value(serde_json::json!({
+            "id": "L", "kind": "point", "colorHex": "#ffffff", "intensity": 2, "pos": [0, 1, 0]
+        }))
+        .unwrap();
+        live.dispatch(Diff::UpsertLight { scene_id: "a".into(), light }).unwrap();
+        assert!(sessions.tick(&mut live, now).is_none());
+        sessions.tick(&mut live, now + debounce).unwrap().unwrap();
+        assert!(sessions.store.load("a").unwrap().lights.contains_key("L"));
+
         live.dispatch(Diff::Undo).unwrap();
-        assert!(sessions.tick(&mut live, std::time::Instant::now()).is_none());
+        assert!(sessions.tick(&mut live, now + debounce).is_none());
+        sessions.tick(&mut live, now + debounce * 2).unwrap().unwrap();
+        assert_eq!(sessions.store.load("a").unwrap(), scene);
         assert_eq!(sessions.current(), Some("a"));
     }
 }
