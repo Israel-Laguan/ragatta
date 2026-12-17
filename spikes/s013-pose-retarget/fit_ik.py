@@ -93,14 +93,21 @@ def forward_kinematics_joints(skel, bone_map, root_pos, root_yaw_rad, overrides_
         m = world_mat(kids[0])
         return np.array([m[12], m[13], m[14]], dtype=float)
 
-    # Nose = head_pos + 0.11m along head's +Z forward (SUIT faces +Z at rot_y=0)
+    # Nose & ears = head_pos + local offsets along head's world frame (SUIT/HERO-TPOSE face +Z)
     head_name, _, _ = retarget.parse_bone_target(bone_map["head"])
     head_m = world_mat(skel["name_to_idx"][head_name])
-    head_fwd = retarget.quat_rotate(retarget.mat4_to_quat(head_m), (0.0, 0.0, 0.11))
+    head_q = retarget.mat4_to_quat(head_m)
+    head_fwd = retarget.quat_rotate(head_q, (0.0, 0.0, 0.12))
+    ear_l_off = retarget.quat_rotate(head_q, (0.08, 0.03, 0.0))
+    ear_r_off = retarget.quat_rotate(head_q, (-0.08, 0.03, 0.0))
     nose_pos = np.array([head_m[12] + head_fwd[0], head_m[13] + head_fwd[1], head_m[14] + head_fwd[2]])
+    ear_l_pos = np.array([head_m[12] + ear_l_off[0], head_m[13] + ear_l_off[1], head_m[14] + ear_l_off[2]])
+    ear_r_pos = np.array([head_m[12] + ear_r_off[0], head_m[13] + ear_r_off[1], head_m[14] + ear_r_off[2]])
 
     return {
         0: nose_pos,
+        3: ear_l_pos,
+        4: ear_r_pos,
         5: pos_of("upper_arm.L"),
         6: pos_of("upper_arm.R"),
         7: pos_of("forearm.L"),
@@ -109,6 +116,10 @@ def forward_kinematics_joints(skel, bone_map, root_pos, root_yaw_rad, overrides_
         10: pos_of("hand.R") if "hand.R" in bone_map else child_pos_of("forearm.R"),
         11: pos_of("thigh.L"),
         12: pos_of("thigh.R"),
+        13: pos_of("shin.L"),
+        14: pos_of("shin.R"),
+        15: child_pos_of("shin.L"),
+        16: child_pos_of("shin.R"),
     }
 
 
@@ -130,37 +141,93 @@ def fit_ik(skel, bone_map, root_pos, init_yaw, cam, person, min_conf=0.45):
 
     target_2d = {idx: np.array([(k2[idx][0] - rcx) / r_th, (k2[idx][1] - rcy) / r_th]) for idx in [0, 5, 6, 7, 8, 9, 10, 11, 12]}
 
-    # Depth-order signs from RTMW3D (more negative z = closer to camera)
-    sh_dz_sign = -1.0 if k3[5][2] < k3[6][2] else 1.0  # -1 if L closer than R
+    # Occlusion-based +/-yaw disambiguation: more visible side is closer to camera
+    left_vis = sc[3] + sc[5] + sc[7]
+    right_vis = sc[4] + sc[6] + sc[8]
+    if abs(left_vis - right_vis) > 0.15:
+        sh_dz_sign = -1.0 if left_vis > right_vis else 1.0
+    else:
+        sh_dz_sign = -1.0 if k3[5][2] < k3[6][2] else 1.0
     r_wr_closer = k3[10][2] < k3[6][2]
 
     # Parameter vector:
-    # [0]=root_yaw_rad, [1..3]=spine_xyz, [4..6]=head_xyz, [7..9]=upper_arm.R, [10..12]=forearm.R
-    # (occluded left arm stays in neutral standing pose if below min_conf)
-    theta = np.zeros(13, dtype=float)
+    # [0]=root_yaw_rad, [1..3]=spine, [4..6]=head, [7..9]=upper_arm.R, [10..12]=forearm.R,
+    # [13..15]=upper_arm.L, [16..18]=forearm.L, [19..21]=thigh.L, [22..24]=thigh.R, [25]=shin.L_x, [26]=shin.R_x
+    theta = np.zeros(27, dtype=float)
     theta[0] = init_yaw
 
-    lb = np.array([-math.pi * 2, -25, -15, -20, -35, -75, -20, -140, -120, -140, -140, -140, -140], dtype=float)
-    ub = np.array([math.pi * 2, 25, 15, 20, 35, 75, 20, 140, 120, 140, 140, 140, 140], dtype=float)
+    lb = np.array(
+        [-math.pi * 2, -25, -15, -20, -55, -75, -20] + [-140, -120, -140] * 4 + [-110, -45, -45] * 2 + [0.0, 0.0],
+        dtype=float,
+    )
+    ub = np.array(
+        [math.pi * 2, 25, 15, 20, 55, 75, 20] + [140, 120, 140] * 4 + [110, 45, 45] * 2 + [135.0, 135.0],
+        dtype=float,
+    )
+
+    # Auto-detect backward (-Z) knee-bend X sign for this rig
+    def detect_knee_sign(shin_bone, knee_idx, ankle_idx):
+        j_p = forward_kinematics_joints(skel, bone_map, [0, 0, 0], 0.0, {shin_bone: [30.0, 0.0, 0.0]})
+        j_m = forward_kinematics_joints(skel, bone_map, [0, 0, 0], 0.0, {shin_bone: [-30.0, 0.0, 0.0]})
+        dz_p = j_p[ankle_idx][2] - j_p[knee_idx][2]
+        dz_m = j_m[ankle_idx][2] - j_m[knee_idx][2]
+        return 1.0 if dz_p < dz_m else -1.0
+
+    knee_sign_l = detect_knee_sign("shin.L", 13, 15)
+    knee_sign_r = detect_knee_sign("shin.R", 14, 16)
 
     l_arm_ok = sc[7] >= min_conf and sc[9] >= min_conf
+    r_arm_ok = sc[8] >= min_conf and sc[10] >= min_conf
+    l_leg_ok = sc[13] >= min_conf
+    r_leg_ok = sc[14] >= min_conf
+    l_ank_ok = sc[15] >= 0.35 and l_leg_ok
+    r_ank_ok = sc[16] >= 0.35 and r_leg_ok
+
     l_arm_fallback = retarget.canonical_to_named_pose(
         skel, bone_map, {"bones": {"leftUpperArm": [0.0, 0.0, -78.0], "leftLowerArm": [0.0, 0.0, 0.0]}}
     )
+    r_arm_fallback = retarget.canonical_to_named_pose(
+        skel, bone_map, {"bones": {"rightUpperArm": [0.0, 0.0, 78.0], "rightLowerArm": [0.0, 0.0, 0.0]}}
+    )
 
     def unpack(th):
-        ov = {
-            "spine": th[1:4].tolist(),
-            "head": th[4:7].tolist(),
-            "upper_arm.R": th[7:10].tolist(),
-            "forearm.R": th[10:13].tolist(),
-        }
-        if not l_arm_ok:
+        ov = {"spine": th[1:4].tolist(), "head": th[4:7].tolist()}
+        if r_arm_ok:
+            ov["upper_arm.R"] = th[7:10].tolist()
+            ov["forearm.R"] = th[10:13].tolist()
+        else:
+            ov["upper_arm.R"] = r_arm_fallback.get("upper_arm.R", [0.0, 0.0, 78.0])
+            ov["forearm.R"] = r_arm_fallback.get("forearm.R", [0.0, 0.0, 0.0])
+        if l_arm_ok:
+            ov["upper_arm.L"] = th[13:16].tolist()
+            ov["forearm.L"] = th[16:19].tolist()
+        else:
             ov["upper_arm.L"] = l_arm_fallback.get("upper_arm.L", [0.0, 0.0, -78.0])
             ov["forearm.L"] = l_arm_fallback.get("forearm.L", [0.0, 0.0, 0.0])
+        if l_leg_ok:
+            ov["thigh.L"] = th[19:22].tolist()
+        if r_leg_ok:
+            ov["thigh.R"] = th[22:25].tolist()
+        if l_ank_ok:
+            ov["shin.L"] = [knee_sign_l * float(th[25]), 0.0, 0.0]
+        if r_ank_ok:
+            ov["shin.R"] = [knee_sign_r * float(th[26]), 0.0, 0.0]
         return float(th[0]), ov
 
-    fit_joints = [0, 5, 6, 8, 10, 11, 12] + ([7, 9] if l_arm_ok else [])
+    fit_joints = (
+        [0, 5, 6, 11, 12]
+        + ([3] if sc[3] >= min_conf else [])
+        + ([4] if sc[4] >= min_conf else [])
+        + ([8, 10] if r_arm_ok else [])
+        + ([7, 9] if l_arm_ok else [])
+        + ([13] if l_leg_ok else [])
+        + ([14] if r_leg_ok else [])
+        + ([15] if l_ank_ok else [])
+        + ([16] if r_ank_ok else [])
+    )
+    for idx in fit_joints:
+        if idx not in target_2d:
+            target_2d[idx] = np.array([(k2[idx][0] - rcx) / r_th, (k2[idx][1] - rcy) / r_th])
 
     def residual(th):
         yaw, ov = unpack(th)
@@ -174,7 +241,8 @@ def fit_ik(skel, bone_map, root_pos, init_yaw, cam, person, min_conf=0.45):
 
         res = []
         for idx in fit_joints:
-            w = float(sc[idx]) if sc[idx] >= min_conf else 0.0
+            thr = 0.35 if idx in (13, 14, 15, 16) else min_conf
+            w = float(sc[idx]) if sc[idx] >= thr else 0.0
             if w > 0.0:
                 g_uv = (uv[idx_map[idx]] - g_cx) / g_th
                 diff = (g_uv - target_2d[idx]) * w
@@ -210,7 +278,7 @@ def fit_ik(skel, bone_map, root_pos, init_yaw, cam, person, min_conf=0.45):
     lam = 1e-2
     r = residual(theta)
     cost = float(np.dot(r, r))
-    eps = np.array([1e-3] + [0.1] * 12, dtype=float)
+    eps = np.array([1e-3] + [0.1] * 26, dtype=float)
 
     for _ in range(45):
         J = np.zeros((len(r), len(theta)), dtype=float)

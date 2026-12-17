@@ -566,10 +566,89 @@ def main():
     parser.add_argument("--library", type=Path, help="Library JSON path for --asset-id lookup")
     parser.add_argument("--asset-id", type=str, help="Asset ID in --library to retarget")
     parser.add_argument("--compare", nargs=4, metavar=("REF_JSON", "REF_IDX", "RAG_JSON", "RAG_IDX"), help="Compare 2D normalized keypoint distance")
+    parser.add_argument("--diff", nargs=4, metavar=("REF_JSON", "REF_IDX", "RAG_JSON", "RAG_IDX"), help="Compute canonical pose angular diff + 2D metrics as JSON")
     parser.add_argument("--verify", action="store_true", help="Verify < 1.0 deg error on target rigs")
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parents[2]
+
+    if args.diff:
+        ref_j, ref_i, rag_j, rag_i = args.diff
+        ref_doc = json.loads(Path(ref_j).read_text())
+        rag_doc = json.loads(Path(rag_j).read_text())
+
+        def pick_fg(doc, idx_str):
+            if idx_str != "auto":
+                return doc["people"][int(idx_str)]
+            def score_p(p):
+                k = p["keypoints2d"]
+                sw = math.hypot(k[5][0] - k[6][0], k[5][1] - k[6][1])
+                return (p.get("bodyConf", 0.0) + p.get("faceConf", 0.0)) * max(1.0, sw)
+            return max(doc["people"], key=score_p)
+
+        ref_p = pick_fg(ref_doc, ref_i)
+        rag_p = pick_fg(rag_doc, rag_i)
+        ref_c = rtmw3d_to_canonical(ref_p)
+        rag_c = rtmw3d_to_canonical(rag_p)
+
+        bone_deltas = {}
+        for b in ref_c["bones"]:
+            if b in rag_c["bones"]:
+                bone_deltas[b] = [round(ref_c["bones"][b][i] - rag_c["bones"][b][i], 2) for i in range(3)]
+
+        def norm2(p):
+            k = p["keypoints2d"]
+            cx = 0.5 * (k[5][0] + k[6][0])
+            cy = 0.5 * (k[5][1] + k[6][1])
+            hx = 0.5 * (k[11][0] + k[12][0])
+            hy = 0.5 * (k[11][1] + k[12][1])
+            th = max(1.0, math.hypot(cx - hx, cy - hy))
+            sw = math.hypot(k[5][0] - k[6][0], k[5][1] - k[6][1])
+            return {idx: ((k[idx][0] - cx) / th, (k[idx][1] - cy) / th) for idx in range(17)}, sw / th
+
+        r2, r_sw_th = norm2(ref_p)
+        g2, g_sw_th = norm2(rag_p)
+        dists = []
+        for idx in range(17):
+            thr = 0.35 if idx >= 13 else 0.45
+            if ref_p["scores"][idx] >= thr and rag_p["scores"][idx] >= thr:
+                dists.append(math.hypot(r2[idx][0] - g2[idx][0], r2[idx][1] - g2[idx][1]))
+        mean_d = round(sum(dists) / max(1, len(dists)), 4)
+        pck = round(sum(1 for d in dists if d <= 0.15) / max(1, len(dists)) * 100.0, 1)
+
+        def vp_info(doc, p):
+            w = max(1.0, float(doc.get("width", 960)))
+            h = max(1.0, float(doc.get("height", 404)))
+            k = p["keypoints2d"]
+            cx = 0.5 * (k[5][0] + k[6][0])
+            cy = 0.5 * (k[5][1] + k[6][1])
+            hx = 0.5 * (k[11][0] + k[12][0])
+            hy = 0.5 * (k[11][1] + k[12][1])
+            th = max(1.0, math.hypot(cx - hx, cy - hy))
+            top_y = min(k[i][1] for i in range(5))
+            return cx / w, cy / h, th / h, top_y / h
+
+        ru, rv, r_th_f, _ = vp_info(ref_doc, ref_p)
+        gu, gv, g_th_f, g_top_f = vp_info(rag_doc, rag_p)
+
+        out = {
+            "refPerson": ref_p["personIndex"],
+            "ragPerson": rag_p["personIndex"],
+            "facingDeltaDeg": round(ref_c["facingDeg"] - rag_c["facingDeg"], 2),
+            "swToThRef": round(r_sw_th, 3),
+            "swToThRag": round(g_sw_th, 3),
+            "meanDistTh": mean_d,
+            "pck015Th": pck,
+            "viewport": {
+                "headClipped": g_top_f < 0.04,
+                "headTopFracRag": round(g_top_f, 3),
+                "scaleRatio": round(g_th_f / max(1e-4, r_th_f), 3),
+                "screenCenterErr": round(math.hypot(ru - gu, rv - gv), 3),
+            },
+            "boneDeltas": bone_deltas,
+        }
+        print(json.dumps(out, indent=2))
+        return
 
     if args.compare:
         ref_j, ref_i, rag_j, rag_i = args.compare
@@ -586,6 +665,7 @@ def main():
             (0, "nose"), (1, "eye.L"), (2, "eye.R"), (3, "ear.L"), (4, "ear.R"),
             (5, "shoulder.L"), (6, "shoulder.R"), (7, "elbow.L"), (8, "elbow.R"),
             (9, "wrist.L"), (10, "wrist.R"), (11, "hip.L"), (12, "hip.R"),
+            (13, "knee.L"), (14, "knee.R"), (15, "ankle.L"), (16, "ankle.R"),
         ]
         def norm2(p):
             k = p["keypoints2d"]
@@ -606,7 +686,8 @@ def main():
             gx, gy = g2[idx]
             d = math.hypot(rx - gx, ry - gy)
             rc, gc = ref_p["scores"][idx], rag_p["scores"][idx]
-            if rc >= 0.45 and gc >= 0.45:
+            thr = 0.35 if idx >= 13 else 0.45
+            if rc >= thr and gc >= thr:
                 dists.append(d)
             print(f"{name:12s} ({rx:+.2f}, {ry:+.2f})     ({gx:+.2f}, {gy:+.2f})     {d:10.3f} {rc:8.2f} {gc:8.2f}")
         mean_d = sum(dists) / max(1, len(dists))
