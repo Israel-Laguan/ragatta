@@ -13,3 +13,5 @@ Align ragatta-api service methods, MCP schemas, REST routes and docs/ai-api.md w
 ## Acceptance and limits
 
 Verify equivalent service, REST, stdio and HTTP behavior, isolated cut lighting, one-step clone undo, and matching HTML/PNG sheets. Re-estimate before introducing a new core Diff or expanding the scene model. Document intentional omissions. Leave inline images and cross-process sync to m6-capture. Use the recorded S-006 findings without repeating paid runs.
+
+Sample before, inside and after a light beat. Expect the static cut value outside the beat and the beat value inside. Verify the base and sibling cut remain unchanged.

@@ -15,3 +15,5 @@ Build on the pose contracts, current bone maps and the S-011 crowd_wait_poses pr
 ## Acceptance and limits
 
 Test two rigs, unchanged clip sample times, restart and reload, identical seeds and distinct variations. Check that edits cannot overwrite unrelated library entries. Keep model training and modular character import outside this PR.
+
+Reorder the crowd and verify each placement ID retains its seeded variation.

@@ -16,7 +16,8 @@ bend test. This recommendation has not been tested with imported packs.
 For CC0 packs, modification and redistribution are permitted under the
 dedication. Keep source URL, version, author and license evidence for each
 mesh and texture. Exclude unknown terms. The two [test models](../../assets/test/ATTRIBUTION.md)
-retain CC BY 4.0 attribution and serve only as mapping fixtures here.
+retain CC BY 4.0 attribution. RiggedFigure has a calibrated limb map.
+CesiumMan tests textures and provides an uncalibrated joint chain.
 
 ## Proposed assembly
 

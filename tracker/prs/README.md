@@ -1,7 +1,7 @@
 # PR plans
 
 One row per PR: which tracker items it carries. Items stay the source of truth in `items.json` (edit them with `tracker.py` only).
-A plan file (items, order, file estimate) lives here only while its PR is planned or open; it is deleted when the PR is done (git history keeps it).
+A plan file (items, order, file estimate) lives here only while its PR is planned or open; stage deletion and the PR link in the final closeout commit so they land on main with the merge.
 
 **Sizing rule:** aim for 25-100 files and at most 1000 changed lines per PR (additions + deletions, including mechanical files such as tracker, lockfiles and generated files). Below 25, fold in the next items rather than opening a small PR. Over 100 files or 1000 lines, split at an item boundary and report the exact size; do not exceed the cap.
 
@@ -17,7 +17,7 @@ A plan file (items, order, file estimate) lives here only while its PR is planne
 | #8 | m5-scene-groups | M-005: T-044, F-017, F-018, T-045, F-019, F-020 | merged 2026-12-15 |
 | #9 | s-009-yaml-scenes | S-009 decision, S-011 results, B-016, B-014, B-017, T-051, T-049, T-050, T-048, T-054, T-053, T-052, B-018, B-019 (B-015 not reproduced, guard test only) | merged 2026-12-16 |
 | [#10](https://github.com/Israel-Laguan/ragatta/pull/10) | m6-sessions | F-021, F-022 | merged 2026-12-16. 35 files, 2,537 changed lines (+2,330 / −207). Owner waived the line cap for #10 only. |
-| [#11](https://github.com/Israel-Laguan/ragatta/pull/11) | m6-authoring | S-014, S-013, S-015 | 2026-12-17. T-068 and T-069 remain open for S-012. |
+| [#11](https://github.com/Israel-Laguan/ragatta/pull/11) | m6-authoring | S-014, S-013, S-015 | Closeout prepared 2026-12-17. T-068 and T-069 remain open for S-012. |
 
 ## Planned PRs
 
@@ -46,7 +46,7 @@ Estimates include tests, docs and mechanical changes. Each row owns its listed i
 
 - Bundle small groups with compatible adjacent items in dependency order. Recalculate unique files and additions plus deletions before opening. If the bundle exceeds either cap, split at an item boundary and report the measured size. Keep a group planned if no compatible bundle fits.
 - For code changes, run Cargo formatting checks, workspace Clippy across all targets with warnings denied, and workspace tests before committing. Update API documentation and transport tests with each changed tool. Use recorded spike evidence unless a retest specifically requires an authorized run.
-- Update item statuses and record evidence through `tracker.py`. On merge, replace the plan link with the merged PR and remove the completed plan. Preserve any unfinished items in the planned list.
+- Update item statuses and record evidence through `tracker.py`. Mark delivered items done when ready for merge. In the closeout commit replace the plan link with the PR number and remove the completed plan. Preserve any unfinished items in the planned list.
 - Keep S-010 and S-012 blocked until their respective gates pass. If research leaves a required capability missing, add an implementation item to M-006 and link it to the dependent retest.
 - Close M-006 only after all required children and both retests are complete. At closeout, a reproduced B-015 blocks closure. If still unconfirmed, record the review and run `python3 tracker/tracker.py milestone B-015 -` to retain it in backlog. T-043 remains an independent task bundled with visual work.
 - Start M-007 only after M-006 closes.

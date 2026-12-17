@@ -10,4 +10,4 @@ Use [the S-010 procedure](../../docs/spikes/010-mcp-composition-retest.md). Keep
 
 ## Acceptance and limits
 
-Record client and transport, tool calls, retries, limitations and independent PNG/hash checks against the S-006 baseline. Use only authorized clients and assets. Exclude credentials and raw paid-run artifacts. Scripted T-046 evidence alone cannot pass this spike. File gaps before closing.
+Record client and transport, tool calls, retries, limitations and PNG dimensions and each file’s recomputed SHA-256 against its own reported hash. Compare workflow friction with S-006. Use only authorized clients and assets. Exclude credentials and raw paid-run artifacts. Scripted T-046 evidence alone cannot pass this spike. File gaps before closing.

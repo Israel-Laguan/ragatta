@@ -25,8 +25,10 @@ Record guessed depth as uncertain. Never treat pixel coordinates as metres.
    labels to semantic names. Center at the hip midpoint and align torso axes.
    Require manual alignment when the hips or torso are hidden.
 2. Fit shoulder-to-elbow and elbow-to-wrist directions using target bone
-   lengths. Convert desired world rotations into the parent frame and remove
-   bind rotation. Preserve existing twist where points cannot determine it.
+   lengths. Convert desired world rotations into the parent frame and compute
+   the local delta as inverse(base) × desired. Use the evaluated clip rotation
+   at the reference time for animated bones and the rest rotation otherwise.
+   A fixed delta follows a playing clip and only hits the target at that sample. Preserve existing twist where points cannot determine it.
    Skip uncertain segments and coincident endpoints. Clamp unreachable goals.
 3. Encode local XYZ degrees for boneOverrides, accounting for boneMap axis
    permutations and signs exactly once. Placement rotations use radians.
@@ -38,7 +40,7 @@ Record guessed depth as uncertain. Never treat pixel coordinates as metres.
 Inspected both skin joint lists and child links in the [fixtures](../../assets/test/ATTRIBUTION.md).
 The examples map shoulder, elbow and wrist to successive right-arm nodes.
 
-- [RiggedFigure](figure.map.json) already maps upper_arm.R and forearm.R
+- [RiggedFigure](figure.map.json) uses the [fixture library](../../assets/test/test-library.json) to map upper_arm.R and forearm.R
   with inverted X. Use these aliases for edits and the wrist as an endpoint.
 - [CesiumMan](cesium.map.json) has an empty boneMap. The node chain exists,
   but local axes remain uncalibrated. Do not copy the first rig's Euler values.

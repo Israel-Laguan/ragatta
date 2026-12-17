@@ -13,3 +13,5 @@ Extend the core placement model, runtime bone evaluation and MCP tools using cal
 ## Acceptance and limits
 
 Verify prop alignment against reported hand coordinates and target direction across two frames. Cover missing joints, cycles, unreachable targets and undo. Require working bone transforms first. Exclude full-body motion synthesis.
+
+Check hand attachment separately under body rotation, pose overrides and clip playback. Verify head and neck lookAt and limb aimAt for point and moving bone targets with body facing unchanged.

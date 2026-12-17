@@ -13,3 +13,5 @@ Extend core beat and camera evaluation plus MCP authoring after the static compo
 ## Acceptance and limits
 
 Compare two cameras on the same action at start, midpoint and end, including a curved path. Verify deterministic random access, missing references and compatibility with inline beats. Exclude unrelated timeline editing.
+
+Reference one shared beat from both cuts. Edit it once and verify both change after reload while each camera and local timing remain independent.
