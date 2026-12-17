@@ -1,6 +1,15 @@
-# PR plan: m6-sessions (planned)
+# PR plan: m6-sessions (ready, no PR yet)
 
 Sessions for both frontends: a scene manifest stored as a named session under `.ragatta/sessions/` (or `--sessions-dir`), chosen by the app (`File > Sessions`) and by `ragatta-api` (`--session <name>` plus MCP/REST tools). Autosave and outside-change reload follow the same `Diff` bus as any human or AI edit.
+
+**2026-12-16, built:** `F-021` and `F-022` are implemented on `m6-sessions`, one commit per item. The store is the new `ragatta-session` crate (owner-approved, no external dependencies). Re-estimated against the current crates, both items together came to about 1350-1450 changed lines, so the owner **explicitly waived the 1000-line cap for this PR** (the README says to split at an item boundary otherwise). Actual size against `main`: see the table below. Gates 2-4 hold and are covered by tests; semantics decided with the owner: names `[A-Za-z0-9_-]{1,64}`, no auto-opened session without `--session`, `--session` and `--scene` together is an error, `new`/`duplicate` never replace, `save_session` replaces. Added during the build: loading a scene by path (`load_scene`, the app's path Open) detaches the session so it is never autosaved over; the app gets a new `File` menu.
+
+| Commit | Item | Files | Changed lines |
+|---|---|---:|---:|
+| `69437bf` | F-021 | 20 | 737 |
+| `0ec1368` | F-022 | 16 | 771 |
+| mechanical (`items.json`, `BOARD.md`, README, this file) | | 4 | ~60 |
+| **Total against `main`** (shared files counted once) | | **28** | **1475** |
 
 **2026-12-15:** `S-009` was closed as JSON-only (see `docs/spikes/009-yaml-scene-definitions.md`) and removed from this PR, along with its YAML dependency gate. Sessions are JSON manifests. The estimates below still include the removed item; re-estimate before building.
 

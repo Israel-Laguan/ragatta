@@ -15,7 +15,7 @@ A plan file (items, order, file estimate) lives here only while its PR is planne
 | #6 | m4-boxes-character | F-010, T-041, T-042, T-034, T-039, T-040 | merged 2026-11-30 |
 | #7 | m3-app-shell | M-004 close-out, all of M-003 (F-011..F-016) | merged 2026-12-01 |
 | #8 | m5-scene-groups | M-005: T-044, F-017, F-018, T-045, F-019, F-020 | ready |
-| [—](pr-m6-sessions.md) | m6-sessions | F-021, F-022 (S-009 closed: JSON-only) | planned (after #8) |
+| [—](pr-m6-sessions.md) | m6-sessions | F-021, F-022 (S-009 closed: JSON-only) | ready, no PR yet (owner waived the 1000-line cap for this PR) |
 | [—](pr-m6-ai-api.md) | m6-ai-api | F-023, F-024, T-046, B-012 (from completed S-006) | planned (after m6-sessions) |
 | [—](pr-m6-visual.md) | m6-visual | T-043, S-007, S-008; closes M-006 | planned (after #8; independent) |
 | [—](pr-m6-stress-fixes.md) | s-009-yaml-scenes | S-009 decision, S-011 results (docs, spikes/s011-matrix-stress) | implemented on s-009-yaml-scenes (library.json is gitignored and generated) |
