@@ -1344,7 +1344,7 @@
     {
       "id": "S-010",
       "type": "spike",
-      "title": "Real-agent MCP composition retest: three forest cuts, previews and save/reopen (waiting for F-023, F-024, F-029 through F-034, T-046, B-012 and B-013)",
+      "title": "Real-agent MCP composition retest: three forest cuts, previews and save/reopen (waiting for F-024, F-029 through F-034, T-046 and B-013)",
       "status": "blocked",
       "milestone": "M-006",
       "notes": [
@@ -1352,7 +1352,7 @@
         "2026-12-16: F-021 and F-022 merged in #10. Recheck all 13 prerequisites in docs/spikes/010-mcp-composition-retest.md before unblocking. T-046 alone does not establish real-agent coverage."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-16"
+      "updated": "2026-12-17"
     },
     {
       "id": "T-047",
