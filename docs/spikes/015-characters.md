@@ -31,3 +31,10 @@ Inspecting three Sketchfab character glTFs in `input/sketchfab/` confirmed why a
 ## Canonical Bone Crosswalk (S-013 ↔ VRM 1.0)
 
 `pelvis` (`hips`), `spine` (`spine`), `chest` (`chest`), `neck` (`neck`), `head` (`head`), `upper_arm.{L,R}` (`{left,right}UpperArm`), `forearm.{L,R}` (`{left,right}LowerArm`), `hand.{L,R}` (`{left,right}Hand`), `thigh.{L,R}` (`{left,right}UpperLeg`), `shin.{L,R}` (`{left,right}LowerLeg`), `foot.{L,R}` (`{left,right}Foot`).
+
+## Real CC0 Asset Check (Quaternius, `CC0-1.0`)
+
+Inspected and rendered real CC0-1.0 Quaternius GLBs from `codepawl/quaternius-glb` (`Animated-Human.glb`, `Cleric.glb`, `Monk.glb`, `renders/s015-quaternius/quaternius-check.png`):
+
+- **Skeleton & IBM compatibility:** `Cleric.glb` (4 meshes) and `Monk.glb` (2 meshes) share **32/32 identical joint names** with **`0.000000` max `inverseBindMatrices` difference**, confirming that `rebind_skinned_mesh` IBM validation passes cleanly on real CC0 pack variants. Both load and pose cleanly in `ragatta-cli photo` with `resetToBindPose: true`.
+- **Material separation:** All three Quaternius GLBs use **1 single material** (`Cleric_Texture`, `Monk_Texture`, `Texture`), so `materialOverrides` tints skin and clothing together. This confirms that `T-069` must require separate `skin`, `hair`, `top`, and `bottom` material slots (e.g. via MPFB2 Blender export).
