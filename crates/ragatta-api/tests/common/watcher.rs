@@ -12,7 +12,7 @@ fn capture(client: &mut Client) -> String {
     hash
 }
 
-fn cold_run() -> (Value, String) {
+fn session_run(check_pixels: bool) -> (Value, Option<String>) {
     let root = tempfile::tempdir().unwrap();
     let sessions = root.path().join("sessions");
     let mut editor = Client::new(&root.path().join("editor"), &sessions);
@@ -24,7 +24,7 @@ fn cold_run() -> (Value, String) {
     let baseline = watcher.call("get_scene", json!({}));
     assert_eq!(baseline, editor.call("get_scene", json!({})));
     assert_eq!(baseline["scene"]["placements"]["actor"]["visible"], true);
-    let original = capture(&mut watcher);
+    let original = check_pixels.then(|| capture(&mut watcher));
 
     // Let the editor autosave. The watcher must reload without a second open.
     editor.call("update_placement", json!({"id":"actor","visible":false}));
@@ -44,15 +44,21 @@ fn cold_run() -> (Value, String) {
         assert!(Instant::now() < deadline, "watcher did not converge: disk={saved:?}, watcher={observed}, editor={expected}");
     }
     assert_eq!(watcher.call("list_sessions", json!({}))["current"], "live");
+    let Some(original) = original else { return (expected, None) };
     let hash = capture(&mut watcher);
     assert_ne!(hash, original, "the edited placement must affect the pixels");
     assert_eq!(hash, capture(&mut editor));
     eprintln!("Reloaded live session, llvmpipe SHA-256 {hash}");
-    (expected, hash)
+    (expected, Some(hash))
+}
+
+#[test]
+fn mcp_session_watcher_reloads() {
+    session_run(false);
 }
 
 #[test]
 #[ignore = "explicit local llvmpipe verification with two cold pairs of API processes"]
 fn mcp_session_watcher_cold_runs() {
-    assert_eq!(cold_run(), cold_run());
+    assert_eq!(session_run(true), session_run(true));
 }

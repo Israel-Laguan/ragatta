@@ -1140,7 +1140,8 @@
       "status": "done",
       "milestone": "M-006",
       "notes": [
-        "2026-12-17: MCP stdio and HTTP tests decoded photo and still previews, including 640×360 depth → 512×288 and 360×640 mask → 288×512. Small PNG dimensions and full-file hashes matched. path_only succeeded with a renderer that wrote no file."
+        "2026-12-17: MCP stdio and HTTP tests decoded photo and still previews, including 640×360 depth → 512×288 and 360×640 mask → 288×512. Small PNG dimensions and full-file hashes matched. path_only succeeded with a renderer that wrote no file.",
+        "2026-12-17: Owner confirmed 512 px longest edge, path_only flag, and direct base64 0.23 dependency in conversation on 2026-12-17."
       ],
       "created": "2026-11-30",
       "updated": "2026-12-17"

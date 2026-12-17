@@ -94,7 +94,7 @@ impl Service {
         if let Some((id, frame)) = &selection {
             warnings = dependency_warnings(&state);
             if let Some(cut) = scene.cuts.iter().find(|c| &c.id == id) {
-                warnings.extend(beats::path_warnings(cut, beats::PathScope::Frame(*frame)));
+                warnings.extend(beats::path_warnings(scene, cut, beats::PathScope::Frame(*frame)));
             }
         }
         let _guard = self.capture_write.lock().unwrap();
@@ -113,22 +113,30 @@ impl Service {
         })?;
         self.bus.log.push("info", "photo captured", json!({"path":result.path,"sha256":result.sha256}));
         let mut metadata = serde_json::to_value(&result).expect("serializable");
-        if let Some((id, frame)) = selection {
+        // Preview readback is optional. A saved PNG remains a successful capture.
+        let png = preview.then(|| preview_png(&result.path)).and_then(|image| match image {
+            Ok(bytes) => Some(bytes),
+            Err(error) => {
+                warnings.push(json!({"reason":"previewUnavailable","message":error.to_string()}));
+                None
+            }
+        });
+        if let Some((id, frame)) = &selection {
             metadata["cutId"] = json!(id);
             metadata["frame"] = json!(frame);
+        }
+        if selection.is_some() || !warnings.is_empty() {
             metadata["warnings"] = Value::Array(warnings);
         }
-        let png = preview.then(|| preview_png(&result.path)).transpose()?;
         Ok((metadata, png))
     }
 }
 
-fn preview_png(path: &Path) -> Result<Vec<u8>, ApiError> {
+fn preview_png(path: &Path) -> image::ImageResult<Vec<u8>> {
     const LIMIT: u32 = 512;
-    let failed = |e: image::ImageError| ApiError::new(500, "preview", e.to_string());
-    let image = image::open(path).map_err(failed)?;
+    let image = image::open(path)?;
     let small = if image.width().max(image.height()) > LIMIT { image.thumbnail(LIMIT, LIMIT) } else { image };
     let mut png = std::io::Cursor::new(Vec::new());
-    small.write_to(&mut png, image::ImageFormat::Png).map_err(failed)?;
+    small.write_to(&mut png, image::ImageFormat::Png)?;
     Ok(png.into_inner())
 }

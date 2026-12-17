@@ -51,8 +51,12 @@ impl Service {
         if id.trim().is_empty() {
             return Err(ApiError::bad("cut id is required"));
         }
-        let warnings = beats::path_warnings(&r.cut, beats::PathScope::Cut);
-        self.dispatch(Diff::UpsertCut { cut: r.cut })?;
+        let mut warnings = vec![];
+        self.dispatch_with(|state| {
+            let scene = state.active_scene().ok_or(ReconcileError::NoActiveScene)?;
+            warnings = beats::path_warnings(scene, &r.cut, beats::PathScope::Cut);
+            Ok(Diff::UpsertCut { cut: r.cut })
+        })?;
         Ok(json!({"cutId": id, "warnings": warnings}))
     }
 

@@ -796,4 +796,14 @@ fn agent_three_shot_path_replaces_local_position_before_group_composition() {
         assert_eq!(path.is_some(), (1..=12).contains(&frame));
     }
     assert_eq!(svc.bus.state(), before);
+
+    // Removing the placement leaves its anchor overrides and path in the cut.
+    svc.remove_placement("actor".into()).unwrap();
+    let cut = before.active_scene().unwrap().cuts[1].clone();
+    let saved = svc.upsert_cut(ragatta_api::service::UpsertCutReq { cut }).unwrap();
+    assert_eq!(saved["warnings"], json!([]));
+    assert_eq!(svc.list_beats("AGENT-3SHOT").unwrap()["warnings"], json!([]));
+    let req = serde_json::from_value(json!({"cut_id":"AGENT-3SHOT","frame":1})).unwrap();
+    let shot = svc.capture_still(req).unwrap();
+    assert!(shot["warnings"].as_array().unwrap().iter().all(|w| w["placementId"] != "actor"));
 }

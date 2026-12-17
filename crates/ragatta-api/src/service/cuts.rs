@@ -40,15 +40,10 @@ impl Service {
         let mut result = None;
         let mut warnings = vec![];
         self.dispatch_with(|state| {
-            let cut = state
-                .active_scene()
-                .ok_or(ReconcileError::NoActiveScene)?
-                .cuts
-                .iter()
-                .find(|c| c.id == cut_id)
-                .ok_or_else(|| ReconcileError::UnknownCut(cut_id.clone()))?;
+            let scene = state.active_scene().ok_or(ReconcileError::NoActiveScene)?;
+            let cut = scene.cuts.iter().find(|c| c.id == cut_id).ok_or_else(|| ReconcileError::UnknownCut(cut_id.clone()))?;
             if r.transform.is_some() && !r.clear {
-                warnings = path_warnings(cut, PathScope::Transform(&placement_id, anchor));
+                warnings = path_warnings(scene, cut, PathScope::Transform(&placement_id, anchor));
             }
             let current = cut.anchor(anchor).placements.get(&placement_id);
             let ovr = (!r.clear).then(|| {

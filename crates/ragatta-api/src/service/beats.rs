@@ -1,7 +1,7 @@
 //! Timeline beats of a cut: list, upsert, remove. Edits are `Diff`s, so they are validated and undoable like everything else.
 
 use super::{ApiError, ApiResult, Service};
-use ragatta_core::{CutAnchorMode, CutBeat, CutDef, Diff, KnownBeat};
+use ragatta_core::{CutAnchorMode, CutBeat, CutDef, Diff, KnownBeat, SceneDoc};
 use serde_json::{Value, json};
 
 pub(super) enum PathScope<'a> {
@@ -12,13 +12,13 @@ pub(super) enum PathScope<'a> {
 
 /// A path replaces only the interpolated local position. At an endpoint only
 /// its own anchor contributes, and a single-frame cut uses just the start.
-pub(super) fn path_warnings(cut: &CutDef, scope: PathScope<'_>) -> Vec<Value> {
+pub(super) fn path_warnings(scene: &SceneDoc, cut: &CutDef, scope: PathScope<'_>) -> Vec<Value> {
     let last = cut.duration_frames.max(1) - 1;
     let mut warnings = vec![];
     for beat in &cut.beats {
         let CutBeat::Known(KnownBeat::PlacementPath { id, placement_id, start_frame, end_frame, .. }) = beat else { continue };
         let (start, end) = (*start_frame, (*end_frame).min(last));
-        if start > end || matches!(scope, PathScope::Frame(f) if !(start..=end).contains(&f)) {
+        if !scene.placements.contains_key(placement_id) || start > end || matches!(scope, PathScope::Frame(f) if !(start..=end).contains(&f)) {
             continue;
         }
         let (first, final_frame) = match scope {
@@ -51,12 +51,11 @@ pub(super) fn path_warnings(cut: &CutDef, scope: PathScope<'_>) -> Vec<Value> {
 impl Service {
     pub fn list_beats(&self, cut_id: &str) -> ApiResult {
         let state = self.bus.state();
-        let cut = state
-            .active_scene()
-            .and_then(|s| s.cuts.iter().find(|c| c.id == cut_id))
-            .ok_or_else(|| ApiError::new(404, "unknownCut", format!("no cut `{cut_id}` in the active scene")))?;
+        let missing = || ApiError::new(404, "unknownCut", format!("no cut `{cut_id}` in the active scene"));
+        let scene = state.active_scene().ok_or_else(missing)?;
+        let cut = scene.cuts.iter().find(|c| c.id == cut_id).ok_or_else(missing)?;
         Ok(json!({"cutId":cut_id,"durationFrames":cut.duration_frames,"seed":cut.deterministic_seed,"beats":cut.beats,
-            "warnings":path_warnings(cut, PathScope::Cut)}))
+            "warnings":path_warnings(scene, cut, PathScope::Cut)}))
     }
 
     /// `beat` is the beat itself: `{kind, id, startFrame, endFrame, ...}`. The same id replaces the existing beat.

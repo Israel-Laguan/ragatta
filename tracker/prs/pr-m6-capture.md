@@ -6,7 +6,7 @@ Extend ragatta-api capture handlers and tests using the existing core frame eval
 
 ## Implementation order
 
-1. **F-024** Return a small MCP image by default. Keep the full PNG path and hash stable. Path-only requests skip reading image bytes. Use the approved 512 px longest edge, `path_only` flag and direct base64 0.23 dependency.
+1. **F-024** Return a small MCP image by default. Keep the full PNG path and hash stable. Path-only requests skip reading image bytes. Use the owner-confirmed 512 px longest edge, `path_only` flag and direct base64 0.23 dependency. The approval is recorded in F-024 tracker evidence.
 
 2. **F-031** Capture a cut anchor or explicit frame from evaluated state. Validate selection, range and dependencies. Return the cut, frame, dimensions, path and hash without switching the active cut.
 

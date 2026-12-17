@@ -12,7 +12,7 @@ impl Capturer for NoFile {
 }
 
 #[tokio::test]
-async fn path_only_skips_readback_for_both_tools() {
+async fn missing_preview_preserves_metadata_and_path_only_skips_readback() {
     let d = tempfile::tempdir().unwrap();
     let service = Service::new(NoFile, d.path().join("out"), d.path().join("blobs")).unwrap();
     let scene = serde_json::from_str(include_str!("../../../../docs/schemas/storyboard.example.json")).unwrap();
@@ -24,10 +24,17 @@ async fn path_only_skips_readback_for_both_tools() {
         let still = serde_json::from_value(json!({"cut_id":"wide","path_only":path_only})).unwrap();
         for result in [mcp.capture_photo(Parameters(photo)).await, mcp.capture_still(Parameters(still)).await] {
             let result = result.unwrap();
-            assert_eq!(result.is_error, Some(!path_only));
+            assert_eq!(result.is_error, Some(false));
             assert_eq!(result.content.len(), 1);
-            let text = &result.content[0].as_text().unwrap().text;
-            assert!(text.contains(if path_only { "fake" } else { "preview" }), "{text}");
+            let data: serde_json::Value = serde_json::from_str(&result.content[0].as_text().unwrap().text).unwrap();
+            assert_eq!(data["sha256"], "fake");
+            assert!(data["path"].as_str().unwrap().ends_with(".png"));
+            let warnings = data["warnings"].as_array().map_or(&[][..], Vec::as_slice);
+            assert_eq!(warnings.iter().any(|w| w["reason"] == "previewUnavailable"), !path_only);
+            if data["cutId"] == "wide" {
+                assert_eq!(data["frame"], 0);
+                assert_eq!(warnings[0]["reason"], "missingAsset");
+            }
             assert_eq!(mcp.svc.bus.state(), before);
         }
     }
