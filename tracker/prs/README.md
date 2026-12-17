@@ -17,6 +17,7 @@ A plan file (items, order, file estimate) lives here only while its PR is planne
 | #8 | m5-scene-groups | M-005: T-044, F-017, F-018, T-045, F-019, F-020 | merged 2026-12-15 |
 | #9 | s-009-yaml-scenes | S-009 decision, S-011 results, B-016, B-014, B-017, T-051, T-049, T-050, T-048, T-054, T-053, T-052, B-018, B-019 (B-015 not reproduced, guard test only) | merged 2026-12-16 |
 | [#10](https://github.com/Israel-Laguan/ragatta/pull/10) | m6-sessions | F-021, F-022 | merged 2026-12-16. 35 files, 2,537 changed lines (+2,330 / −207). Owner waived the line cap for #10 only. |
+| [#11](https://github.com/Israel-Laguan/ragatta/pull/11) | m6-authoring | S-014, S-013, S-015 | 2026-12-17. T-068 and T-069 remain open for S-012. |
 
 ## Planned PRs
 
@@ -24,7 +25,6 @@ Estimates include tests, docs and mechanical changes. Each row owns its listed i
 
 | Plan | Branch | Items in order | Dependencies and estimates |
 |---|---|---|---|
-| [Plan](pr-m6-authoring.md) | m6-authoring | S-014, S-013, S-015 | Planned after #10. 10–16 files, 350–500 lines. Bundle before opening. |
 | [Plan](pr-m6-ai-api.md) | m6-ai-api | F-023, B-012 | Planned after m6-authoring. 18–26 files, 700–950 lines. Bundle if below 25 files. |
 | [Plan](pr-m6-capture.md) | m6-capture | F-024, F-031, T-046 | Planned after m6-ai-api. 20–29 files, 650–900 lines. Bundle if below 25 files. |
 | [Plan](pr-m6-cuts.md) | m6-cuts | F-029, B-013, B-020, F-034 | Planned after m6-ai-api. 19–28 files, 700–950 lines. Bundle if below 25 files. |
