@@ -72,9 +72,18 @@ impl LiveScene {
         result.map(|_| ()).map_err(|e| e.to_string())
     }
 
-    /// The bus, for subscribers and for events that are not Diffs (session saves and reloads).
-    pub fn bus(&self) -> &DiffBus {
-        &self.bus
+    /// Session events for bus subscribers. Narrow on purpose: `Applied`/`Rejected` only ever come from `dispatch`, and
+    /// `dispatch` here also mirrors the state and commits camera moves, so the bus itself is not exposed.
+    pub fn announce_saved(&self, path: String, conflict: Option<String>) {
+        self.bus.announce_saved(path, conflict);
+    }
+
+    pub fn announce_reloaded(&self, path: String) {
+        self.bus.announce_reloaded(path);
+    }
+
+    pub fn subscribe(&self) -> ragatta_bus::EventReceiver {
+        self.bus.subscribe()
     }
 
     /// Writes the active scene as a manifest (the format `load_scene_file` reads).

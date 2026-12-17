@@ -275,14 +275,14 @@ ragatta/
     └── ragatta-cli/              # Native headless Vulkan/Lavapipe CLI photo & contact-sheet exporter
 ```
 
-## 6. Sessions (`ragatta-session`)
+## 7. Sessions (`ragatta-session`)
 
 A session is a scene manifest (`<name>.json`) in the sessions directory, shared by the app and `ragatta-api`. It is not a new kind of state: `AppState` stays the only truth, and everything a session does to it is a Diff.
 
 - **Open / new** = one `Diff::LoadScene` through `DiffBus` (resource policy, history, log, undo).
 - **Autosave:** the current session is dirty when the active scene differs from what its file last held; it is written (atomically, `write_atomic`) 1 s after the last change. Comparing content, not counting Diffs, means an undone edit never writes and a scene just reloaded is never saved back.
-- **Outside edits:** while clean, the file's mtime is polled at 2 Hz (`std::fs`, no watcher dependency). A change is reloaded as **one** `LoadScene` Diff, so it is undoable like any edit. A file that does not parse is reported once and never overwritten.
+- **Outside edits:** while the session is clean, the file's mtime is polled at 2 Hz (`std::fs`, no watcher dependency). A change is reloaded as **one** `LoadScene` Diff, so it is undoable like any edit. With unsaved local edits the outside change is not reloaded: the autosave wins and keeps it as a conflict copy. A file that does not parse, or that the core rejects, is reported once and is not touched while the session is clean; if a later local edit replaces it, it is kept as a conflict copy first, so it is never lost.
 - **Last writer wins:** if the app saves over a file that changed outside since it last synced, the outside version is kept as `<name>.conflict-<unix ms>.json` (not listed as a session). No locks, no merging.
 - **Events:** `BusEvent::SavedTo { path, conflict }` and `BusEvent::SessionReloaded { path }`, next to `Applied`/`Rejected` (which are unchanged). The reload's `LoadScene` also produces its own `Applied`.
-- **Detach:** loading a scene by path (`load_scene`, the app's path Open) stops syncing, so an unrelated scene is never autosaved over the session it replaced.
+- **Detach:** loading a scene by path (`load_scene`, the app's path Open) stops syncing, so an unrelated scene is never autosaved over the session it replaced; so does undoing the very `LoadScene` that opened the session. Switching session, detaching and exiting first write any edit still inside the debounce.
 - **Limit:** an outside write inside the same mtime tick as our own write is not seen (file timestamps are coarse, and the atomic rename makes it unlikely, not impossible).

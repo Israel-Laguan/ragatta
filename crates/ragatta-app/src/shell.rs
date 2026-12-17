@@ -19,6 +19,13 @@ pub struct Shell {
 /// Seconds the loader takes to fade out once the scene is ready.
 const FADE_SECS: f32 = 0.3;
 
+/// On exit: the last second of edits is still inside the autosave debounce.
+pub fn flush_on_exit(mut exit: MessageReader<AppExit>, mut shell: ResMut<Shell>, live: Res<LiveScene>) {
+    if exit.read().next().is_some() {
+        shell.sessions.flush(&live);
+    }
+}
+
 /// Per frame: autosave the current session and reload it when its file changes outside (F-022).
 pub fn session_sync(mut shell: ResMut<Shell>, mut live: ResMut<LiveScene>) {
     // A scene load in flight settles first; the watcher compares whole scenes.
@@ -38,7 +45,11 @@ impl Shell {
 
     fn open(&mut self, live: &mut LiveScene) {
         let path = Path::new(self.path.trim());
-        let result = load_scene_file(path).map_err(|e| format!("{}: {e}", path.display())).and_then(|scene| live.dispatch(Diff::LoadScene { scene }));
+        // The session being left keeps its pending edits; a failed flush stops the open rather than losing them.
+        let flushed = self.sessions.flush(live).transpose().map_err(|e| format!("could not save the current session first: {e}"));
+        let result = flushed
+            .and_then(|_| load_scene_file(path).map_err(|e| format!("{}: {e}", path.display())))
+            .and_then(|scene| live.dispatch(Diff::LoadScene { scene }));
         if result.is_ok() {
             self.sessions.detach();
         }

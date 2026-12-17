@@ -7,7 +7,12 @@
 //! Rules, per `tick`:
 //! - dirty (scene differs from the file's last known content): save `DEBOUNCE` after the last change. If the file changed
 //!   outside since we last synced, its content is first copied to `<name>.conflict-<unix ms>.json` (last writer wins).
-//! - clean: if the file's mtime moved, reload it (the caller applies it as one `LoadScene` Diff through the bus).
+//! - clean: if the file's mtime moved, a parsed outside version is handed to the caller as `Reload`. The caller applies it as
+//!   one `LoadScene` Diff through the bus and then confirms with `reloaded`; until then the file still counts as
+//!   not-yet-synced, so a rejected or unparseable outside version is never silently overwritten (a later save keeps it as a
+//!   conflict copy).
+//! - `flush` writes a pending change at once (switching session, detaching, exiting); `note_applied` follows the bus so that
+//!   undoing the load that attached the session detaches it instead of autosaving the previous scene into it.
 //!
 //! The caller owns the bus: this module only does file I/O and decides. Limit: an outside write that lands within the file
 //! system's mtime granularity of our own write is not seen (the atomic rename makes that unlikely, not impossible).
@@ -26,7 +31,7 @@ pub const POLL: Duration = Duration::from_millis(500);
 pub enum Synced {
     /// The scene was written; `conflict` is where the outside version it replaced was kept.
     Saved { path: PathBuf, conflict: Option<PathBuf> },
-    /// The file changed outside: apply this as one `Diff::LoadScene` through the bus.
+    /// The file changed outside: apply this as one `Diff::LoadScene` through the bus, then call `reloaded`.
     Reload { path: PathBuf, scene: Box<SceneDoc> },
     /// A save or reload failed (reported once per attempt, never retried in a tight loop).
     Failed(String),
@@ -38,11 +43,17 @@ pub struct SessionSync {
     name: String,
     /// The file's content the last time we read or wrote it.
     synced: SceneDoc,
+    /// Its mtime then. A file whose mtime differs is an outside version we have not adopted.
     mtime: Option<SystemTime>,
+    /// The last mtime we looked at, so each outside version is examined once.
+    polled: Option<SystemTime>,
     /// The scene at the last tick, to time the debounce.
     seen: SceneDoc,
     changed_at: Instant,
     next_poll: Instant,
+    /// Applied Diffs since the session was attached that can be undone, and those that can be redone.
+    steps: u32,
+    redoable: u32,
 }
 
 fn mtime(path: &std::path::Path) -> Option<SystemTime> {
@@ -53,11 +64,40 @@ impl SessionSync {
     /// Starts syncing `name`, whose file holds (or was just written with) `scene`.
     pub fn new(store: SessionStore, name: &str, scene: SceneDoc, now: Instant) -> Self {
         let m = store.path(name).ok().and_then(|p| mtime(&p));
-        Self { store, name: name.to_owned(), seen: scene.clone(), synced: scene, mtime: m, changed_at: now, next_poll: now + POLL }
+        Self {
+            store,
+            name: name.to_owned(),
+            seen: scene.clone(),
+            synced: scene,
+            mtime: m,
+            polled: m,
+            changed_at: now,
+            next_poll: now + POLL,
+            steps: 0,
+            redoable: 0,
+        }
     }
 
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Feed every `Applied` op from the bus (`"undo"`, `"redo"` or anything else). Returns false once the Diff that loaded
+    /// this session has been undone: the active scene is then an unrelated one and the caller must drop the sync.
+    pub fn note_applied(&mut self, op: &str) -> bool {
+        match op {
+            "undo" if self.steps == 0 => return false,
+            "undo" => (self.steps, self.redoable) = (self.steps - 1, self.redoable + 1),
+            "redo" if self.redoable > 0 => (self.steps, self.redoable) = (self.steps + 1, self.redoable - 1),
+            "redo" => {}
+            _ => (self.steps, self.redoable) = (self.steps + 1, 0),
+        }
+        true
+    }
+
+    /// The caller applied a `Reload`: the file and the active scene agree again.
+    pub fn reloaded(&mut self, scene: &SceneDoc) {
+        (self.synced, self.seen, self.mtime) = (scene.clone(), scene.clone(), self.polled);
     }
 
     /// Writes `scene` now (explicit save or autosave), keeping the outside version if the file changed since we synced.
@@ -67,7 +107,14 @@ impl SessionSync {
         let conflict = if current.is_some() && current != self.mtime { Some(self.keep_conflict(&path)?) } else { None };
         self.store.save(&self.name, scene)?;
         (self.synced, self.mtime) = (scene.clone(), mtime(&path));
+        self.polled = self.mtime;
         Ok(Synced::Saved { path, conflict })
+    }
+
+    /// Writes a pending change now, before the session is switched, detached or the process exits.
+    pub fn flush(&mut self, scene: Option<&SceneDoc>) -> Option<Synced> {
+        let scene = scene.filter(|s| **s != self.synced)?;
+        Some(self.save(scene).unwrap_or_else(|e| Synced::Failed(e.to_string())))
     }
 
     fn keep_conflict(&self, path: &std::path::Path) -> Result<PathBuf, SessionError> {
@@ -102,16 +149,16 @@ impl SessionSync {
         self.next_poll = now + POLL;
         let path = self.store.path(&self.name).ok()?;
         let current = mtime(&path);
-        if current == self.mtime {
+        if current == self.polled {
             return None;
         }
-        self.mtime = current; // each outside version is tried once
+        self.polled = current; // each outside version is examined once
         match self.store.load(&self.name) {
-            Ok(doc) if doc == *scene => None,
-            Ok(doc) => {
-                (self.synced, self.seen) = (doc.clone(), doc.clone());
-                Some(Synced::Reload { path, scene: Box::new(doc) })
+            Ok(doc) if doc == *scene => {
+                self.mtime = current; // same content: nothing to apply, nothing to keep
+                None
             }
+            Ok(doc) => Some(Synced::Reload { path, scene: Box::new(doc) }),
             Err(e) => Some(Synced::Failed(e.to_string())),
         }
     }
@@ -199,6 +246,7 @@ mod tests {
         outside_write(&f, &serde_json::to_string(&scene("S", 777)).unwrap(), 10);
         let Some(Synced::Reload { scene: outside, .. }) = s.tick(secs(&f, 1.2), Some(&current)) else { panic!("expected a reload") };
         assert_eq!(outside.render_width, 777);
+        s.reloaded(&outside);
         // The caller applied it as LoadScene: the active scene now equals the file, so there is no echo save and no second reload.
         for t in [1.3, 2.0, 3.0, 6.0] {
             assert_eq!(s.tick(secs(&f, t), Some(&outside)), None, "t={t}");
@@ -225,15 +273,56 @@ mod tests {
     }
 
     #[test]
-    fn a_half_written_outside_file_is_reported_once_and_never_overwritten() {
+    fn a_half_written_outside_file_is_reported_once_and_kept_when_a_later_save_replaces_it() {
         let (f, mut s) = fx();
         let current = scene("S", 100);
         outside_write(&f, "{", 10);
         assert!(matches!(s.tick(secs(&f, 0.6), Some(&current)), Some(Synced::Failed(_))));
         assert_eq!(s.tick(secs(&f, 1.2), Some(&current)), None, "not reported again");
-        assert_eq!(std::fs::read_to_string(f.store.path("a").unwrap()).unwrap(), "{");
+        assert_eq!(std::fs::read_to_string(f.store.path("a").unwrap()).unwrap(), "{", "a clean session never rewrites it");
+        // The next local edit does replace the file, but the unparseable version is not lost.
+        let edited = scene("S", 200);
+        assert_eq!(s.tick(secs(&f, 2.0), Some(&edited)), None);
+        let conflict = saved(s.tick(secs(&f, 3.2), Some(&edited))).expect("the unparseable version is kept");
+        assert_eq!(std::fs::read_to_string(conflict).unwrap(), "{");
         outside_write(&f, &serde_json::to_string(&scene("S", 555)).unwrap(), 20);
-        assert!(matches!(s.tick(secs(&f, 1.8), Some(&current)), Some(Synced::Reload { .. })), "the next valid write is picked up");
+        assert!(matches!(s.tick(secs(&f, 4.0), Some(&edited)), Some(Synced::Reload { .. })), "the next valid write is picked up");
+    }
+
+    #[test]
+    fn a_reload_the_caller_could_not_apply_is_not_treated_as_synced() {
+        let (f, mut s) = fx();
+        let current = scene("S", 100);
+        outside_write(&f, &serde_json::to_string(&scene("S", 777)).unwrap(), 10);
+        assert!(matches!(s.tick(secs(&f, 0.6), Some(&current)), Some(Synced::Reload { .. })));
+        // The bus rejected the LoadScene, so `reloaded` is never called and the active scene is unchanged: not dirty.
+        assert_eq!(s.tick(secs(&f, 3.0), Some(&current)), None, "no save over the outside edit");
+        assert_eq!(f.store.load("a").unwrap().render_width, 777);
+        let edited = scene("S", 200);
+        assert_eq!(s.tick(secs(&f, 4.0), Some(&edited)), None);
+        let conflict = saved(s.tick(secs(&f, 5.2), Some(&edited))).expect("the rejected outside version is kept");
+        assert_eq!(load_file(&conflict).render_width, 777);
+    }
+
+    #[test]
+    fn flush_writes_a_pending_change_at_once_and_only_then() {
+        let (f, mut s) = fx();
+        assert_eq!(s.flush(Some(&scene("S", 100))), None, "clean: nothing to write");
+        assert_eq!(s.flush(None), None);
+        assert_eq!(s.tick(secs(&f, 0.1), Some(&scene("S", 200))), None, "inside the debounce");
+        assert!(matches!(s.flush(Some(&scene("S", 200))), Some(Synced::Saved { conflict: None, .. })));
+        assert_eq!(f.store.load("a").unwrap().render_width, 200);
+    }
+
+    #[test]
+    fn undoing_the_load_that_attached_the_session_detaches_it() {
+        let (_f, mut s) = fx();
+        assert!(s.note_applied("upsertLight"));
+        assert!(s.note_applied("undo"), "undoes our own edit");
+        assert!(s.note_applied("redo"));
+        assert!(s.note_applied("undo"));
+        assert!(!s.note_applied("undo"), "one step too far: that undoes the load");
+        assert!(s.note_applied("upsertLight") && s.note_applied("redo"), "a new edit clears redo, a stray redo is a no-op");
     }
 
     #[test]

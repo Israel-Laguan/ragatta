@@ -384,8 +384,11 @@ mod sync {
             self.svc.dispatch(Diff::UpsertLight { scene_id: "a".into(), light }).unwrap();
         }
         fn outside_write(&self, render_width: u32) {
+            self.outside_write_json(json!({ "schemaVersion": 1, "id": "a", "name": "a", "renderWidth": render_width }));
+        }
+        fn outside_write_json(&self, doc: serde_json::Value) {
             let path = self.dir.join("a.json");
-            std::fs::write(&path, json!({ "schemaVersion": 1, "id": "a", "name": "a", "renderWidth": render_width }).to_string()).unwrap();
+            std::fs::write(&path, doc.to_string()).unwrap();
             std::fs::File::options().write(true).open(&path).unwrap().set_modified(SystemTime::now() + Duration::from_secs(10)).unwrap();
         }
         fn events(&mut self) -> Vec<BusEvent> {
@@ -455,12 +458,84 @@ mod sync {
 
     #[test]
     fn loading_a_scene_by_path_or_inline_detaches_the_session() {
+        let scene = json!({ "schemaVersion": 1, "id": "S", "name": "s" });
+        for by_path in [false, true] {
+            let f = fx();
+            let req = if by_path {
+                let p = f.dir.join("other.scene");
+                std::fs::write(&p, scene.to_string()).unwrap();
+                LoadSceneReq { path: Some(p.display().to_string()), scene: None }
+            } else {
+                LoadSceneReq { path: None, scene: Some(scene.clone()) }
+            };
+            f.svc.load_scene(req).unwrap();
+            assert_eq!(f.svc.list_sessions().unwrap()["current"], serde_json::Value::Null, "by_path={by_path}");
+            let before = f.file();
+            f.svc.sync_tick(f.at(0.1));
+            f.svc.sync_tick(f.at(5.0));
+            assert_eq!(f.file(), before, "autosave must not overwrite the session with an unrelated scene (by_path={by_path})");
+        }
+    }
+
+    #[test]
+    fn undoing_the_load_that_opened_a_session_detaches_it() {
         let f = fx();
-        with_scene(&f.svc); // scene "S"
-        assert_eq!(f.svc.list_sessions().unwrap()["current"], serde_json::Value::Null);
-        let before = f.file();
+        f.svc.new_session("b".into()).unwrap(); // scene "b" replaces scene "a"; session b is current
+        let before = std::fs::read_to_string(f.dir.join("b.json")).unwrap();
+        f.svc.dispatch(Diff::Undo).unwrap(); // back to scene "a": session b must not be rewritten with it
         f.svc.sync_tick(f.at(0.1));
         f.svc.sync_tick(f.at(5.0));
-        assert_eq!(f.file(), before, "autosave must not overwrite the session with an unrelated scene");
+        assert_eq!(f.svc.list_sessions().unwrap()["current"], serde_json::Value::Null);
+        assert_eq!(std::fs::read_to_string(f.dir.join("b.json")).unwrap(), before, "b.json is untouched");
+    }
+
+    #[test]
+    fn undoing_an_edit_inside_a_session_keeps_it_attached_and_autosaves_the_undo() {
+        let f = fx();
+        f.edit(2.0);
+        f.svc.sync_tick(f.at(0.1));
+        f.svc.dispatch(Diff::Undo).unwrap(); // our own edit, not the load
+        f.svc.sync_tick(f.at(0.2));
+        assert_eq!(f.svc.list_sessions().unwrap()["current"], "a");
+    }
+
+    #[test]
+    fn switching_session_inside_the_debounce_keeps_the_last_edits() {
+        let f = fx();
+        f.svc.save_session("other".into()).unwrap(); // a second session to switch to
+        f.svc.open_session("a".into()).unwrap();
+        f.edit(2.0); // inside the 1 s debounce: not on disk yet
+        assert!(!f.file().contains("\"L\""));
+        f.svc.open_session("other".into()).unwrap();
+        assert!(f.file().contains("\"L\""), "leaving a session writes its pending edits");
+    }
+
+    #[test]
+    fn shutdown_writes_the_pending_edits() {
+        let f = fx();
+        f.edit(2.0);
+        assert!(!f.file().contains("\"L\""));
+        f.svc.shutdown();
+        assert!(f.file().contains("\"L\""));
+    }
+
+    #[test]
+    fn a_rejected_outside_edit_is_never_silently_overwritten() {
+        let mut f = fx();
+        // Parses, but the core refuses it: a light with a negative intensity.
+        f.outside_write_json(json!({ "schemaVersion": 1, "id": "a", "name": "a", "renderWidth": 777,
+            "lights": { "L": { "id": "L", "kind": "point", "colorHex": "#ffffff", "intensity": -1, "pos": [0, 0, 0] } } }));
+        f.svc.sync_tick(f.at(1.0));
+        assert!(f.events().iter().all(|e| !matches!(e, BusEvent::SessionReloaded { .. })), "not reported as reloaded");
+        assert_ne!(f.svc.get_scene().unwrap()["scene"]["renderWidth"], 777);
+        assert!(f.file().contains("777"));
+        f.svc.sync_tick(f.at(4.0));
+        assert!(f.file().contains("777"), "a clean session does not write over it");
+        f.edit(2.0);
+        f.svc.sync_tick(f.at(4.5));
+        f.svc.sync_tick(f.at(6.0));
+        let ev = f.events();
+        let Some(BusEvent::SavedTo { conflict: Some(c), .. }) = ev.last() else { panic!("{ev:?}") };
+        assert!(std::fs::read_to_string(c).unwrap().contains("777"), "the rejected version survives as a conflict copy");
     }
 }

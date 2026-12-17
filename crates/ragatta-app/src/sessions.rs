@@ -5,18 +5,28 @@
 
 use crate::viewport::LiveScene;
 use bevy_egui::egui;
-use ragatta_bus::BusEvent;
+use ragatta_bus::{BusEvent, EventReceiver, EventRecvError as TryRecvError};
 use ragatta_core::{Diff, SceneDoc};
 use ragatta_session::watch::{SessionSync, Synced};
 use ragatta_session::{DEFAULT_DIR, SessionStore};
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// How long the menu's session list is reused before the directory is read again.
+const LIST_TTL: Duration = Duration::from_millis(500);
+
+/// The current session's sync state plus the bus feed that tells it which Diffs ran (so it notices an undone load).
+struct Attached {
+    sync: SessionSync,
+    /// Subscribed on the first tick after attaching (at startup there is no bus yet).
+    events: Option<EventReceiver>,
+}
 
 /// The sessions directory, the current session's sync state, and the name typed into the menu.
 pub struct Sessions {
     pub store: SessionStore,
     pub name: String,
-    sync: Option<SessionSync>,
-    names: Vec<String>,
+    attached: Option<Attached>,
+    listing: Option<(Instant, Result<Vec<String>, String>)>,
 }
 
 impl Default for Sessions {
@@ -29,27 +39,42 @@ type Outcome = Result<String, String>;
 
 impl Sessions {
     pub fn new(store: SessionStore) -> Self {
-        Self { store, name: String::new(), sync: None, names: vec![] }
+        Self { store, name: String::new(), attached: None, listing: None }
     }
 
     pub fn current(&self) -> Option<&str> {
-        self.sync.as_ref().map(SessionSync::name)
+        self.attached.as_ref().map(|a| a.sync.name())
     }
 
     /// Stops syncing: an unrelated scene (opened by path) must never be autosaved over the session it replaced.
+    /// Call `flush` first so its pending edits are on disk.
     pub fn detach(&mut self) {
-        self.sync = None;
+        self.attached = None;
     }
 
-    fn attach(&mut self, name: &str, scene: SceneDoc) {
-        self.sync = Some(SessionSync::new(self.store.clone(), name, scene, Instant::now()));
+    /// Starts syncing a session whose scene (`scene`, what its file holds) is already loaded (`--session` at startup).
+    pub fn attach_loaded(&mut self, name: &str, scene: SceneDoc) {
+        self.attached = Some(Attached { sync: SessionSync::new(self.store.clone(), name, scene, Instant::now()), events: None });
+        self.listing = None;
     }
 
-    /// Starts syncing a session whose scene is already loaded (`--session` at startup).
-    pub fn resume(&mut self, name: &str) -> Result<(), String> {
-        let scene = self.store.load(name).map_err(|e| e.to_string())?;
-        self.attach(name, scene);
-        Ok(())
+    /// Writes the current session's pending change now, so switching, detaching or exiting never drops the last second of edits.
+    pub fn flush(&mut self, live: &LiveScene) -> Option<Outcome> {
+        let name = self.current()?.to_owned();
+        let done = self.attached.as_mut()?.sync.flush(live.state.active_scene())?;
+        Some(self.finish(live, &name, done))
+    }
+
+    fn finish(&mut self, live: &LiveScene, name: &str, done: Synced) -> Outcome {
+        match done {
+            Synced::Saved { path, conflict } => {
+                live.announce_saved(path.display().to_string(), conflict.as_ref().map(|c| c.display().to_string()));
+                let kept = conflict.map(|c| format!(", kept the outside version as {}", c.display())).unwrap_or_default();
+                Ok(format!("Saved {name}{kept}"))
+            }
+            Synced::Failed(e) => Err(e),
+            Synced::Reload { .. } => unreachable!("only `tick` produces a reload"),
+        }
     }
 
     fn typed(&self) -> Result<&str, String> {
@@ -57,10 +82,21 @@ impl Sessions {
         if name.is_empty() { Err("type a session name first".into()) } else { Ok(name) }
     }
 
+    fn start(&mut self, name: &str, scene: SceneDoc, live: &LiveScene) {
+        self.attach_loaded(name, scene);
+        if let Some(a) = self.attached.as_mut() {
+            a.events = Some(live.subscribe());
+        }
+    }
+
     pub fn open(&mut self, name: &str, live: &mut LiveScene) -> Outcome {
+        let flushed = self.flush(live);
+        if let Some(Err(e)) = flushed {
+            return Err(format!("could not save the current session first: {e}"));
+        }
         let scene = self.store.load(name).map_err(|e| e.to_string())?;
         live.dispatch(Diff::LoadScene { scene: scene.clone() })?;
-        self.attach(name, scene);
+        self.start(name, scene, live);
         Ok(format!("Opened session {name}"))
     }
 
@@ -68,9 +104,18 @@ impl Sessions {
     pub fn create(&mut self, live: &mut LiveScene) -> Outcome {
         let name = self.typed()?.to_owned();
         let scene: SceneDoc = serde_json::from_value(serde_json::json!({ "schemaVersion": 1, "id": name, "name": name })).expect("a minimal scene parses");
+        if let Some(Err(e)) = self.flush(live) {
+            return Err(format!("could not save the current session first: {e}"));
+        }
         self.store.create(&name, &scene).map_err(|e| e.to_string())?;
-        live.dispatch(Diff::LoadScene { scene: scene.clone() })?;
-        self.attach(&name, scene);
+        if let Err(e) = live.dispatch(Diff::LoadScene { scene: scene.clone() }) {
+            // Retrying must not hit "already exists" for a session that never became active.
+            if let Ok(path) = self.store.path(&name) {
+                let _ = std::fs::remove_file(path);
+            }
+            return Err(e);
+        }
+        self.start(&name, scene, live);
         Ok(format!("Created session {name}"))
     }
 
@@ -79,22 +124,30 @@ impl Sessions {
     pub fn save(&mut self, live: &LiveScene) -> Outcome {
         let name = if self.name.trim().is_empty() { self.current().ok_or("no current session: type a name")?.to_owned() } else { self.name.trim().to_owned() };
         let scene = live.state.active_scene().ok_or("no scene loaded")?;
-        let done = match self.sync.as_mut().filter(|s| s.name() == name) {
-            Some(current) => current.save(scene),
+        if self.current().is_some_and(|c| c != name)
+            && let Some(Err(e)) = self.flush(live)
+        {
+            return Err(format!("could not save the current session first: {e}"));
+        }
+        let done = match self.attached.as_mut().filter(|a| a.sync.name() == name) {
+            Some(current) => current.sync.save(scene),
             None => self.store.create(&name, scene).and_then(|()| Ok(Synced::Saved { path: self.store.path(&name)?, conflict: None })),
         }
         .map_err(|e| e.to_string())?;
         if self.current() != Some(&name) {
-            self.attach(&name, scene.clone());
+            self.start(&name, scene.clone(), live);
         }
-        announce(live, &done);
+        self.finish(live, &name, done)?;
         Ok(format!("Saved session {name}"))
     }
 
     /// Copies the current session to the typed name; the copy is not opened.
-    pub fn duplicate(&mut self) -> Outcome {
+    pub fn duplicate(&mut self, live: &LiveScene) -> Outcome {
         let to = self.typed()?.to_owned();
         let from = self.current().ok_or("no current session to duplicate")?.to_owned();
+        if let Some(Err(e)) = self.flush(live) {
+            return Err(format!("could not save {from} first: {e}"));
+        }
         self.store.duplicate(&from, &to).map_err(|e| e.to_string())?;
         Ok(format!("Duplicated {from} as {to}"))
     }
@@ -103,25 +156,48 @@ impl Sessions {
     /// bus. Returns a status line when something happened.
     pub fn tick(&mut self, live: &mut LiveScene, now: Instant) -> Option<Outcome> {
         let name = self.current()?.to_owned();
-        let done = self.sync.as_mut()?.tick(now, live.state.active_scene())?;
-        match done {
-            Synced::Saved { ref conflict, .. } => {
-                announce(live, &done);
-                let kept = conflict.as_ref().map(|c| format!(", kept the outside version as {}", c.display())).unwrap_or_default();
-                Some(Ok(format!("Autosaved {name}{kept}")))
+        let a = self.attached.as_mut()?;
+        let events = a.events.get_or_insert_with(|| live.subscribe());
+        let mut keep = true;
+        loop {
+            match events.try_recv() {
+                Ok(BusEvent::Applied { op, .. }) => keep &= a.sync.note_applied(&op),
+                Ok(_) | Err(TryRecvError::Closed) => {}
+                Err(TryRecvError::Lagged(_)) => keep = false, // the step count is no longer trustworthy
+                Err(TryRecvError::Empty) => break,
             }
-            Synced::Reload { path, scene } => Some(live.dispatch(Diff::LoadScene { scene: *scene }).map(|()| {
-                live.bus().emit(BusEvent::SessionReloaded { path: path.display().to_string() });
-                format!("Session {name} reloaded: the file changed outside")
-            })),
-            Synced::Failed(e) => Some(Err(e)),
         }
+        if !keep {
+            // Undo reached the load that opened the session: the active scene is a different one now.
+            self.attached = None;
+            return Some(Ok(format!("Session {name} detached: its load was undone")));
+        }
+        match a.sync.tick(now, live.state.active_scene())? {
+            Synced::Reload { path, scene } => {
+                let doc = *scene;
+                Some(live.dispatch(Diff::LoadScene { scene: doc.clone() }).map(|()| {
+                    if let Some(a) = self.attached.as_mut() {
+                        a.sync.reloaded(&doc);
+                    }
+                    live.announce_reloaded(path.display().to_string());
+                    format!("Session {name} reloaded: the file changed outside")
+                }))
+            }
+            done => Some(self.finish(live, &name, done).map(|s| s.replacen("Saved", "Autosaved", 1))),
+        }
+    }
+
+    /// The session names for the menu, re-read at most every `LIST_TTL`; a read error is shown, not hidden as "no sessions".
+    fn names(&mut self) -> &Result<Vec<String>, String> {
+        if self.listing.as_ref().is_none_or(|(at, _)| at.elapsed() > LIST_TTL) {
+            self.listing = Some((Instant::now(), self.store.list().map_err(|e| e.to_string())));
+        }
+        &self.listing.as_ref().expect("just set").1
     }
 
     /// The `Sessions` submenu body; returns what was done, for the status line.
     pub fn menu(&mut self, ui: &mut egui::Ui, live: &mut LiveScene) -> Option<Outcome> {
-        // shortcut: re-lists the directory every frame the menu is open; cache it if the folder ever gets large.
-        self.names = self.store.list().unwrap_or_default();
+        let names = self.names().clone();
         let mut outcome = None;
         ui.add(egui::TextEdit::singleline(&mut self.name).hint_text("session name").desired_width(160.0));
         ui.horizontal(|ui| {
@@ -132,25 +208,29 @@ impl Sessions {
                 outcome = Some(self.save(live));
             }
             if ui.button("Duplicate").clicked() {
-                outcome = Some(self.duplicate());
+                outcome = Some(self.duplicate(live));
             }
         });
         ui.separator();
-        if self.names.is_empty() {
-            ui.weak("No saved sessions");
-        }
-        for name in self.names.clone() {
-            let label = if self.current() == Some(&name) { format!("{name} (current)") } else { name.clone() };
-            if ui.button(label).clicked() {
-                outcome = Some(self.open(&name, live));
+        match names {
+            Err(e) => {
+                ui.colored_label(egui::Color32::LIGHT_RED, format!("Cannot list sessions: {e}"));
+            }
+            Ok(names) if names.is_empty() => {
+                ui.weak("No saved sessions");
+            }
+            Ok(names) => {
+                for name in names {
+                    let label = if self.current() == Some(&name) { format!("{name} (current)") } else { name.clone() };
+                    if ui.button(label).clicked() {
+                        outcome = Some(self.open(&name, live));
+                    }
+                }
             }
         }
+        if outcome.is_some() {
+            self.listing = None; // the list changed
+        }
         outcome
-    }
-}
-
-fn announce(live: &LiveScene, done: &Synced) {
-    if let Synced::Saved { path, conflict } = done {
-        live.bus().emit(BusEvent::SavedTo { path: path.display().to_string(), conflict: conflict.as_ref().map(|c| c.display().to_string()) });
     }
 }

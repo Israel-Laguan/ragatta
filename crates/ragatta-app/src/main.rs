@@ -39,8 +39,8 @@ struct Args {
     blob_dir: PathBuf,
 }
 
-/// Library and optional scene, through the same Diffs the API uses.
-fn load(args: &Args) -> Result<AppState, String> {
+/// Library and optional scene or session, through the same Diffs the API uses. A `--session` is read once and attached.
+fn load(args: &Args, sessions: &mut Sessions) -> Result<AppState, String> {
     let mut state = AppState::default();
     for asset in load_libraries(&args.library).map_err(|e| e.to_string())? {
         state = reconcile(&state, Diff::ImportAsset { asset }).map_err(|e| e.to_string())?.0;
@@ -50,20 +50,18 @@ fn load(args: &Args) -> Result<AppState, String> {
         state = reconcile(&state, Diff::LoadScene { scene }).map_err(|e| e.to_string())?.0;
     }
     if let Some(name) = &args.session {
-        let scene = ragatta_session::SessionStore::new(&args.sessions_dir).load(name).map_err(|e| e.to_string())?;
-        state = reconcile(&state, Diff::LoadScene { scene }).map_err(|e| e.to_string())?.0;
+        let scene = sessions.store.load(name).map_err(|e| e.to_string())?;
+        state = reconcile(&state, Diff::LoadScene { scene: scene.clone() }).map_err(|e| e.to_string())?.0;
+        sessions.attach_loaded(name, scene);
     }
     Ok(state)
 }
 
 fn main() -> Result<(), String> {
     let args = Args::parse();
-    let state = load(&args)?;
-    let blobs = ragatta_capture::blob::BlobStore::open(&args.blob_dir).map_err(|e| format!("{}: {e}", args.blob_dir.display()))?;
     let mut sessions = Sessions::new(ragatta_session::SessionStore::new(&args.sessions_dir));
-    if let Some(name) = &args.session {
-        sessions.resume(name)?;
-    }
+    let state = load(&args, &mut sessions)?;
+    let blobs = ragatta_capture::blob::BlobStore::open(&args.blob_dir).map_err(|e| format!("{}: {e}", args.blob_dir.display()))?;
     let shell = Shell { path: args.scene.map(|p| p.display().to_string()).unwrap_or_default(), sessions, ..default() };
     App::new()
         .insert_resource(ClearColor(Color::srgb(0.12, 0.12, 0.13)))
@@ -82,6 +80,7 @@ fn main() -> Result<(), String> {
         .insert_resource(Panels { assets: assets::AssetPanel::new(blobs), scene: default(), cuts: default(), photo: default() })
         .add_systems(Startup, setup)
         .add_systems(Update, (camera::input, camera::apply, viewport::sync, shell::session_sync).chain())
+        .add_systems(Last, shell::flush_on_exit)
         .add_systems(EguiPrimaryContextPass, (hud::compute, dock_ui, fit_camera_to_viewport).chain())
         .run();
     Ok(())

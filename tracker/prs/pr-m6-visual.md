@@ -24,15 +24,15 @@ Branch: off `main` after PR #8 (`m5-scene-groups`) merges. That branch currently
 | 3 | S-007 | Measure pipeline compilation and safe Bevy feature trims; record decision | `docs/spikes/007-further-optimization.md`, `runtime/Cargo.toml`, `app/Cargo.toml`, `Cargo.lock`, `.github/workflows/ci.yml` only if a benchmark job is approved, `docs/architecture.md` | ~5–7 | ~120–180 | No custom renderer prototype; no CI minutes without approval | Rebuild already paid by T-043; measure after it lands |
 | 4 | T-067 | Regression case for an unchanged `source_clip` on `upsert_pose` | `crates/ragatta-api/tests/smoke.rs` | ~1 | ~10 | — | Incremental |
 
-`S-008` first defines the small polish set so `T-043` can implement it in one pass. `T-043` is the main code change. `S-007` runs last, measuring the feature set after the new gizmo/post-process work is in place.
+`S-008` first defines the small polish set so `T-043` can implement it in one pass. `T-043` is the main code change. `S-007` follows `T-043`, measuring the feature set after the new gizmo/post-process work is in place. `T-067` is independent and last.
 
 ## Estimate
 
 | Part | Files | Changed lines |
 |---|---:|---:|
-| Item-specific code, tests and docs (shared files counted once) | ~21–26 | ~750–850 |
+| Item-specific code, tests and docs (shared files counted once, `T-067` included) | ~22–27 | ~760–860 |
 | Mechanical: `items.json`, `BOARD.md`, `prs/README.md`, this plan file | 4 | ~80–100 |
-| **Total** | **~25–30** | **~830–950** |
+| **Total** | **~26–31** | **~840–960** |
 
 `T-067` (one smoke-test case from the PR #9 review: resending an unchanged `source_clip` on `upsert_pose` keeps `sampleTimeSec`) is folded in as a ~1-file, ~10-line item in `crates/ragatta-api/tests/smoke.rs`; it counts toward the lower bound and needs no gate.
 

@@ -47,18 +47,23 @@ impl SessionStore {
         Ok(self.dir.join(format!("{name}.json")))
     }
 
-    /// Session names, sorted. A missing directory is an empty list; dot-files (atomic-write temps) never count.
+    /// Session names, sorted. A missing directory is an empty list; dot-files (atomic-write temps), conflict copies and
+    /// directories never count, and an unreadable entry is an error, not a silently shorter list.
     pub fn list(&self) -> Result<Vec<String>, SessionError> {
+        let dir_err = |source| SessionError::Io { path: self.dir.display().to_string(), source };
         let entries = match std::fs::read_dir(&self.dir) {
             Ok(e) => e,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
-            Err(source) => return Err(SessionError::Io { path: self.dir.display().to_string(), source }),
+            Err(e) => return Err(dir_err(e)),
         };
-        let mut names: Vec<String> = entries
-            .flatten()
-            .filter_map(|e| e.file_name().into_string().ok()?.strip_suffix(".json").map(str::to_owned))
-            .filter(|n| self.path(n).is_ok())
-            .collect();
+        let mut names = vec![];
+        for entry in entries {
+            let entry = entry.map_err(dir_err)?;
+            let name = entry.file_name().into_string().ok().and_then(|n| n.strip_suffix(".json").map(str::to_owned));
+            if let Some(name) = name.filter(|n| self.path(n).is_ok() && entry.path().is_file()) {
+                names.push(name);
+            }
+        }
         names.sort();
         Ok(names)
     }
@@ -74,19 +79,26 @@ impl SessionStore {
     /// Writes (or replaces) the session atomically, creating the directory on first use.
     pub fn save(&self, name: &str, scene: &SceneDoc) -> Result<(), SessionError> {
         let path = self.path(name)?;
-        let io = |source| SessionError::Io { path: path.display().to_string(), source };
-        std::fs::create_dir_all(&self.dir).map_err(io)?;
+        let io = |path: &Path, source| SessionError::Io { path: path.display().to_string(), source };
+        std::fs::create_dir_all(&self.dir).map_err(|e| io(&self.dir, e))?;
         let json = serde_json::to_string_pretty(scene).expect("a SceneDoc always serializes");
-        ragatta_sysmon::checkpoint::write_atomic(&path, (json + "\n").as_bytes()).map_err(io)
+        ragatta_sysmon::checkpoint::write_atomic(&path, (json + "\n").as_bytes()).map_err(|e| io(&path, e))
     }
 
-    /// Like `save`, but never replaces an existing session.
-    // shortcut: exists-then-write, so two processes creating the same name at once can both succeed; the last writer wins.
+    /// Like `save`, but never replaces an existing session, even when two callers race: the name is claimed with an
+    /// exclusive create first (it exists, empty, until the atomic write replaces it a moment later).
     pub fn create(&self, name: &str, scene: &SceneDoc) -> Result<(), SessionError> {
-        if self.path(name)?.exists() {
-            return Err(SessionError::Exists(name.into()));
+        let path = self.path(name)?;
+        let io = |path: &Path, source| SessionError::Io { path: path.display().to_string(), source };
+        std::fs::create_dir_all(&self.dir).map_err(|e| io(&self.dir, e))?;
+        match std::fs::File::create_new(&path) {
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(SessionError::Exists(name.into())),
+            Err(e) => return Err(io(&path, e)),
         }
-        self.save(name, scene)
+        self.save(name, scene).inspect_err(|_| {
+            let _ = std::fs::remove_file(&path); // never leave the empty claim behind
+        })
     }
 
     pub fn duplicate(&self, from: &str, to: &str) -> Result<(), SessionError> {
@@ -123,7 +135,7 @@ mod tests {
         let (s, _d) = store();
         s.save("one", &scene("S1")).unwrap();
         s.save("one", &scene("S2")).unwrap(); // save replaces
-        assert_eq!(s.load("one").unwrap().id, "S2");
+        assert_eq!(s.load("one").unwrap(), scene("S2"), "every field survives, not just the id");
         assert_eq!(std::fs::read_dir(s.dir()).unwrap().count(), 1, "only one.json");
     }
 
@@ -137,6 +149,26 @@ mod tests {
             std::fs::write(s.dir().join(f), "x").unwrap();
         }
         assert_eq!(s.list().unwrap(), ["a", "b"]);
+        std::fs::create_dir(s.dir().join("dir.json")).unwrap();
+        assert_eq!(s.list().unwrap(), ["a", "b"], "a directory named x.json is not a session");
+    }
+
+    #[test]
+    fn racing_creators_get_exactly_one_winner() {
+        let (s, _d) = store();
+        let wins = std::thread::scope(|t| {
+            let all: Vec<_> = (0..8)
+                .map(|i| {
+                    t.spawn({
+                        let s = &s;
+                        move || s.create("race", &scene(&format!("S{i}"))).is_ok()
+                    })
+                })
+                .collect();
+            all.into_iter().map(|h| h.join().unwrap()).filter(|ok| *ok).count()
+        });
+        assert_eq!(wins, 1);
+        assert!(s.load("race").is_ok(), "the winner's file is complete");
     }
 
     #[test]

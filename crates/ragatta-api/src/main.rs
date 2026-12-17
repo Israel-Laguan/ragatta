@@ -168,12 +168,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     result.map_err(Into::into)
 }
 
-/// Session autosave and outside-change watch (F-022): a ~250 ms timer; a no-op until a session is current.
+/// Session autosave and outside-change watch (F-022): a ~250 ms timer; a no-op until a session is current. The tick does
+/// file I/O, so it runs on the blocking pool, never on an async worker.
 async fn sync_loop(svc: Arc<Service>) -> Result<(), String> {
     let mut timer = tokio::time::interval(std::time::Duration::from_millis(250));
     loop {
         timer.tick().await;
-        svc.sync_tick(std::time::Instant::now());
+        let svc = svc.clone();
+        tokio::task::spawn_blocking(move || svc.sync_tick(std::time::Instant::now())).await.map_err(|e| e.to_string())?;
     }
 }
 

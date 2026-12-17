@@ -512,8 +512,11 @@ fn rest_session_autosaves_and_reloads_outside_edits() {
     eventually("autosave", || std::fs::read_to_string(&file).unwrap().contains("autosaved"));
 
     // Another process edits the file (a later mtime, so the test does not depend on timestamp granularity).
-    std::fs::write(&file, json!({ "schemaVersion": 1, "id": "live", "name": "live", "renderWidth": 777 }).to_string()).unwrap();
+    let outside = json!({ "schemaVersion": 1, "id": "live", "name": "live", "renderWidth": 777 }).to_string();
+    std::fs::write(&file, &outside).unwrap();
     std::fs::File::options().write(true).open(&file).unwrap().set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(10)).unwrap();
     eventually("outside reload", || http(&addr, "GET", "/api/v1/scene", None).1["scene"]["renderWidth"] == 777);
-    assert!(std::fs::read_to_string(&file).unwrap().contains("777"), "the reload is not saved back over the outside edit");
+    // Wait out the autosave debounce: a save-back would re-serialize the scene (pretty-printed, with a newline).
+    std::thread::sleep(std::time::Duration::from_millis(2500));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), outside, "the reload is not saved back over the outside edit");
 }

@@ -42,7 +42,7 @@ Branch: off `main` after PR #8 (`m5-scene-groups`) merges. This plan was written
 | Mechanical: `items.json`, `BOARD.md`, `prs/README.md`, this plan file | 4 | ~80–100 |
 | **Total** | **~28–34** | **~900–1000** |
 
-The 1000-line budget is a hard stop. If the implementation reaches it before all three items are done, stop at an item boundary, report the exact size, and repartition; do not fold more work into this PR to satisfy the file minimum.
+**Waived for this PR by the owner on 2026-12-16** (see the top of this file for the actual size). The 1000-line budget is otherwise a hard stop. If the implementation reaches it before all three items are done, stop at an item boundary, report the exact size, and repartition; do not fold more work into this PR to satisfy the file minimum.
 
 ## Gates before build or commit
 
@@ -72,4 +72,4 @@ The 1000-line budget is a hard stop. If the implementation reaches it before all
 - `F-021` and `F-022` notes/statuses are moved with `tracker.py`; `M-006` remains backlog until its later children land.
 - App `File > Sessions` and API/MCP/REST round-trip a session; `--sessions-dir` and `--session` are documented and tested.
 - An outside edit reloads as one undoable bused `LoadScene`; a conflict copy is written; `SavedTo` and `SessionReloaded` are observed by a subscriber test.
-- Final `git diff --stat` against `main` is within 25–100 files and ≤1000 changed lines.
+- Final `git diff --stat` against `main` is within 25–100 files and ≤1000 changed lines. **Line cap waived by the owner for this PR** (2026-12-16); files are within range.

@@ -92,7 +92,7 @@ fn bad_names_and_overwrites_are_reported_not_applied() {
     shell.sessions.create(live).unwrap();
     shell.sessions.name = "a".into();
     assert!(shell.sessions.save(live).is_err(), "saving as another existing session is refused");
-    assert!(shell.sessions.duplicate().is_err(), "the copy target exists");
+    assert!(shell.sessions.duplicate(live).is_err(), "the copy target exists");
     assert_eq!(live.state.active_scene().unwrap().id, "b");
 }
 
@@ -109,7 +109,8 @@ mod sync {
     fn edit_light(live: &mut LiveScene, intensity: f64) {
         let light =
             serde_json::from_value(serde_json::json!({ "id": "L", "kind": "point", "colorHex": "#ffffff", "intensity": intensity, "pos": [0, 1, 0] })).unwrap();
-        live.dispatch(Diff::UpsertLight { scene_id: "a".into(), light }).unwrap();
+        let scene_id = live.state.active_scene().unwrap().id.clone();
+        live.dispatch(Diff::UpsertLight { scene_id, light }).unwrap();
     }
 
     #[test]
@@ -122,7 +123,7 @@ mod sync {
         // Backdated and re-opened so the watcher starts from this mtime (file timestamps are coarse, a few ms).
         std::fs::File::options().write(true).open(&file).unwrap().set_modified(SystemTime::now() - Duration::from_secs(100)).unwrap();
         shell.sessions.open("a", &mut live).unwrap();
-        let mut rx = live.bus().subscribe();
+        let mut rx = live.subscribe();
         let t0 = Instant::now();
         let at = |s: f64| t0 + Duration::from_secs_f64(s);
 
@@ -175,5 +176,42 @@ mod sync {
         assert!(shell.sessions.tick(live, t0 + Duration::from_secs(1)).is_none());
         assert!(shell.sessions.tick(live, t0 + Duration::from_secs(5)).is_none());
         assert_eq!(std::fs::read_to_string(d.path().join("a.json")).unwrap(), before);
+    }
+
+    #[test]
+    fn undoing_the_load_that_opened_a_session_detaches_it() {
+        let d = tempfile::tempdir().unwrap();
+        let (mut shell, mut live) = world(d.path());
+        shell.sessions.name = "a".into();
+        shell.sessions.create(&mut live).unwrap();
+        shell.sessions.name = "b".into();
+        shell.sessions.create(&mut live).unwrap();
+        let before = std::fs::read_to_string(d.path().join("b.json")).unwrap();
+        live.dispatch(Diff::Undo).unwrap(); // back to scene "a": b.json must not be rewritten with it
+        let t0 = Instant::now();
+        assert!(shell.sessions.tick(&mut live, t0).is_some_and(|r| r.is_ok()), "reported as detached");
+        assert!(shell.sessions.tick(&mut live, t0 + Duration::from_secs(5)).is_none());
+        assert_eq!(shell.sessions.current(), None);
+        assert_eq!(std::fs::read_to_string(d.path().join("b.json")).unwrap(), before);
+    }
+
+    #[test]
+    fn switching_session_or_exiting_inside_the_debounce_keeps_the_last_edits() {
+        let d = tempfile::tempdir().unwrap();
+        let (mut shell, mut live) = world(d.path());
+        shell.sessions.name = "a".into();
+        shell.sessions.create(&mut live).unwrap();
+        shell.sessions.name = "b".into();
+        shell.sessions.create(&mut live).unwrap();
+        shell.sessions.open("a", &mut live).unwrap();
+        edit_light(&mut live, 2.0); // inside the 1 s debounce: not on disk yet
+        let a = d.path().join("a.json");
+        assert!(!std::fs::read_to_string(&a).unwrap().contains("\"L\""));
+        shell.sessions.open("b", &mut live).unwrap();
+        assert!(std::fs::read_to_string(&a).unwrap().contains("\"L\""), "leaving a session writes its pending edits");
+        // The same flush is what runs on exit.
+        edit_light(&mut live, 3.0);
+        assert!(shell.sessions.flush(&live).is_some_and(|r| r.is_ok()));
+        assert!(std::fs::read_to_string(d.path().join("b.json")).unwrap().contains("\"L\""));
     }
 }
