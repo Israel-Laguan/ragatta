@@ -1,15 +1,15 @@
 # PR plan for m6-assets
 
-Planned after m6-authoring. Estimated 22–31 files and 750–1,000 changed lines including tests, docs and tracker updates. **Bundle if below 25 files.** See [sizing and completion rules](README.md#sizing-and-completion).
+Implementation is on `m6-assets`; F-032 and F-030 are in review. The combined branch diff against `main` is **26 files and 1,186 changed lines (+1,099 / −87)**, exceeding the [sizing rule](README.md#sizing-and-completion). The repository owner authorized one PR with an explicit size waiver; retain the F-032 then F-030 implementation order because F-030 depends on its glTF dependency inspection.
 
-Connect glTF inspection in capture/runtime with ragatta-api and the session store from #10.
+Build on [#10](https://github.com/Israel-Laguan/ragatta/pull/10) and [#14](https://github.com/Israel-Laguan/ragatta/pull/14).
 
 ## Implementation order
 
-1. **F-032** Expose selectable nodes, mesh and armature relationships, bounds, height, axis when known, clip durations and attribution. Validate source nodes and snap to ground using transformed bounds.
+1. **F-032** Expose selectable nodes, mesh and armature relationships, source bounds and height, clip durations, attribution, and forward-axis availability. The current parser does not infer an axis because glTF does not standardize one. Report the existing `unitScale`; defer suggesting one until a target real-world height is explicit. Validate source nodes and snap to ground using transformed bounds.
 
 2. **F-030** Validate dependencies before strict open, preserve cut selection with first-cut fallback, protect atomic saves with explicit revisions and separate portable export from session save.
 
 ## Acceptance and limits
 
-Test empty parent nodes, transformed pivots, missing metadata, stale saves and missing files without losing the active session. Reopen exports in a clean directory or list unresolved dependencies. Restrict writes to configured roots and retain attribution. Exclude asset discovery services and silent asset downloads.
+Test empty parent nodes, transformed pivots, and explicit unavailable metadata. Verify ground snapping and session opening are undoable; strict-open failures, stale saves, and missing files must not replace or lose the active session. Verify cut-selection fallback, and reopen exports in a clean directory or list unresolved dependencies. Restrict writes to configured roots and retain attribution. Exclude asset discovery services and silent asset downloads.

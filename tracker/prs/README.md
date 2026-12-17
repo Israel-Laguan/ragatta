@@ -3,7 +3,7 @@
 One row per PR: which tracker items it carries. Items stay the source of truth in `items.json` (edit them with `tracker.py` only).
 A plan file (items, order, file estimate) lives here only while its PR is planned or open; stage deletion and the PR link in the final closeout commit so they land on main with the merge.
 
-**Sizing rule:** aim for 25-100 files and at most 1000 changed lines per PR (additions + deletions, including mechanical files such as tracker, lockfiles and generated files). Below 25, fold in the next items rather than opening a small PR. Over 100 files or 1000 lines, split at an item boundary and report the exact size; do not exceed the cap.
+**Sizing rule:** aim for 25-100 files and at most 1000 changed lines per PR (additions + deletions, including mechanical files such as tracker, lockfiles and generated files). Below 25, fold in the next items rather than opening a small PR. Over 100 files or 1000 lines, split at an item boundary and report the exact size; exceeding the line cap requires an explicit owner waiver recorded in the plan.
 
 | PR | Branch | Items | Status |
 |---|---|---|---|
@@ -29,7 +29,7 @@ Estimates include tests, docs and mechanical changes. Each row owns its listed i
 | Plan | Branch | Items in order | Dependencies and estimates |
 |---|---|---|---|
 | [Plan](pr-m6-cuts.md) | m6-cuts | F-029, F-034 | Planned after #14. B-013 and B-020 shipped in #14. Recalculate size for the remaining items and bundle if below 25 files. |
-| [Plan](pr-m6-assets.md) | m6-assets | F-032, F-030 | Planned after m6-authoring. 22–31 files, 750–1,000 lines. Bundle if below 25 files. |
+| [Plan](pr-m6-assets.md) | m6-assets | F-032, then F-030 | Depends on #10 and #14. Current combined branch: 26 files, 1,186 changed lines (+1,099 / −87); owner-authorized single-PR exception to the 1,000-line cap. |
 | [Plan](pr-m6-preview.md) | m6-preview | T-060, T-064 | Planned after m6-assets and #14. 15–23 files, 500–750 lines. Bundle before opening. |
 | [Plan](pr-m6-framing.md) | m6-framing | F-033, T-056, T-058 | Planned after m6-cuts, m6-preview. 19–28 files, 650–900 lines. Bundle if below 25 files. |
 | [Plan](pr-m6-poses.md) | m6-poses | T-059, T-065, T-063 | Planned after m6-assets, m6-authoring. 18–27 files, 600–850 lines. Bundle if below 25 files. |
