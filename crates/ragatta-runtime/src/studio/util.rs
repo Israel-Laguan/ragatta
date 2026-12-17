@@ -41,7 +41,11 @@ pub(super) fn slot_values<'a>(
 /// `None`: the default furniture beige. Only a `#` colour makes sense on a flat box.
 pub(super) fn box_color(asset: &AssetDef, p: &Placement) -> Result<Option<Color>, RuntimeError> {
     let Some(v) = p.material_overrides.get("color").or_else(|| asset.material_slots.get("color")) else { return Ok(None) };
-    hex_color(v).map(Some).ok_or_else(|| RuntimeError::Asset(format!("builtin:box slot `color` must be a #RRGGBB colour, got `{v}`")))
+    Some(v)
+        .filter(|v| v.starts_with('#'))
+        .and_then(|v| hex_color(v))
+        .map(Some)
+        .ok_or_else(|| RuntimeError::Asset(format!("builtin:box slot `color` must be a #RRGGBB colour, got `{v}`")))
 }
 
 pub(super) fn hex_color(s: &str) -> Option<Color> {
@@ -122,6 +126,16 @@ mod tests {
         assert!(matches!(v["Hair"], SlotValue::Color(_)));
         assert!(matches!(v["Skin"], SlotValue::Texture(_)));
         assert_eq!(loaded, ["tmp/skin.png"]);
+    }
+
+    #[test]
+    fn accumulated_scale_is_the_product_up_to_the_root() {
+        let mut w = World::new();
+        let root = w.spawn(Transform::from_scale(Vec3::new(2.0, 1.0, -1.0))).id();
+        let mid = w.spawn((Transform::from_scale(Vec3::splat(0.5)), ChildOf(root))).id();
+        let leaf = w.spawn((Transform::from_scale(Vec3::new(1.0, 4.0, 1.0)), ChildOf(mid))).id();
+        assert_eq!(accumulated_scale(&w, leaf), Vec3::new(1.0, 2.0, -0.5));
+        assert_eq!(accumulated_scale(&w, root), Vec3::new(2.0, 1.0, -1.0));
     }
 
     #[test]

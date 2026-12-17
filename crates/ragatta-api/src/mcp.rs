@@ -180,14 +180,14 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Set or clear how one placement looks at one anchor of a cut (id = cut id, placement_id, anchor = start (default) | end). Give visible, transform {pos,rot,scale} and/or pose_or_anim to set them (fields you omit keep their value), or clear=true to delete the placement's override at that anchor. The cut interpolates between its anchors (position, rotation and scale linearly; visibility and pose switch at the midpoint). Undoable."
+        description = "Set or clear how one placement looks at one anchor of a cut (id = cut id, placement_id, anchor = start (default) | end). Give visible, transform {pos,rot,scale} and/or pose_or_anim to set them (fields you omit keep their value; a transform is replaced as a whole, so an omitted rot is [0,0,0] and scale [1,1,1]), or clear=true to delete the placement's override at that anchor. The cut interpolates between its anchors (position, rotation and scale linearly; visibility and pose switch at the midpoint). Undoable."
     )]
     async fn set_cut_override(&self, Parameters(r): Parameters<SetCutOverrideTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.set_cut_override(r.id, r.placement_id, r.set))
     }
 
     #[tool(
-        description = "Create or edit a named pose of a library asset (id = asset id, pose_id, label?, bone_overrides?, root_offset?, source_clip?, sample_time_sec?, replace?). bone_overrides maps a bone name (through the asset's boneMap) to local Euler XYZ degrees [x,y,z]: listed bones are set, others keep their value, null removes one. source_clip names one of the asset's clips: the pose is that clip with the overrides layered on top; add sample_time_sec to freeze it, omit it to keep the clip playing. replace=true starts from an empty pose. A placement shows the pose through pose_or_anim. Validated against the rig and undoable; the edit lives in the session and is not written to the library file."
+        description = "Create or edit a named pose of a library asset (id = asset id, pose_id, label?, bone_overrides?, root_offset?, source_clip?, sample_time_sec?, replace?). bone_overrides maps a bone name (through the asset's boneMap) to local Euler XYZ degrees [x,y,z]: listed bones are set, others keep their value, null removes one. source_clip names one of the asset's clips: the pose is that clip with the overrides layered on top; add sample_time_sec to freeze it. Omitted, a new or replaced pose keeps playing, changing source_clip unfreezes an edited pose, and any other edit keeps the current value. replace=true starts from an empty pose (the label is kept). root_offset is in the root node's local space. A placement shows the pose through pose_or_anim. Validated against the rig and undoable; the edit lives in the session and is not written to the library file."
     )]
     async fn upsert_pose(&self, Parameters(r): Parameters<UpsertPoseTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.upsert_pose(r.id, r.pose_id, r.pose))

@@ -14,7 +14,7 @@ turning back to find an agent where she stood. Only generic CC-BY assets are use
 | File | What |
 |------|------|
 | `spikes/s011-matrix-stress/library.json` | 17 assets (16 from 6 Sketchfab downloads, plus a `builtin:box` gun proxy) (all CC-BY, attribution per asset). Two packs are used through `sourceNode`: one road tile from a 25-tile pack, tree/bench/lamp from a 167-node city diorama, 7 people from one "Background People" file |
-| `spikes/s011-matrix-stress/gen_scenes.py` | 202-line stdlib generator: street (14 road tiles), 18 props, city backdrop, a seeded crowd (36 walkers + 10 standing), heroes, cameras, beats |
+| `spikes/s011-matrix-stress/gen_scenes.py` | ~470-line stdlib generator (grew over the rounds; the figures below are from round 2): street (14 road tiles), 18 props, city backdrop, a seeded crowd (36 walkers + 10 standing), heroes, cameras, beats |
 | `spikes/s011-matrix-stress/out/scene-{1-walk,2-bump,3-red,4-agent}.json` | 4 scenes × 2 cuts each, 78–79 placements and 72–78 beats each, ~50 KB each |
 | `spikes/s011-matrix-stress/lineup.json` | Calibration scene: every asset once (scale, `sourceNode`, clips) |
 
@@ -41,7 +41,7 @@ Downloads are not committed (`/input` is ignored). To reproduce, fetch the UIDs 
 
 ## What broke, most important first
 
-1. **Clip names silently map to the wrong animation (bug).** The runtime treats a clip's *position* in `AssetDef.clips` as the glTF
+1. **Clip names silently map to the wrong animation (bug; fixed by B-014, historical).** The runtime treats a clip's *position* in `AssetDef.clips` as the glTF
    animation index (`crates/ragatta-runtime/src/studio.rs:272`). A hand-written library that lists only the clips it needs plays the
    wrong ones: `Rig|walk` played `jump`, and `Rig|idle` played `cycle_talking`. Nothing validates it. Workaround: list every clip in file order.
    Fix: resolve clips by name (glTF animations are named), or validate the list against the file at import.
@@ -91,7 +91,7 @@ shot list, and the 1996 screenplay draft does not contain the scene. Ten cuts on
 | 3 red | RED-POV (she walks at Neo's eye line) · RED-LOOK (waist-up, she turns her head to him) · RED-WATCH (over his shoulder as she leaves) |
 | 4 agent | AGENT-ASK (Morpheus turns to Neo) · AGENT-GUN (Neo turns into the agent's aimed arm, gun at the hand) · FREEZE (the crowd stops mid-step) |
 
-Scale of the round-2 scenes: ~245 lockstep walkers, 287–289 placements, up to 744 beats, 250–344 KB of JSON per scene.
+Scale of the round-2 scenes: ~245 lockstep walkers, 287–289 placements, up to 744 beats, 250–344 KB of JSON per scene (the generator has since grown to 12 cuts and 279–459 placements per scene).
 A `cuts` render of a scene takes under 3 s, and the first+last-frame sheets for all 10 cuts take 33 s in total.
 
 ### What worked
@@ -105,19 +105,19 @@ A `cuts` render of a scene takes under 3 s, and the first+last-frame sheets for 
 
 ### What broke or was missing
 
-8. **`cuts` and `photo` ignore beats and clip time (preview bug).** They jump to a cut's anchor (`SwitchCut`), while only `sequence` runs
+8. **`cuts` and `photo` ignore beats and clip time (preview bug; fixed by B-016, historical).** They jump to a cut's anchor (`SwitchCut`), while only `sequence` runs
    `state_at`. Every path-driven character renders at its *base* position, so a contact sheet of a blocked scene shows the wrong people
    in the wrong places. Round 1's "start and end look identical" was this. Workaround: render the first and last frame with `sequence`.
-9. **`NamedPose.sourceClip` / `sampleTimeSec` are never read by the runtime.** A pose can't be "the walk clip frozen at 0.3 s". The freeze
+9. **`NamedPose.sourceClip` / `sampleTimeSec` are never read by the runtime (fixed by B-017/T-051, historical).** A pose can't be "the walk clip frozen at 0.3 s". The freeze
    pose had to be hand-built from bone overrides.
-10. **Bone tags are never rendered.** They're editable in the app, but no runtime code reads them, so a prop can't follow a bone. The gun is a
+10. **Bone tags are never rendered (fixed by B-018, historical).** They're editable in the app, but no runtime code reads them, so a prop can't follow a bone. The gun is a
     separate placement positioned by hand at the computed hand position.
 11. **No pose layered over a clip.** A placement plays a clip *or* holds a pose, so "walk while turning the head" is impossible. The head turns are
     static poses on a moving path (legs slide), framed waist-up to hide it.
 12. **Finding bone axes takes a lab.** Each rig needed 2–3 renders of candidate overrides (`renders/matrix/pose-lab.jpg`). Mixamo's arm X
     alone swings the arms *behind* the back. Not a bug, but a bone-axis preview in the app would save most of it.
 13. **`builtin:box` can't be coloured** (fixed wall material), so the gun is a beige block.
-14. **Bug B-015 bit again**: the agent is hidden in AGENT-ASK and would T-pose in AGENT-GUN. Workaround: move him off-stage (`x = -200`) instead of hiding him.
+14. **B-015 was reported again**: the agent hidden in AGENT-ASK was expected to T-pose in AGENT-GUN, so he was moved off-stage (`x = -200`). Afterwards B-015 could not be reproduced (hiding him works, and the generator does so now); treat it as an unconfirmed report.
 
 ## Recommendation
 

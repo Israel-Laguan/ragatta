@@ -390,6 +390,11 @@ fn a_pose_on_a_clip_plays_through_a_cut_unless_sampled() {
                     serde_json::from_value(serde_json::json!({ "id": id, "label": id, "sourceClip": "clip0", "sampleTimeSec": at })).unwrap(),
                 );
             }
+            let mut inf = a.poses["play"].clone();
+            inf.root_offset = [f32::INFINITY, 0.0, 0.0];
+            assert!(reconcile(&s, Diff::ImportAsset { asset: a.clone() }).is_ok());
+            let imported = reconcile(&s, Diff::ImportAsset { asset: a.clone() }).unwrap().0;
+            assert!(reconcile(&imported, Diff::UpsertPose { asset_id: a.id.clone(), pose: inf }).is_err(), "non-finite pose value");
             let mut bad = a.clone();
             bad.poses.get_mut("play").unwrap().source_clip = Some("nope".into());
             assert!(reconcile(&s, Diff::ImportAsset { asset: bad }).is_err(), "sourceClip outside `clips`");
@@ -491,11 +496,16 @@ fn set_cut_override_sets_clears_and_undoes() {
     assert_eq!(at(&s2, CutAnchorMode::Start), None, "None clears the entry");
     assert!(reconcile(&s2, set(None, CutAnchorMode::Start, "pl_subject")).is_ok(), "clearing nothing is fine");
 
-    assert!(matches!(reconcile(&s, set(None, CutAnchorMode::End, "pl_ghost")), Err(ReconcileError::UnknownPlacement(_))));
+    assert!(matches!(reconcile(&s, set(Some(PlacementOverride::default()), CutAnchorMode::End, "pl_ghost")), Err(ReconcileError::UnknownPlacement(_))));
     let nan = PlacementOverride { transform: Some(Transform3D { pos: [f32::NAN, 0.0, 0.0], rot: [0.0; 3], scale: [1.0; 3] }), ..Default::default() };
     assert!(reconcile(&s, set(Some(nan), CutAnchorMode::End, "pl_subject")).is_err());
     let bad_cut = Diff::SetCutOverride { cut_id: "NOPE".into(), anchor: CutAnchorMode::Start, placement_id: "pl_subject".into(), ovr: None };
     assert!(matches!(reconcile(&s, bad_cut), Err(ReconcileError::UnknownCut(_))));
+
+    // A stale override of a removed placement can still be cleared; setting one cannot.
+    let (gone, _) = reconcile(&s1, Diff::RemovePlacement { scene_id: s1.active_scene_id.clone().unwrap(), placement_id: "pl_subject".into() }).unwrap();
+    assert!(reconcile(&gone, set(None, CutAnchorMode::Start, "pl_subject")).is_ok());
+    assert!(reconcile(&gone, set(Some(PlacementOverride::default()), CutAnchorMode::Start, "pl_subject")).is_err());
 
     let (undone, _) = h.apply(&s2, Diff::Undo).unwrap();
     assert_eq!(at(&undone, CutAnchorMode::Start), at(&s1, CutAnchorMode::Start));

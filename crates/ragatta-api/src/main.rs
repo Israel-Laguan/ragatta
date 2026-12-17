@@ -94,9 +94,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // SAFETY: set before the render/sysmon threads exist.
         unsafe { std::env::set_var("WGPU_ADAPTER_NAME", "llvmpipe") };
     }
+    // Before the renderer starts: a bad library must not leave it running.
+    let library = load_libraries(&args.library)?;
     let engine = ragatta_runtime::CaptureEngine::spawn(24);
     let svc = Arc::new(Service::new(engine, args.out_dir, args.blob_dir)?);
-    for asset in load_libraries(&args.library)? {
+    for asset in library {
         svc.dispatch(Diff::ImportAsset { asset }).map_err(|e| e.body.to_string())?;
     }
     if let Some(p) = args.scene {

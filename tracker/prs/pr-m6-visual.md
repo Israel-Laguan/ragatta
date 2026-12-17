@@ -31,7 +31,7 @@ Branch: off `main` after PR #8 (`m5-scene-groups`) merges. That branch currently
 |---|---:|---:|
 | Item-specific code, tests and docs (shared files counted once) | ~21–26 | ~750–850 |
 | Mechanical: `items.json`, `BOARD.md`, `prs/README.md`, this plan file | 4 | ~80–100 |
-| **Total** | **~25–30** | **~750–950** |
+| **Total** | **~25–30** | **~830–950** |
 
 The lower bound is deliberately at 25. If the implementation turns out to touch fewer than 25 files, fold in the smallest approved `S-008` follow-up that already has a Diff, rather than opening a small PR. If the look pass expands past 1000 lines, cut the optional polish items first and record them as tracker follow-ups.
 

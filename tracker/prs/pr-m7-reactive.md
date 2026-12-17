@@ -48,7 +48,7 @@ This PR touches many app files but each change is small. If the total reaches 10
 - Event storms from rapid edits could flood panels. Tests should dispatch a burst of `Diff`s and assert a bounded number of panel refreshes.
 - Panels hold drafts. A bus event must not overwrite an unapplied draft; it should refresh the live view only, or explicitly mark the draft stale with the reason.
 - `SideEffect::RebuildProjection` still means full reprojection for structural changes; `F-026` removes the shortcut for every edit, not the legitimate rebuild case.
-- Removing `live.loading` touches many app files. Keep the change mechanical and covered by `app/tests/panels.rs` to stay under the line cap.
+- Removing `live.loading` touches many app files, including `app/src/camera.rs` (it reads `live.loading`; add it to F-025's paths). Keep the change mechanical and covered by `app/tests/panels.rs` to stay under the line cap.
 - `api/src/service.rs` (459 lines) and `app/src/viewport.rs` (183 lines) are near the owner's 500-line guideline; new code goes into `status.rs`, `runtime/src/live.rs` helpers or new test files.
 
 ## Out of scope

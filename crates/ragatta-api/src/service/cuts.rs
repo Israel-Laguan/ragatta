@@ -7,12 +7,13 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
 
+/// `visible`, `transform` and `pose_or_anim` are set on the placement's override at that anchor; the override's other fields
+/// keep their value. A `transform` replaces the whole transform (an omitted `rot` is [0,0,0], an omitted `scale` [1,1,1]).
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct SetCutOverrideReq {
     /// start (default) | end
     #[serde(flatten)]
     pub at: CutAnchorReq,
-    /// Fields given here are set on the placement's override at that anchor; the override's other fields keep their value.
     pub visible: Option<bool>,
     pub transform: Option<TransformReq>,
     pub pose_or_anim: Option<String>,
@@ -27,6 +28,14 @@ impl Service {
         if !r.clear && r.visible.is_none() && r.transform.is_none() && r.pose_or_anim.is_none() {
             return Err(ApiError::bad("give visible, transform and/or pose_or_anim to set, or clear=true to remove the override"));
         }
+        if r.clear {
+            // Clearing an override that is not there changes nothing, so it records no undo step (an unknown cut still errors below).
+            let state = self.bus.state();
+            let cut = state.active_scene().and_then(|s| s.cuts.iter().find(|c| c.id == cut_id));
+            if cut.is_some_and(|c| !c.anchor(anchor).placements.contains_key(&placement_id)) {
+                return Ok(json!({ "cutId": cut_id, "anchor": anchor, "placementId": placement_id, "override": null }));
+            }
+        }
         let mut result = None;
         self.dispatch_with(|state| {
             let cut = state
@@ -36,7 +45,7 @@ impl Service {
                 .iter()
                 .find(|c| c.id == cut_id)
                 .ok_or_else(|| ReconcileError::UnknownCut(cut_id.clone()))?;
-            let current = if anchor == ragatta_core::CutAnchorMode::Start { &cut.start } else { &cut.end }.placements.get(&placement_id);
+            let current = cut.anchor(anchor).placements.get(&placement_id);
             let ovr = (!r.clear).then(|| {
                 let old = current.cloned().unwrap_or_default();
                 PlacementOverride {

@@ -51,7 +51,7 @@ Two PRs, split at an item boundary, because together they exceed the 1000-line c
 | 1 | T-053 | MCP/REST `set_cut_override`: set or clear a placement's per-cut override (visible, transform, poseOrAnim); new undoable `Diff` | `core/src/diff.rs`, `api/src/{mcp,rest,service}.rs`, `api/tests/smoke.rs`, `docs/mcp.md` | ~7 | ~200–260 | — |
 | 2 | T-052 | MCP/REST `upsert_pose`: create or edit an asset's named pose (bone overrides, root offset, sourceClip) | `core/src/diff.rs` (asset edit `Diff`, `validate_rigging`), `api/src/{mcp,rest,service}.rs`, tests, docs | ~6 | ~180–240 | Owner decides how library edits persist (save to the library file vs. session only) |
 | 3 | B-018 | Bone tags render, attached to their bone and shown when the placement's `activeTags` lists them | `runtime/src/studio/{gltf_apply,util}.rs`, `runtime/tests`, `docs/app.md` | ~4 | ~140–200 | — |
-| 4 | B-019 | Woman in red's arms: tune the female rig's arm values **through `upsert_pose`** | `spikes/s011-matrix-stress/library.json` (result of the MCP edit) | ~1 | ~10–20 | T-052 merged |
+| 4 | B-019 | Woman in red's arms: tune the female rig's arm values **through `upsert_pose`** | `spikes/s011-matrix-stress/gen_scenes.py` (`FEMALE_POSES`; `library.json` is generated) | ~1 | ~10–20 | T-052 merged |
 
 | Part B estimate | Files | Changed lines |
 |---|---:|---:|

@@ -15,13 +15,17 @@ use std::sync::{Mutex, OnceLock};
 /// The glTF animation index of the clip named `clip` in the file at `path` (read once per file per process).
 /// A name the file does not have is an error, never another animation: the library's `clips` disagrees with the model.
 pub(super) fn animation_index(path: &str, clip: &str) -> Result<usize, RuntimeError> {
-    static NAMES: OnceLock<Mutex<HashMap<String, Vec<String>>>> = OnceLock::new();
+    // Keyed by path; a file rewritten in place (new mtime) is read again.
+    type Entry = (Option<std::time::SystemTime>, Vec<String>);
+    static NAMES: OnceLock<Mutex<HashMap<String, Entry>>> = OnceLock::new();
     let mut cache = NAMES.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-    if !cache.contains_key(path) {
-        let names = ragatta_capture::ingest::read_animation_names(&Path::new("/").join(path)).map_err(|e| RuntimeError::Asset(e.to_string()))?;
-        cache.insert(path.to_string(), names);
+    let file = Path::new("/").join(path);
+    let mtime = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+    if cache.get(path).is_none_or(|(t, _)| *t != mtime) {
+        let names = ragatta_capture::ingest::read_animation_names(&file).map_err(|e| RuntimeError::Asset(e.to_string()))?;
+        cache.insert(path.to_string(), (mtime, names));
     }
-    let names = &cache[path];
+    let names = &cache[path].1;
     names
         .iter()
         .position(|n| n == clip)

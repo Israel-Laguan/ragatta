@@ -36,7 +36,7 @@ Branch: off `main` after `m6-sessions` lands. It needs the session tools and bus
 | Mechanical: `items.json`, `BOARD.md`, `prs/README.md`, this plan file | 4 | ~80–100 |
 | **Total** | **~26–34** | **~900–1000** |
 
-If `F-023` alone pushes the PR over 1000 lines, stop and report at that boundary. Do not start M-007 work to reach 25 files; the lower bound is only 1–2 files here and shared docs/tests should cover it.
+If `F-023` alone pushes the PR over 1000 lines, stop and report at that boundary. Do not start M-007 work to reach 25 files; shared docs and tests should cover the gap to the lower bound.
 
 ## Gates before build or commit
 
@@ -50,7 +50,7 @@ If `F-023` alone pushes the PR over 1000 lines, stop and report at that boundary
 
 ## Risks and limits
 
-- `api/src/service.rs` (459 lines) and `api/src/mcp.rs` (203 lines) are the hot spots. Put tool handlers in new service modules; keep MCP wrappers thin. The 500-line-per-file guideline is the owner's working rule, not a CI rule.
+- `crates/ragatta-api/src/service.rs` (~460 lines) and `crates/ragatta-api/src/mcp.rs` (~240 lines) are the hot spots. Put tool handlers in new service modules; keep MCP wrappers thin. The 500-line-per-file guideline is the owner's working rule, not a CI rule.
 - Tool schema drift: every new MCP tool needs matching JSON schema, REST route, service method, docs row and test. A missing row in `docs/ai-api.md` counts as incomplete for `F-023`, and `B-012` exists because one such row drifted.
 - `export_contact_sheet` already exists on REST; the MCP tool should call the same service method, not re-render cuts with separate logic.
 - Returning image bytes can blow MCP message limits. The default is small; the path-only option must avoid reading the PNG at all. Never return unbounded base64 from `render_sequence`.

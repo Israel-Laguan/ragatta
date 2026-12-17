@@ -163,7 +163,9 @@ fn spawn_tag(world: &mut World, all: &[Entity], tag: &BoneTag, node_name: &str) 
         .ok_or_else(|| bad(format!("the model has no node `{node_name}`")))?;
     let mesh = tag_mesh(&tag.shape).ok_or_else(|| bad(format!("unknown shape `{}` (sphere | cube)", tag.shape)))?;
     let color = hex_color(&tag.color_hex).ok_or_else(|| bad(format!("invalid colour `{}`", tag.color_hex)))?;
-    let inv = Vec3::ONE / accumulated_scale(world, joint).max(Vec3::splat(1e-6));
+    // Keep the sign (mirrored joints) and only guard the magnitude. shortcut: component-wise product, so a rotated joint under
+    // non-uniform scale is approximate; compose the full transform if a rig needs it.
+    let inv = Vec3::ONE / accumulated_scale(world, joint).map(|s| if s.abs() < 1e-6 { 1e-6_f32.copysign(s) } else { s });
     let mesh = world.resource_mut::<Assets<Mesh>>().add(mesh);
     let material = world.resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial { base_color: color, unlit: true, ..default() });
     let transform = Transform { translation: Vec3::from(tag.offset) * inv, scale: Vec3::from(tag.scale) * inv, ..default() };

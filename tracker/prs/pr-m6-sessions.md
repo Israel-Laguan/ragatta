@@ -1,6 +1,6 @@
 # PR plan: m6-sessions (planned)
 
-Sessions for both frontends: a scene manifest stored as a named session under `.ragatta/sessions/` (or `--sessions-dir`), chosen by the app (`File > Sessions`) and by `ragatta-api` (`--session <name>` plus MCP/REST tools). Autosave and outside-change reload follow the same `Diff` bus as any human or AI edit. This PR also resolves `S-009`, the YAML scene-definition spike, because sessions are file-backed and should share one format layer.
+Sessions for both frontends: a scene manifest stored as a named session under `.ragatta/sessions/` (or `--sessions-dir`), chosen by the app (`File > Sessions`) and by `ragatta-api` (`--session <name>` plus MCP/REST tools). Autosave and outside-change reload follow the same `Diff` bus as any human or AI edit.
 
 **2026-12-15:** `S-009` was closed as JSON-only (see `docs/spikes/009-yaml-scene-definitions.md`) and removed from this PR, along with its YAML dependency gate. Sessions are JSON manifests. The estimates below still include the removed item; re-estimate before building.
 

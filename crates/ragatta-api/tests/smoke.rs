@@ -390,5 +390,13 @@ fn rest_upsert_pose_route() {
         Some(json!({ "source_clip": "male_Walk", "sample_time_sec": 0.5, "bone_overrides": { "Head": [0, 30, 0] } })),
     );
     assert_eq!((st, v["pose"]["sourceClip"].clone(), v["pose"]["sampleTimeSec"].clone()), (200, json!("male_Walk"), json!(0.5)), "{v}");
+    // Edits keep the frozen time, except when the clip changes; replace keeps the label.
+    let url = "/api/v1/assets/CHAR-SKETCHFAB-A/poses/stride";
+    http(&addr, "PUT", url, Some(json!({ "label": "Stride" })));
+    assert_eq!(pose_of(&addr, "CHAR-SKETCHFAB-A", "stride")["sampleTimeSec"], 0.5, "an unrelated edit keeps the frozen time");
+    http(&addr, "PUT", url, Some(json!({ "source_clip": "male_Run" })));
+    assert!(pose_of(&addr, "CHAR-SKETCHFAB-A", "stride")["sampleTimeSec"].is_null(), "a new clip does not inherit the old time");
+    http(&addr, "PUT", url, Some(json!({ "replace": true })));
+    assert_eq!(pose_of(&addr, "CHAR-SKETCHFAB-A", "stride")["label"], "Stride", "replace keeps the label");
     assert_eq!(http(&addr, "PUT", "/api/v1/assets/NOPE/poses/x", Some(json!({}))).0, 404);
 }

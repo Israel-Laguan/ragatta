@@ -258,7 +258,8 @@ def crowd(rng):
 
 def crowd_beats(walkers, t0, frames, frozen=False):
     if frozen:
-        return [path(pid, [(x - V * t0, 0, z)], 0, frames) for pid, (x, z) in walkers.items()]
+        # every cut of the stopped crowd shows it where it froze, whichever cut it is
+        return [path(pid, [(x - V * FREEZE_T, 0, z)], 0, frames) for pid, (x, z) in walkers.items()]
     return [straight(pid, lambda t, x=x: x - V * t, z, t0, frames, V) for pid, (x, z) in walkers.items()]
 
 
@@ -359,7 +360,8 @@ def build():
         for pid, (z, dx, _, _) in pair.items():
             # after the contact the pair sidesteps 0.3 m away from Neo's lane
             pts = [(bump_x(t0, dx), 0, z), (bump_x(BUMP_T, dx), 0, z), (bump_x(BUMP_T + 0.6, dx), 0, z - 0.3), (bump_x(t0 + frames / FPS + 1, dx), 0, z - 0.3)]
-            out.append(path(pid, pts if t0 < BUMP_T else pts[2:], V, frames))
+            # a cut that starts after the contact continues from where the pair is then, already sidestepped
+            out.append(path(pid, pts if t0 < BUMP_T else [(bump_x(t0, dx), 0, z - 0.3), pts[3]], V, frames))
         return out
 
     t = c.t

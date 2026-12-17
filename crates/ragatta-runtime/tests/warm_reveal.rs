@@ -33,11 +33,13 @@ fn a_placement_revealed_on_a_warm_engine_looks_like_one_on_a_fresh_engine() {
     };
     fresh.shutdown();
     let warm = CaptureEngine::spawn(24);
-    shot(&warm, state(false), "hidden.png", dir.path()).expect("capture");
-    let revealed = shot(&warm, state(true), "revealed.png", dir.path()).expect("capture");
+    // Results are kept until the engine is shut down, so a failed capture cannot skip the shutdown.
+    let hidden = shot(&warm, state(false), "hidden.png", dir.path());
+    let revealed = shot(&warm, state(true), "revealed.png", dir.path());
     // Visible twice in a row: the second capture reuses everything the first loaded.
-    let again = shot(&warm, state(true), "again.png", dir.path()).expect("capture");
+    let again = shot(&warm, state(true), "again.png", dir.path());
     warm.shutdown();
+    let (_, revealed, again) = (hidden.expect("capture"), revealed.expect("capture"), again.expect("capture"));
     assert_eq!(revealed, want, "hidden, then revealed");
     assert_eq!(again, want, "revealed twice");
 }

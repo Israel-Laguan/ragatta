@@ -270,6 +270,10 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
         }
         Diff::UpsertPose { asset_id, pose } => {
             let a = s.library.get_mut(&asset_id).ok_or(ReconcileError::UnknownAsset(asset_id))?;
+            let finite = pose.root_offset.iter().chain(pose.bone_overrides.values().flatten()).chain(pose.sample_time_sec.iter()).all(|v| v.is_finite());
+            if !finite {
+                return Err(ReconcileError::Invalid(format!("pose `{}`: non-finite value", pose.id)));
+            }
             // `s` is a working copy that is dropped on Err, so validating after the insert cannot leak a bad pose.
             a.poses.insert(pose.id.clone(), pose);
             a.validate_rigging().map_err(ReconcileError::Invalid)?;
@@ -419,7 +423,8 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
             if let Some(t) = ovr.as_ref().and_then(|o| o.transform.as_ref()) {
                 validate_transform(t)?;
             }
-            if !s.active_scene().ok_or(ReconcileError::NoActiveScene)?.placements.contains_key(&placement_id) {
+            // Clearing never needs the placement: a stale override of a removed placement must stay removable.
+            if ovr.is_some() && !s.active_scene().ok_or(ReconcileError::NoActiveScene)?.placements.contains_key(&placement_id) {
                 return Err(ReconcileError::UnknownPlacement(placement_id));
             }
             let cut = active_cut_mut(&mut s, &cut_id)?;

@@ -10,17 +10,18 @@ use std::collections::BTreeMap;
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct UpsertPoseReq {
-    /// Defaults to the pose's current label, or its id for a new pose.
+    /// Defaults to the pose's current label (kept by `replace` too), or its id for a new pose.
     pub label: Option<String>,
     /// bone name -> local Euler XYZ degrees (names go through the asset's `boneMap`). Listed bones are set; other bones keep
     /// their value. A `null` value removes that bone's override.
     #[serde(default)]
     pub bone_overrides: BTreeMap<String, Option<[f32; 3]>>,
-    /// Metres added to the model root (e.g. to drop the hips to seat height).
+    /// Added to the translation of the model's root node, in that node's local space (the file's units, not necessarily metres).
     pub root_offset: Option<[f32; 3]>,
     /// One of the asset's clips: the pose is that clip's skeleton with the bone overrides on top.
     pub source_clip: Option<String>,
-    /// With `source_clip`: freeze the clip at this time. Omitted: the clip keeps playing.
+    /// With `source_clip`: freeze the clip at this time. Omitted: a new or replaced pose keeps playing; an edit that changes
+    /// `source_clip` unfreezes it; any other edit keeps the pose's current value.
     pub sample_time_sec: Option<f32>,
     /// true: start from an empty pose instead of the current one (this is how to clear `source_clip`, `sample_time_sec` or `root_offset`).
     #[serde(default)]
@@ -32,7 +33,8 @@ impl Service {
         let mut saved = None;
         self.dispatch_with(|state| {
             let asset = state.library.get(&asset_id).ok_or_else(|| ReconcileError::UnknownAsset(asset_id.clone()))?;
-            let old = asset.poses.get(&pose_id).filter(|_| !r.replace);
+            let stored = asset.poses.get(&pose_id);
+            let old = stored.filter(|_| !r.replace);
             let mut bones = old.map(|p| p.bone_overrides.clone()).unwrap_or_default();
             for (bone, v) in &r.bone_overrides {
                 match v {
@@ -42,9 +44,10 @@ impl Service {
             }
             let pose = NamedPose {
                 id: pose_id.clone(),
-                label: r.label.clone().or_else(|| old.map(|p| p.label.clone())).unwrap_or_else(|| pose_id.clone()),
+                label: r.label.clone().or_else(|| stored.map(|p| p.label.clone())).unwrap_or_else(|| pose_id.clone()),
                 source_clip: r.source_clip.clone().or_else(|| old.and_then(|p| p.source_clip.clone())),
-                sample_time_sec: r.sample_time_sec.or_else(|| old.and_then(|p| p.sample_time_sec)),
+                // A new clip must not inherit the old clip's frozen time.
+                sample_time_sec: r.sample_time_sec.or_else(|| old.filter(|_| r.source_clip.is_none()).and_then(|p| p.sample_time_sec)),
                 bone_overrides: bones,
                 root_offset: r.root_offset.or_else(|| old.map(|p| p.root_offset)).unwrap_or_default(),
             };

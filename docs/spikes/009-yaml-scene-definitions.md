@@ -402,10 +402,10 @@ pub fn load_scene(path: &Path) -> Result<SceneDoc, LoadError> {
 ## Decision Points
 
 1. **YAML library**: Use `serde_yaml` or `yaml-rust`?
-   - **Resolved (findings)**: `yaml_serde`. `serde_yaml` is deprecated/archived; `yaml_serde` is its maintained, API-identical fork.
+   - **Not adopted** (S-009 closed JSON-only). The findings favoured `yaml_serde`. `serde_yaml` is deprecated/archived; `yaml_serde` is its maintained, API-identical fork.
 
 2. **Comment preservation**: Required or nice-to-have?
-   - **Resolved (findings)**: not offered by serde-based YAML crates. The app refuses to save over YAML instead.
+   - **Open / moot** (JSON-only): serde-based YAML crates do not keep comments. The save-over-YAML guard existed only in the reverted prototype; Ctrl+S still overwrites any path with JSON.
 
 3. **Templates/Imports**: In v1 or v2?
    - **Recommendation**: V2 (complex feature, needs design work)

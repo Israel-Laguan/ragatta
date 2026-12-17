@@ -61,5 +61,6 @@ This PR has the most headroom under 1000 lines. If it lands below 25 files, fold
 
 - HUD shows the current `PressureLevel`; actions that policy would block are visibly disabled with the concrete `ResourceBlockReason` tooltip.
 - Recovery menu offers Soft restart, Reload session and Restore checkpoint; each is one undoable bus action where applicable.
+- Checkpoint on stall (`docs/architecture.md`) is deferred: this PR only shows the overlay and recovers. Add the checkpoint write to F-028 if it should land here.
 - Watchdog stall fires a dismissable overlay and is covered by a short-timeout test; no false overlay during a normal llvmpipe capture test.
 - `F-027`, `F-028` and `M-007` statuses are updated with `tracker.py`; final diff is within 25–100 files and ≤1000 changed lines.

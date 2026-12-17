@@ -74,7 +74,7 @@ pub struct Transform3D {
 pub struct BoneTag {
     pub id: String,               // e.g. "left_wrist_marker", "collar_prop"
     pub bone_name: String,        // glTF skeleton bone or node name
-    pub shape: String,            // "band" | "oval" | "box" | "cross"
+    pub shape: String,            // "sphere" | "cube" (alias "box")
     pub color_hex: String,
     pub offset: Vec3Arr,
     pub scale: Vec3Arr,

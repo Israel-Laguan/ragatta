@@ -63,7 +63,7 @@ pub fn asset_from_gltf(path: &Path, blobs: &BlobStore) -> Result<AssetDef, Inges
         poses: BTreeMap::new(),
         bone_map: BTreeMap::new(),
         reset_to_bind_pose: false,
-        clips: animation_names(&doc),
+        clips: animation_names(&doc)?,
         bone_tags: vec![],
         attribution: None,
         tags: doc.scenes().flat_map(|s| s.nodes().filter_map(|n| n.name().map(str::to_owned)).collect::<Vec<_>>()).collect(),
@@ -71,8 +71,13 @@ pub fn asset_from_gltf(path: &Path, blobs: &BlobStore) -> Result<AssetDef, Inges
 }
 
 /// Animation names in glTF index order; an unnamed animation is `clip<index>`.
-fn animation_names(doc: &gltf::Gltf) -> Vec<String> {
-    doc.animations().map(|a| a.name().map_or_else(|| format!("clip{}", a.index()), str::to_owned)).collect()
+/// Two animations with one name are an error: a clip id could only ever reach the first.
+fn animation_names(doc: &gltf::Gltf) -> Result<Vec<String>, IngestError> {
+    let names: Vec<String> = doc.animations().map(|a| a.name().map_or_else(|| format!("clip{}", a.index()), str::to_owned)).collect();
+    match names.iter().enumerate().find(|(i, n)| names[..*i].contains(n)) {
+        Some((_, dup)) => Err(IngestError::Invalid(format!("two glTF animations are named `{dup}`; rename one in the model"))),
+        None => Ok(names),
+    }
 }
 
 /// The animation names of the `.glb`/`.gltf` at `path`, in glTF index order: a clip id in `AssetDef.clips` is looked up here
@@ -80,7 +85,7 @@ fn animation_names(doc: &gltf::Gltf) -> Vec<String> {
 pub fn read_animation_names(path: &Path) -> Result<Vec<String>, IngestError> {
     let bytes = std::fs::read(path).map_err(|e| IngestError::Invalid(format!("cannot read {}: {e}", path.display())))?;
     let doc = gltf::Gltf::from_slice(&bytes).map_err(|e| IngestError::Invalid(format!("not a valid glTF: {e}")))?;
-    Ok(animation_names(&doc))
+    animation_names(&doc)
 }
 
 /// Content hash of a `.gltf` and every external buffer and image it references, so two manifests that differ only in
@@ -135,9 +140,18 @@ mod tests {
     }
 
     #[test]
-    fn animation_names_come_from_the_file_in_index_order() {
+    fn animation_names_come_from_the_file() {
         assert_eq!(read_animation_names(Path::new(FIXTURE)).unwrap(), ["clip0"], "an unnamed animation is clip<index>");
         assert!(read_animation_names(Path::new("/no/such.glb")).is_err());
+    }
+
+    #[test]
+    fn duplicate_animation_names_are_rejected() {
+        let d = tempfile::tempdir().unwrap();
+        let anim = r#"{"name":"walk","samplers":[],"channels":[]}"#;
+        std::fs::write(d.path().join("m.gltf"), format!(r#"{{"asset":{{"version":"2.0"}},"animations":[{anim},{anim}]}}"#)).unwrap();
+        let e = read_animation_names(&d.path().join("m.gltf")).unwrap_err().to_string();
+        assert!(e.contains("two glTF animations are named `walk`"), "{e}");
     }
 
     #[test]

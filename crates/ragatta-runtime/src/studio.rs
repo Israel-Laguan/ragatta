@@ -229,8 +229,10 @@ impl Studio {
 
     fn spawn_placement(world: &mut World, resident: &mut Resident, asset: Option<&AssetDef>, p: &Placement, pass: RenderPassMode) -> Result<(), RuntimeError> {
         let t = &p.transform;
-        let tf =
-            Transform { translation: Vec3::from(t.pos), rotation: Quat::from_euler(EulerRot::XYZ, t.rot[0], t.rot[1], t.rot[2]), scale: Vec3::from(t.scale) };
+        let rotation = Quat::from_euler(EulerRot::XYZ, t.rot[0], t.rot[1], t.rot[2]);
+        // T-049: the asset's pivot point lands on the placement position, turned and scaled with the placement (every asset kind).
+        let pivot = asset.map_or(Vec3::ZERO, |a| Vec3::from(a.pivot));
+        let tf = Transform { translation: Vec3::from(t.pos) - rotation * (pivot * Vec3::from(t.scale)), rotation, scale: Vec3::from(t.scale) };
         let mask = matches!(pass, RenderPassMode::SemanticMask | RenderPassMode::Depth);
         let mask_c = mask.then(|| if pass == RenderPassMode::Depth { Color::WHITE } else { mask_color(&p.id) });
         let mut mat = |c: Color| {
@@ -243,7 +245,8 @@ impl Studio {
         };
         let (floor_m, wall_m, magenta) = (mat(Color::srgb(0.55, 0.5, 0.45)), mat(Color::srgb(0.85, 0.83, 0.78)), mat(Color::srgb(1.0, 0.0, 1.0)));
         let box_m = match asset {
-            Some(a) if a.source_uri == "builtin:box" => box_color(a, p)?.map_or_else(|| wall_m.clone(), &mut mat),
+            // Mask and depth passes paint their own colour, so a bad `color` must not fail them.
+            Some(a) if a.source_uri == "builtin:box" && !mask => box_color(a, p)?.map_or_else(|| wall_m.clone(), &mut mat),
             _ => wall_m.clone(),
         };
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
@@ -321,9 +324,7 @@ impl Studio {
                 };
                 let pose = named.map(|np| resolve_bones(&np.bone_overrides, &a.bone_map)).unwrap_or_default();
                 let root_offset = named.map(|np| np.root_offset).unwrap_or_default();
-                // T-049: the pivot point of the model lands on the placement position, turned and scaled with the placement.
-                let translation = tf.translation - tf.rotation * (Vec3::from(a.pivot) * tf.scale);
-                let tf = Transform { translation, scale: tf.scale * a.unit_scale, ..tf };
+                let tf = Transform { scale: tf.scale * a.unit_scale, ..tf };
                 world.spawn((
                     tf,
                     Visibility::default(),

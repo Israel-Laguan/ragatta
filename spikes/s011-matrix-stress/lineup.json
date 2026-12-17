@@ -15,9 +15,9 @@
     "suit":   { "id": "suit",   "assetId": "SUIT",       "poseOrAnim": "Rig|walk", "transform": { "pos": [0, 0, 2], "rot": [0, 0, 0], "scale": [1, 1, 1] } },
     "bgm":    { "id": "bgm",    "assetId": "BG-MAN10",   "poseOrAnim": "Scene",    "transform": { "pos": [1.5, 0, 2], "rot": [0, 0, 0], "scale": [1, 1, 1] } },
     "bgw":    { "id": "bgw",    "assetId": "BG-WOMAN10", "poseOrAnim": "Scene",    "transform": { "pos": [3, 0, 2], "rot": [0, 0, 0], "scale": [1, 1, 1] } },
-    "tree":   { "id": "tree",   "assetId": "CITY-TREE",  "transform": { "pos": [-6, -3.106, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } },
-    "bench":  { "id": "bench",  "assetId": "CITY-BENCH", "transform": { "pos": [5, -3.926, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } },
-    "lamp":   { "id": "lamp",   "assetId": "CITY-LAMP",  "transform": { "pos": [6.5, -3.106, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } }
+    "tree":   { "id": "tree",   "assetId": "CITY-TREE",  "transform": { "pos": [-6, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } },
+    "bench":  { "id": "bench",  "assetId": "CITY-BENCH", "transform": { "pos": [5, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } },
+    "lamp":   { "id": "lamp",   "assetId": "CITY-LAMP",  "transform": { "pos": [6.5, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } }
   },
   "lights": {
     "sun": { "id": "sun", "kind": "directional", "colorHex": "#FFF4E0", "intensity": 3.0, "pos": [8, 12, 10], "target": [0, 0, 0], "castShadow": true }
