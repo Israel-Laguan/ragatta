@@ -134,13 +134,19 @@ fn undo_redo_and_checkpoint() {
     assert!(fx.is_empty());
     let cam = CameraDef { focal_length_mm: 85.0, ..Default::default() };
     let (s1, _) = h.apply(&s0, Diff::SetActiveCamera { camera: cam }).unwrap();
+    let watch = h.watch_undo().unwrap();
+    h.clone().apply(&s1, Diff::Undo).unwrap();
+    assert!(!watch.was_undone(), "a cloned history has its own undo stack");
     let (s2, _) = h.apply(&s1, Diff::SetRenderPass { pass: RenderPassMode::Depth }).unwrap();
     let (u1, _) = h.apply(&s2, Diff::Undo).unwrap();
     assert_eq!(u1, s1);
+    assert!(!watch.was_undone(), "undo of a later edit keeps the watched change");
     let (u0, _) = h.apply(&u1, Diff::Undo).unwrap();
     assert_eq!(u0, s0);
+    assert!(watch.was_undone());
     let (r1, _) = h.apply(&u0, Diff::Redo).unwrap();
     assert_eq!(r1, s1);
+    assert!(watch.was_undone(), "redo does not clear an undo notification");
     // a new mutation clears redo
     let (_, _) = h.apply(&r1, Diff::SetRenderPass { pass: RenderPassMode::PbrLit }).unwrap();
     assert!(!h.can_redo());

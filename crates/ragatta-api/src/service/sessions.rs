@@ -4,15 +4,13 @@
 //! (`sync_tick`, driven by a timer in the binary); see `ragatta_session::watch` for the rules.
 
 use super::{ApiError, ApiResult, Service};
-use ragatta_bus::{BusEvent, EventReceiver};
-use ragatta_core::SceneDoc;
+use ragatta_core::{SceneDoc, UndoWatch};
 use ragatta_session::SessionError;
 use ragatta_session::watch::{SessionSync, Synced};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
 use std::time::Instant;
-use tokio::sync::broadcast::error::TryRecvError;
 
 impl From<SessionError> for ApiError {
     fn from(e: SessionError) -> Self {
@@ -26,10 +24,10 @@ impl From<SessionError> for ApiError {
     }
 }
 
-/// The current session's sync state plus the bus feed that tells it which Diffs ran (so it notices an undone load).
+/// The current session and, when it was opened with a LoadScene, its undo boundary.
 pub(super) struct Attached {
     sync: SessionSync,
-    events: EventReceiver,
+    opening: Option<UndoWatch>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -50,7 +48,7 @@ impl Service {
     /// `scene` is what the session's file holds, `stamp` its mtime from before it was read; call after the scene is loaded.
     fn attach(&self, name: &str, scene: SceneDoc, stamp: Option<std::time::SystemTime>) {
         let sync = SessionSync::new(self.sessions.clone(), name, scene, Instant::now()).stamped(stamp);
-        *self.sync.lock().unwrap() = Some(Attached { sync, events: self.bus.subscribe() });
+        *self.sync.lock().unwrap() = Some(Attached { sync, opening: self.bus.watch_undo() });
     }
 
     fn saved(&self, done: &Synced) {
@@ -59,31 +57,12 @@ impl Service {
         }
     }
 
-    /// Feeds the bus's Applied ops to the attachment. Drops it when the Diff that loaded the session has been undone (the
-    /// active scene is unrelated now, so nothing may be written into the session) or when the feed lagged (the step count
-    /// can no longer be trusted; the pending edit is written first). Call before every flush, save and tick.
-    fn follow_bus(&self, guard: &mut Option<Attached>) {
-        let Some(a) = guard.as_mut() else { return };
-        let mut why = None;
-        loop {
-            match a.events.try_recv() {
-                Ok(BusEvent::Applied { op, .. }) if !a.sync.note_applied(&op) => why = Some("its load was undone"),
-                Ok(_) | Err(TryRecvError::Closed) => {}
-                Err(TryRecvError::Lagged(_)) => why = why.or(Some("the event feed lagged")),
-                Err(TryRecvError::Empty) => break,
-            }
+    /// Skip all writes to the session once undo has crossed its opening load.
+    fn detach_if_undone(&self, attached: &mut Option<Attached>) {
+        if attached.as_ref().and_then(|a| a.opening.as_ref()).is_some_and(UndoWatch::was_undone) {
+            *attached = None;
+            self.bus.log.push("info", "session detached", json!({ "reason": "its load was undone" }));
         }
-        let Some(why) = why else { return };
-        if why == "the event feed lagged"
-            && let Some(done) = a.sync.flush(self.bus.state().active_scene())
-        {
-            match done {
-                Synced::Failed(error) => self.bus.log.push("warn", "session flush failed", json!({ "error": error })),
-                done => self.saved(&done),
-            }
-        }
-        *guard = None;
-        self.bus.log.push("info", "session detached", json!({ "reason": why }));
     }
 
     /// Writes the current session's pending change now, so switching, detaching or exiting never drops the last second of
@@ -91,7 +70,7 @@ impl Service {
     /// attempt can retry. The caller holds the transition lock.
     pub(super) fn flush_locked(&self) -> Result<(), ApiError> {
         let mut guard = self.sync.lock().unwrap();
-        self.follow_bus(&mut guard);
+        self.detach_if_undone(&mut guard);
         let Some(a) = guard.as_mut() else { return Ok(()) };
         match a.sync.flush(self.bus.state().active_scene()) {
             Some(Synced::Failed(error)) => Err(ApiError::new(500, "io", format!("could not save the current session first: {error}"))),
@@ -115,7 +94,7 @@ impl Service {
         let _transition = self.transition.lock().unwrap();
         self.flush_locked()?;
         let (scene, stamp) = self.sessions.load_stamped(&name)?;
-        let loaded = self.load_scene_doc(scene.clone())?;
+        let loaded = self.load_scene_doc_locked(scene.clone())?;
         self.attach(&name, scene, stamp);
         Ok(json!({ "session": name, "sceneId": loaded["sceneId"], "missingAssets": loaded["missingAssets"] }))
     }
@@ -126,7 +105,7 @@ impl Service {
         let _transition = self.transition.lock().unwrap();
         self.flush_locked()?;
         let written = self.sessions.create(&name, &scene)?;
-        if let Err(e) = self.load_scene_doc(scene.clone()) {
+        if let Err(e) = self.load_scene_doc_locked(scene.clone()) {
             // Retrying must not hit "already exists" for a session that never became active.
             let _ = std::fs::remove_file(self.sessions.path(&name)?);
             return Err(e);
@@ -138,7 +117,7 @@ impl Service {
     /// Writes the active scene to the session, replacing it if it exists, and makes it the current session.
     pub fn save_session(&self, name: String) -> ApiResult {
         let _transition = self.transition.lock().unwrap();
-        self.follow_bus(&mut self.sync.lock().unwrap()); // an undone load detaches before anything is written
+        self.detach_if_undone(&mut self.sync.lock().unwrap());
         if self.sync.lock().unwrap().as_ref().is_some_and(|a| a.sync.name() != name) {
             self.flush_locked()?; // the session being left keeps its pending edits
         }
@@ -149,14 +128,10 @@ impl Service {
             Some(current) => current.sync.save(scene)?,
             None => {
                 let written = self.sessions.save(&name, scene)?;
-                // The new session continues the old one's history (and its bus feed), so undoing back to where that scene
-                // was loaded detaches it, while undoing an ordinary edit does not.
-                let old = guard.take();
-                let sync = SessionSync::new(self.sessions.clone(), &name, scene.clone(), Instant::now())
-                    .stamped(Some(written))
-                    .continuing(old.as_ref().map(|o| &o.sync));
-                let events = old.map_or_else(|| self.bus.subscribe(), |o| o.events);
-                *guard = Some(Attached { sync, events });
+                // Saving under a new name keeps the same opening load, if any.
+                let opening = guard.take().and_then(|old| old.opening);
+                let sync = SessionSync::new(self.sessions.clone(), &name, scene.clone(), Instant::now()).stamped(Some(written));
+                *guard = Some(Attached { sync, opening });
                 Synced::Saved { path: self.sessions.path(&name)?, conflict: None }
             }
         };
@@ -184,7 +159,7 @@ impl Service {
         let _transition = self.transition.lock().unwrap();
         let outcome = {
             let mut guard = self.sync.lock().unwrap();
-            self.follow_bus(&mut guard);
+            self.detach_if_undone(&mut guard);
             let Some(a) = guard.as_mut() else { return };
             a.sync.tick(now, self.bus.state().active_scene())
         };
@@ -192,7 +167,7 @@ impl Service {
             Some(done @ Synced::Saved { .. }) => self.saved(&done),
             Some(Synced::Reload { path, scene }) => {
                 let doc = *scene;
-                match self.load_scene_doc(doc.clone()) {
+                match self.load_scene_doc_locked(doc.clone()) {
                     Ok(_) => {
                         if let Some(a) = self.sync.lock().unwrap().as_mut() {
                             a.sync.reloaded(&doc);

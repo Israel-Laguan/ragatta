@@ -143,3 +143,24 @@ fn fit_camera_to_viewport(rect: Res<ViewportRect>, window: Single<&Window, With<
     camera.is_active = fitted.is_some();
     camera.viewport = fitted;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ragatta_session::SessionStore;
+
+    #[test]
+    fn startup_session_stays_attached_after_undo() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(dir.path());
+        let scene = serde_json::from_value(serde_json::json!({ "schemaVersion": 1, "id": "a", "name": "a" })).unwrap();
+        store.create("a", &scene).unwrap();
+        let mut sessions = Sessions::new(store);
+        let args = Args { library: vec![], scene: None, session: Some("a".into()), sessions_dir: dir.path().to_owned(), blob_dir: dir.path().join("blobs") };
+        let mut live = LiveScene::new(load(&args, &mut sessions).unwrap());
+        assert!(sessions.tick(&mut live, std::time::Instant::now()).is_none());
+        live.dispatch(Diff::Undo).unwrap();
+        assert!(sessions.tick(&mut live, std::time::Instant::now()).is_none());
+        assert_eq!(sessions.current(), Some("a"));
+    }
+}

@@ -86,6 +86,10 @@ impl LiveScene {
         self.bus.subscribe()
     }
 
+    pub(crate) fn watch_undo(&self) -> Option<ragatta_core::UndoWatch> {
+        self.bus.watch_undo()
+    }
+
     /// Writes the active scene as a manifest (the format `load_scene_file` reads).
     pub fn save(&self, path: &Path) -> Result<(), String> {
         let scene = self.state.active_scene().ok_or("no scene loaded")?;

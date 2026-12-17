@@ -199,7 +199,7 @@ pub struct Service {
     sessions: ragatta_session::SessionStore,
     /// Autosave and outside-change watch of the session last opened, created or saved; `None` after a scene is loaded by path.
     sync: Mutex<Option<sessions::Attached>>,
-    /// Held for the whole of every session transition (open, new, save, load, reload tick), so they never interleave.
+    /// Serializes scene mutations with session flushes, switches and reloads.
     transition: Mutex<()>,
 }
 
@@ -249,16 +249,19 @@ impl Service {
     }
 
     pub fn dispatch(&self, diff: Diff) -> Result<Vec<SideEffect>, ApiError> {
-        Ok(self.bus.dispatch(diff, &self.snapshot())?)
+        let _transition = self.transition.lock().unwrap();
+        self.dispatch_locked(diff)
     }
 
     /// Builds the Diff from the state under the bus lock (see `DiffBus::dispatch_with`).
     pub fn dispatch_with(&self, build: impl FnOnce(&AppState) -> Result<Diff, ReconcileError>) -> Result<Vec<SideEffect>, ApiError> {
+        let _transition = self.transition.lock().unwrap();
         Ok(self.bus.dispatch_with(build, &self.snapshot())?)
     }
 
-    fn scene_id(&self) -> Result<String, ApiError> {
-        self.bus.state().active_scene_id.ok_or_else(|| ApiError::new(409, "noActiveScene", "load a scene first"))
+    /// Applies a Diff while the caller holds the transition lock.
+    fn dispatch_locked(&self, diff: Diff) -> Result<Vec<SideEffect>, ApiError> {
+        Ok(self.bus.dispatch(diff, &self.snapshot())?)
     }
 
     pub fn list_assets(&self) -> ApiResult {
@@ -301,19 +304,20 @@ impl Service {
         };
         let _transition = self.transition.lock().unwrap();
         self.flush_locked()?;
-        let loaded = self.load_scene_doc(scene)?;
+        let loaded = self.load_scene_doc_locked(scene)?;
         // An unrelated scene must never be autosaved over the session it replaced.
         self.detach_session();
         Ok(loaded)
     }
 
-    fn load_scene_doc(&self, scene: SceneDoc) -> ApiResult {
+    /// The caller holds the transition lock across the flush, load and attachment update.
+    fn load_scene_doc_locked(&self, scene: SceneDoc) -> ApiResult {
         let id = scene.id.clone();
         let missing: Vec<String> = {
             let lib = self.bus.state().library;
             scene.placements.values().filter(|p| !lib.contains_key(&p.asset_id)).map(|p| p.asset_id.clone()).collect()
         };
-        self.dispatch(Diff::LoadScene { scene })?;
+        self.dispatch_locked(Diff::LoadScene { scene })?;
         Ok(json!({ "sceneId": id, "missingAssets": missing }))
     }
 
@@ -330,14 +334,19 @@ impl Service {
             active_tags: vec![],
             group: None,
         };
-        let effects = self.dispatch(Diff::AddPlacement { scene_id: self.scene_id()?, placement: placement.clone() })?;
+        let effects = self.dispatch_with(|state| {
+            let scene_id = state.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;
+            Ok(Diff::AddPlacement { scene_id, placement: placement.clone() })
+        })?;
         Ok(json!({ "placement": placement, "effects": effects }))
     }
 
     pub fn update_placement(&self, id: String, r: UpdatePlacementReq) -> ApiResult {
-        let scene_id = self.scene_id()?;
-        let exists = self.bus.state().scenes.get(&scene_id).is_some_and(|s| s.placements.contains_key(&id));
-        if !exists {
+        let _transition = self.transition.lock().unwrap();
+        let state = self.bus.state();
+        let scene = state.active_scene().ok_or(DispatchError::Rejected(ReconcileError::NoActiveScene))?;
+        let scene_id = &scene.id;
+        if !scene.placements.contains_key(&id) {
             return Err(ApiError::from(DispatchError::Rejected(ReconcileError::UnknownPlacement(id))));
         }
         let mut diffs = vec![];
@@ -356,28 +365,32 @@ impl Service {
         }
         // All fields apply together or not at all, as one undo step; an empty patch is a no-op.
         if !diffs.is_empty() {
-            self.dispatch(Diff::Batch { diffs })?;
+            self.dispatch_locked(Diff::Batch { diffs })?;
         }
         let s = self.bus.state();
-        Ok(json!({ "placement": s.scenes[&scene_id].placements.get(&id) }))
+        Ok(json!({ "placement": s.scenes[scene_id].placements.get(&id) }))
     }
 
     pub fn remove_placement(&self, id: String) -> ApiResult {
-        self.dispatch(Diff::RemovePlacement { scene_id: self.scene_id()?, placement_id: id.clone() })?;
+        self.dispatch_with(|state| {
+            let scene_id = state.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;
+            Ok(Diff::RemovePlacement { scene_id, placement_id: id.clone() })
+        })?;
         Ok(json!({ "removed": id }))
     }
 
     pub fn set_camera(&self, r: SetCameraReq) -> ApiResult {
+        let pass = r.render_pass.as_deref().map(|p| parse_enum::<RenderPassMode>("render_pass", p)).transpose()?;
+        let _transition = self.transition.lock().unwrap();
         let mut camera = self.bus.state().active_camera;
         camera.pos = r.pos;
         camera.target = r.target;
         camera.focal_length_mm = r.focal_length_mm.unwrap_or(camera.focal_length_mm);
         camera.roll_deg = r.roll_deg.unwrap_or(camera.roll_deg);
         camera.sensor_height_mm = r.sensor_height_mm.unwrap_or(camera.sensor_height_mm);
-        let pass = r.render_pass.as_deref().map(|p| parse_enum::<RenderPassMode>("render_pass", p)).transpose()?;
-        self.dispatch(Diff::SetActiveCamera { camera: camera.clone() })?;
+        self.dispatch_locked(Diff::SetActiveCamera { camera: camera.clone() })?;
         if let Some(pass) = pass {
-            self.dispatch(Diff::SetRenderPass { pass })?;
+            self.dispatch_locked(Diff::SetRenderPass { pass })?;
         }
         Ok(json!({ "camera": camera, "verticalFovDeg": camera.vertical_fov_rad().to_degrees(), "renderPass": self.bus.state().render_pass }))
     }

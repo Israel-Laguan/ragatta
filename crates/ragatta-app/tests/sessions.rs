@@ -258,7 +258,9 @@ mod sync {
         shell.sessions.name = "b".into();
         shell.sessions.create(&mut live).unwrap();
         shell.sessions.open("a", &mut live).unwrap();
-        edit_light(&mut live, 2.0);
+        for i in 0..300 {
+            edit_light(&mut live, 2.0 + f64::from(i)); // the pending edit survives even with a backlog of events
+        }
         let moved = d.path().join("moved");
         std::fs::rename(&dir, &moved).unwrap();
         std::fs::write(&dir, "a file where the sessions directory was").unwrap();

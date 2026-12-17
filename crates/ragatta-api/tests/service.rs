@@ -532,7 +532,9 @@ mod sync {
         let f = fx();
         f.svc.save_session("other".into()).unwrap();
         f.svc.open_session("a".into()).unwrap();
-        f.edit(2.0);
+        for i in 0..300 {
+            f.edit(2.0 + f64::from(i)); // overflow the event feed before the failed flush
+        }
         let (dir, moved) = (f.dir.clone(), f.dir.with_file_name("sessions-moved"));
         std::fs::rename(&dir, &moved).unwrap();
         std::fs::write(&dir, "a file where the sessions directory was").unwrap(); // the write now fails
@@ -547,17 +549,18 @@ mod sync {
     }
 
     #[test]
-    fn a_lagged_event_feed_writes_the_pending_edit_and_detaches() {
-        let f = fx();
-        f.edit(2.0);
+    fn an_undone_opening_load_detaches_even_after_its_event_is_dropped() {
+        let mut f = fx();
+        f.svc.new_session("b".into()).unwrap();
+        let before = std::fs::read_to_string(f.dir.join("b.json")).unwrap();
+        f.svc.dispatch(Diff::Undo).unwrap();
         for i in 0..300 {
-            f.edit(3.0 + f64::from(i)); // more Applied events than the bus buffers (256)
+            f.edit(2.0 + f64::from(i)); // edits now affect a, and the Undo event falls out of the feed
         }
-        f.svc.sync_tick(f.at(0.1));
-        assert!(f.file().contains("\"L\""), "flushed before detaching");
+        assert!(matches!(f.rx.try_recv(), Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_))));
+        f.svc.shutdown();
         assert_eq!(f.svc.list_sessions().unwrap()["current"], serde_json::Value::Null);
-        let logged = f.svc.bus.log.snapshot().into_iter().any(|e| e.fields["reason"] == "the event feed lagged");
-        assert!(logged, "the real reason is logged");
+        assert_eq!(std::fs::read_to_string(f.dir.join("b.json")).unwrap(), before);
     }
 
     #[test]

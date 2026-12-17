@@ -9,13 +9,11 @@
 //!   outside since we last synced, its content is first copied to `<name>.conflict-<unix ms>.json` (last writer wins).
 //! - clean: if the file's mtime moved, a parsed outside version is handed to the caller as `Reload`. The caller applies it as
 //!   one `LoadScene` Diff through the bus and then confirms with `reloaded`; until then the file still counts as
-//!   not-yet-synced, so a rejected or unparseable outside version is never silently overwritten (a later save keeps it as a
-//!   conflict copy).
-//! - `flush` writes a pending change at once (switching session, detaching, exiting); `note_applied` follows the bus so that
-//!   undoing the load that attached the session detaches it instead of autosaving the previous scene into it.
+//!   not-yet-synced, so a later save can keep a rejected or unparseable version as a conflict copy.
+//! - `flush` writes a pending change at once (switching session, detaching, exiting).
 //!
-//! The caller owns the bus: this module only does file I/O and decides. Limit: an outside write that lands within the file
-//! system's mtime granularity of our own write is not seen (the atomic rename makes that unlikely, not impossible).
+//! The caller owns the bus and checks that the session is still attached before writing. Outside writes can go undetected
+//! when they share our mtime or land between the conflict check and the save's atomic rename.
 
 use crate::{SessionError, SessionStore};
 use ragatta_core::SceneDoc;
@@ -51,9 +49,6 @@ pub struct SessionSync {
     seen: SceneDoc,
     changed_at: Instant,
     next_poll: Instant,
-    /// Applied Diffs since the session was attached that can be undone, and those that can be redone.
-    steps: u32,
-    redoable: u32,
 }
 
 fn mtime(path: &std::path::Path) -> Option<SystemTime> {
@@ -64,32 +59,13 @@ impl SessionSync {
     /// Starts syncing `name`, whose file holds (or was just written with) `scene`.
     pub fn new(store: SessionStore, name: &str, scene: SceneDoc, now: Instant) -> Self {
         let m = store.path(name).ok().and_then(|p| mtime(&p));
-        Self {
-            store,
-            name: name.to_owned(),
-            seen: scene.clone(),
-            synced: scene,
-            mtime: m,
-            polled: m,
-            changed_at: now,
-            next_poll: now + POLL,
-            steps: 0,
-            redoable: 0,
-        }
+        Self { store, name: name.to_owned(), seen: scene.clone(), synced: scene, mtime: m, polled: m, changed_at: now, next_poll: now + POLL }
     }
 
     /// Uses `mtime` (stat-ed before the scene was read, see `SessionStore::load_stamped`) as the file's baseline, so an
     /// outside write between that read and this call is seen as a change.
     pub fn stamped(mut self, mtime: Option<SystemTime>) -> Self {
         (self.mtime, self.polled) = (mtime, mtime);
-        self
-    }
-
-    /// For a session started by saving the current scene under a new name: that scene's history is the previous session's,
-    /// so undoing back to where it was loaded detaches this one too (and an undo of an edit never does).
-    pub fn continuing(mut self, from: Option<&SessionSync>) -> Self {
-        // Without a previous session the load boundary is unknown (a scene loaded by path); never detach on undo.
-        (self.steps, self.redoable) = from.map_or((u32::MAX / 2, 0), |f| (f.steps, f.redoable));
         self
     }
 
@@ -101,19 +77,6 @@ impl SessionSync {
 
     pub fn name(&self) -> &str {
         &self.name
-    }
-
-    /// Feed every `Applied` op from the bus (`"undo"`, `"redo"` or anything else). Returns false once the Diff that loaded
-    /// this session has been undone: the active scene is then an unrelated one and the caller must drop the sync.
-    pub fn note_applied(&mut self, op: &str) -> bool {
-        match op {
-            "undo" if self.steps == 0 => return false,
-            "undo" => (self.steps, self.redoable) = (self.steps - 1, self.redoable + 1),
-            "redo" if self.redoable > 0 => (self.steps, self.redoable) = (self.steps + 1, self.redoable - 1),
-            "redo" => {}
-            _ => (self.steps, self.redoable) = (self.steps + 1, 0),
-        }
-        true
     }
 
     /// The caller applied a `Reload`: the file and the active scene agree again.
@@ -138,17 +101,25 @@ impl SessionSync {
         Some(self.save(scene).unwrap_or_else(|e| Synced::Failed(e.to_string())))
     }
 
-    /// Copies the outside version to a conflict file whose name is claimed exclusively, so two writers never share one.
+    /// Publishes a complete conflict copy under an exclusive name, with the source file's permissions.
     fn keep_conflict(&self, path: &std::path::Path) -> Result<PathBuf, SessionError> {
         let io = |p: &std::path::Path, source| SessionError::Io { path: p.display().to_string(), source };
         let mut source = std::fs::File::open(path).map_err(|e| io(path, e))?;
+        let permissions = source.metadata().map_err(|e| io(path, e))?.permissions();
+        let mut copy = tempfile::NamedTempFile::new_in(self.store.dir()).map_err(|e| io(self.store.dir(), e))?;
+        std::io::copy(&mut source, copy.as_file_mut()).map_err(|e| io(copy.path(), e))?;
+        copy.as_file().set_permissions(permissions).map_err(|e| io(copy.path(), e))?;
+        copy.as_file().sync_all().map_err(|e| io(copy.path(), e))?;
         let mut ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());
         loop {
             let to = self.store.dir().join(format!("{}.conflict-{ms}.json", self.name));
-            match std::fs::File::create_new(&to) {
-                Ok(mut copy) => return std::io::copy(&mut source, &mut copy).map(|_| to.clone()).map_err(|e| io(&to, e)),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => ms += 1,
-                Err(e) => return Err(io(&to, e)),
+            match copy.persist_noclobber(&to) {
+                Ok(_) => return Ok(to),
+                Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    copy = e.file;
+                    ms += 1;
+                }
+                Err(e) => return Err(io(&to, e.error)),
             }
         }
     }
@@ -353,19 +324,6 @@ mod tests {
     }
 
     #[test]
-    fn saving_under_a_new_name_keeps_the_undo_boundary_of_the_previous_session() {
-        let (f, mut old) = fx();
-        old.note_applied("loadScene");
-        old.note_applied("upsertLight"); // one edit on top of the loading step
-        let mut new = SessionSync::new(f.store.clone(), "b", scene("S", 100), f.t0).continuing(Some(&old));
-        assert!(new.note_applied("undo"), "undoing the edit is not an opening load");
-        assert!(new.note_applied("undo"), "undoing the load step the previous session counted");
-        assert!(!new.note_applied("undo"), "past the load: unrelated scene");
-        let mut unknown = SessionSync::new(f.store.clone(), "c", scene("S", 100), f.t0).continuing(None);
-        assert!(unknown.note_applied("undo"), "no known boundary: never detaches on undo");
-    }
-
-    #[test]
     fn a_reload_retried_after_a_transient_block_is_offered_again() {
         let (f, mut s) = fx();
         let current = scene("S", 100);
@@ -386,15 +344,30 @@ mod tests {
         assert_eq!(f.store.load("a").unwrap().render_width, 200);
     }
 
+    #[cfg(unix)]
     #[test]
-    fn undoing_the_load_that_attached_the_session_detaches_it() {
-        let (_f, mut s) = fx();
-        assert!(s.note_applied("upsertLight"));
-        assert!(s.note_applied("undo"), "undoes our own edit");
-        assert!(s.note_applied("redo"));
-        assert!(s.note_applied("undo"));
-        assert!(!s.note_applied("undo"), "one step too far: that undoes the load");
-        assert!(s.note_applied("upsertLight") && s.note_applied("redo"), "a new edit clears redo, a stray redo is a no-op");
+    fn a_conflict_copy_preserves_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (f, mut s) = fx();
+        outside_write(&f, "outside edit", 10);
+        let path = f.store.path("a").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+        let copy = saved(s.flush(Some(&scene("S", 200)))).unwrap();
+        assert_eq!(std::fs::read_to_string(&copy).unwrap(), "outside edit");
+        assert_eq!(std::fs::metadata(&copy).unwrap().permissions().mode() & 0o777, 0o640);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_conflict_copy_leaves_no_artifacts() {
+        let (f, mut s) = fx();
+        let path = f.store.path("a").unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap(); // opening succeeds on Unix, but copying from a directory fails
+        assert!(s.save(&scene("S", 200)).is_err());
+        let entries = std::fs::read_dir(f.store.dir()).unwrap().map(|e| e.unwrap().path()).collect::<Vec<_>>();
+        assert_eq!(entries, [path]);
     }
 
     #[test]

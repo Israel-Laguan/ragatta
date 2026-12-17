@@ -11,7 +11,7 @@ pub mod sequence;
 
 pub use beat::{CutBeat, KnownBeat};
 pub use diff::{Diff, ReconcileError, SideEffect, reconcile};
-pub use history::History;
+pub use history::{History, UndoWatch};
 pub use model::*;
 pub use particles::Particle;
 pub use policy::{PressureLevel, ResourceBlockReason, ResourcePolicy, ResourceSnapshot};

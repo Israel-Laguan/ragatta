@@ -1,7 +1,7 @@
 //! The single pipe every frontend (GUI, CLI, MCP/REST) uses to mutate `AppState`:
 //! `ResourcePolicy::can_accept_diff()` -> `History`/`reconcile()` -> broadcast `BusEvent`.
 
-use ragatta_core::{AppState, Diff, History, ReconcileError, ResourceBlockReason, ResourcePolicy, ResourceSnapshot, SideEffect};
+use ragatta_core::{AppState, Diff, History, ReconcileError, ResourceBlockReason, ResourcePolicy, ResourceSnapshot, SideEffect, UndoWatch};
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -97,6 +97,11 @@ impl DiffBus {
 
     pub fn subscribe(&self) -> EventReceiver {
         self.events.subscribe()
+    }
+
+    /// Watches undo of the latest change. Call while holding exclusive access to scene mutations.
+    pub fn watch_undo(&self) -> Option<UndoWatch> {
+        self.inner.lock().unwrap().1.watch_undo()
     }
 
     /// The active scene was written to its session file. Only the session layer calls this; `Applied` and `Rejected` come
