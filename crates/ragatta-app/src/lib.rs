@@ -10,6 +10,7 @@ pub mod inspector_multi;
 pub mod outliner;
 pub mod photo;
 pub mod scene;
+pub mod sessions;
 pub mod shell;
 pub mod viewport;
 

@@ -178,6 +178,11 @@ fn mcp_stdio_lists_tools_and_captures() {
         "switch_cut",
         "set_cut_override",
         "upsert_pose",
+        "list_sessions",
+        "open_session",
+        "new_session",
+        "save_session",
+        "duplicate_session",
         "save_camera_to_cut",
         "capture_photo",
         "get_resource_status",
@@ -399,4 +404,119 @@ fn rest_upsert_pose_route() {
     assert_eq!(http(&addr, "PUT", url, Some(json!({ "replace": true }))).0, 200);
     assert_eq!(pose_of(&addr, "CHAR-SKETCHFAB-A", "stride")["label"], "Stride", "replace keeps the label");
     assert_eq!(http(&addr, "PUT", "/api/v1/assets/NOPE/poses/x", Some(json!({}))).0, 404);
+}
+
+fn rest_addr(srv: &mut Server) -> String {
+    let mut err = BufReader::new(srv.0.stderr.take().unwrap());
+    let mut line = String::new();
+    err.read_line(&mut line).unwrap();
+    line.trim().strip_prefix("ragatta-api REST listening on http://").map(str::to_owned).unwrap_or_else(|| panic!("startup: {line}"))
+}
+
+/// F-021 over REST, then `--session` opens a saved session at startup (and refuses `--scene` alongside it).
+#[test]
+fn rest_sessions_round_trip_and_startup_flag() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join("sessions");
+    let mut srv = spawn(d.path(), &["--rest", "127.0.0.1:0", "--sessions-dir", dir.to_str().unwrap()]);
+    let addr = rest_addr(&mut srv);
+
+    assert_eq!(http(&addr, "GET", "/api/v1/sessions", None).1["sessions"], json!([]));
+    let (st, v) = http(&addr, "POST", "/api/v1/sessions", Some(json!({ "name": "boot" })));
+    assert_eq!((st, v["sceneId"].clone()), (200, json!("boot")), "{v}");
+    assert_eq!(http(&addr, "POST", "/api/v1/sessions", Some(json!({ "name": "boot" }))).0, 409);
+    assert_eq!(http(&addr, "POST", "/api/v1/sessions", Some(json!({ "name": "../x" }))).0, 400);
+    assert_eq!(http(&addr, "PUT", "/api/v1/sessions/boot", None).0, 200);
+    assert_eq!(http(&addr, "POST", "/api/v1/sessions/boot/duplicate", Some(json!({ "to": "copy" }))).0, 200);
+    assert_eq!(http(&addr, "POST", "/api/v1/sessions/boot/duplicate", Some(json!({ "to": "copy" }))).0, 409);
+    assert_eq!(http(&addr, "POST", "/api/v1/sessions/copy/open", None).0, 200);
+    assert_eq!(http(&addr, "POST", "/api/v1/sessions/nope/open", None).0, 404);
+    let (_, v) = http(&addr, "GET", "/api/v1/sessions", None);
+    assert_eq!((v["sessions"].clone(), v["current"].clone()), (json!(["boot", "copy"]), json!("copy")));
+    drop(srv);
+
+    let mut srv = spawn(d.path(), &["--rest", "127.0.0.1:0", "--sessions-dir", dir.to_str().unwrap(), "--session", "boot"]);
+    let addr = rest_addr(&mut srv);
+    assert_eq!(http(&addr, "GET", "/api/v1/scene", None).1["scene"]["id"], "boot");
+    drop(srv);
+
+    let out = Command::new(env!("CARGO_BIN_EXE_ragatta-api"))
+        .current_dir(ROOT)
+        .args(["--rest", "127.0.0.1:0", "--session", "boot", "--scene", "x.json"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "--session and --scene together are refused");
+}
+
+/// F-021 over MCP stdio: the same tools, snake_case arguments.
+#[test]
+fn mcp_session_tools() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join("sessions");
+    let mut srv = spawn(d.path(), &["--mcp-stdio", "--sessions-dir", dir.to_str().unwrap()]);
+    let mut stdin = srv.0.stdin.take().unwrap();
+    let mut stdout = BufReader::new(srv.0.stdout.take().unwrap());
+    let mut send = |msg: Value| writeln!(stdin, "{msg}").unwrap();
+    let mut recv = |id: u64| loop {
+        let mut line = String::new();
+        assert!(stdout.read_line(&mut line).unwrap() > 0, "server closed stdout");
+        let v: Value = serde_json::from_str(&line).unwrap();
+        if v["id"] == id {
+            return v;
+        }
+    };
+    send(json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "smoke", "version": "0" } } }));
+    recv(1);
+    send(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
+    let mut n = 1;
+    let mut call = |name: &str, args: Value| {
+        n += 1;
+        send(json!({ "jsonrpc": "2.0", "id": n, "method": "tools/call", "params": { "name": name, "arguments": args } }));
+        let r = recv(n);
+        let text = r["result"]["content"][0]["text"].as_str().unwrap().to_owned();
+        (r["result"]["isError"] == true, serde_json::from_str::<Value>(&text).unwrap_or(Value::String(text)))
+    };
+    assert!(!call("new_session", json!({ "name": "a" })).0);
+    assert!(call("new_session", json!({ "name": "a" })).0, "exists");
+    assert!(!call("duplicate_session", json!({ "name": "a", "to": "b" })).0);
+    assert!(!call("open_session", json!({ "name": "b" })).0);
+    assert!(call("open_session", json!({ "name": "../a" })).0);
+    assert!(!call("save_session", json!({ "name": "b" })).0);
+    let (err, v) = call("list_sessions", json!({}));
+    assert!(!err && v["sessions"] == json!(["a", "b"]) && v["current"] == "b", "{v}");
+}
+
+/// Polls `f` for up to 5 s (autosave waits ~1 s, the watcher polls at 2 Hz).
+fn eventually(what: &str, mut f: impl FnMut() -> bool) {
+    for _ in 0..50 {
+        if f() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    panic!("timed out waiting for {what}");
+}
+
+/// F-022 in the real binary: a REST edit is autosaved, and an outside edit of the file reloads into the live scene.
+#[test]
+fn rest_session_autosaves_and_reloads_outside_edits() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join("sessions");
+    let file = dir.join("live.json");
+    let mut srv = spawn(d.path(), &["--rest", "127.0.0.1:0", "--sessions-dir", dir.to_str().unwrap()]);
+    let addr = rest_addr(&mut srv);
+    assert_eq!(http(&addr, "POST", "/api/v1/sessions", Some(json!({ "name": "live" }))).0, 200);
+
+    assert_eq!(http(&addr, "PUT", "/api/v1/groups/G1", Some(json!({ "name": "autosaved" }))).0, 200);
+    eventually("autosave", || std::fs::read_to_string(&file).unwrap().contains("autosaved"));
+
+    // Another process edits the file (a later mtime, so the test does not depend on timestamp granularity).
+    let outside = json!({ "schemaVersion": 1, "id": "live", "name": "live", "renderWidth": 777 }).to_string();
+    std::fs::write(&file, &outside).unwrap();
+    std::fs::File::options().write(true).open(&file).unwrap().set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(10)).unwrap();
+    eventually("outside reload", || http(&addr, "GET", "/api/v1/scene", None).1["scene"]["renderWidth"] == 777);
+    // Wait out the autosave debounce: a save-back would re-serialize the scene (pretty-printed, with a newline).
+    std::thread::sleep(std::time::Duration::from_millis(2500));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), outside, "the reload is not saved back over the outside edit");
 }

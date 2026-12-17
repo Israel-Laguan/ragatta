@@ -5,13 +5,40 @@
 
 use crate::diff::{Diff, ReconcileError, Reconciled, SideEffect, reconcile};
 use crate::model::AppState;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 const MAX_DEPTH: usize = 256;
 
+/// Signals when a specific history entry is undone. Redo leaves the signal set.
+#[derive(Debug)]
+pub struct UndoWatch(Arc<AtomicBool>);
+
+impl UndoWatch {
+    pub fn was_undone(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
+#[derive(Debug)]
+struct Snapshot {
+    state: AppState,
+    undone: Option<Arc<AtomicBool>>,
+}
+
+// Cloned histories can be edited independently, so their undo operations must not signal the original watchers.
+impl Clone for Snapshot {
+    fn clone(&self) -> Self {
+        Self { state: self.state.clone(), undone: None }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct History {
-    undo: Vec<AppState>,
-    redo: Vec<AppState>,
+    undo: Vec<Snapshot>,
+    redo: Vec<Snapshot>,
 }
 
 impl History {
@@ -23,6 +50,12 @@ impl History {
         !self.redo.is_empty()
     }
 
+    /// Watches the latest undoable change. A change that ages out of history can no longer be undone.
+    pub fn watch_undo(&mut self) -> Option<UndoWatch> {
+        let entry = self.undo.last_mut()?;
+        Some(UndoWatch(entry.undone.get_or_insert_with(Default::default).clone()))
+    }
+
     /// Apply any `Diff`, including `Undo`/`Redo`, recording history for real mutations.
     pub fn apply(&mut self, state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
         match diff {
@@ -30,7 +63,7 @@ impl History {
             Diff::Redo => Ok(Self::step(&mut self.redo, &mut self.undo, state)),
             diff => {
                 let out = reconcile(state, diff)?;
-                self.undo.push(state.clone());
+                self.undo.push(Snapshot { state: state.clone(), undone: None });
                 if self.undo.len() > MAX_DEPTH {
                     self.undo.remove(0);
                 }
@@ -40,12 +73,15 @@ impl History {
         }
     }
 
-    fn step(from: &mut Vec<AppState>, to: &mut Vec<AppState>, state: &AppState) -> Reconciled {
+    fn step(from: &mut Vec<Snapshot>, to: &mut Vec<Snapshot>, state: &AppState) -> Reconciled {
         match from.pop() {
             None => (state.clone(), vec![]),
             Some(prev) => {
-                to.push(state.clone());
-                (prev, vec![SideEffect::RebuildProjection])
+                if let Some(undone) = prev.undone {
+                    undone.store(true, Ordering::Release);
+                }
+                to.push(Snapshot { state: state.clone(), undone: None });
+                (prev.state, vec![SideEffect::RebuildProjection])
             }
         }
     }

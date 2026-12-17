@@ -43,6 +43,12 @@ struct Args {
     /// Optional scene manifest to load at startup.
     #[arg(long)]
     scene: Option<PathBuf>,
+    /// Open this saved session (a scene manifest in --sessions-dir) at startup. Not with --scene.
+    #[arg(long, conflicts_with = "scene")]
+    session: Option<String>,
+    /// Directory holding the named sessions.
+    #[arg(long, default_value = ragatta_session::DEFAULT_DIR)]
+    sessions_dir: PathBuf,
     /// Directory that capture out_paths are confined to.
     #[arg(long, default_value = "renders")]
     out_dir: PathBuf,
@@ -97,7 +103,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Before the renderer starts: a bad library must not leave it running.
     let library = load_libraries(&args.library)?;
     let engine = ragatta_runtime::CaptureEngine::spawn(24);
-    let svc = Arc::new(Service::new(engine, args.out_dir, args.blob_dir)?);
+    let svc = Arc::new(Service::new(engine, args.out_dir, args.blob_dir)?.with_sessions_dir(args.sessions_dir));
     // A library or scene the core rejects must still join the renderer.
     let setup = (|| {
         for asset in library {
@@ -105,6 +111,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         if let Some(p) = args.scene {
             svc.load_scene(LoadSceneReq { path: Some(p.display().to_string()), scene: None }).map_err(|e| e.body.to_string())?;
+        }
+        if let Some(name) = args.session {
+            svc.open_session(name).map_err(|e| e.body.to_string())?;
         }
         Ok::<(), String>(())
     })();
@@ -114,6 +123,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let mut tasks = tokio::task::JoinSet::new();
+    tasks.spawn(sync_loop(svc.clone()));
     if let Some(addr) = args.rest {
         let listener = bind(&svc, addr).await?;
         eprintln!("ragatta-api REST listening on http://{}", listener.local_addr()?);
@@ -156,6 +166,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     svc.shutdown(); // join the render thread before exit (Vulkan teardown)
     result.map_err(Into::into)
+}
+
+/// Session autosave and outside-change watch (F-022): a ~250 ms timer; a no-op until a session is current. The tick does
+/// file I/O, so it runs on the blocking pool, never on an async worker.
+async fn sync_loop(svc: Arc<Service>) -> Result<(), String> {
+    let mut timer = tokio::time::interval(std::time::Duration::from_millis(250));
+    loop {
+        timer.tick().await;
+        let svc = svc.clone();
+        tokio::task::spawn_blocking(move || svc.sync_tick(std::time::Instant::now())).await.map_err(|e| e.to_string())?;
+    }
 }
 
 /// Binds, and joins the render thread first when that fails (Vulkan must not be torn down by process exit).

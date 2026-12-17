@@ -1,6 +1,6 @@
 //! Local REST API (`axum`), routes per docs/ai-api.md §2.
 
-use crate::service::{ApiResult, Service};
+use crate::service::{ApiResult, Service, SessionReq};
 use axum::{
     Json, Router,
     extract::{Path, State},
@@ -12,6 +12,11 @@ use serde_json::Value;
 use std::sync::Arc;
 
 type S = State<Arc<Service>>;
+
+#[derive(serde::Deserialize)]
+struct DuplicateTo {
+    to: String,
+}
 
 fn reply(r: ApiResult) -> Response {
     match r {
@@ -36,6 +41,13 @@ fn body<T: serde::de::DeserializeOwned>(v: Option<Json<Value>>) -> Result<T, Res
 }
 
 macro_rules! with_body {
+    // For a handler that reads fields off the body itself, where the type cannot be inferred from a service method.
+    ($v:expr, |$r:ident: $t:ty| $call:expr) => {
+        match body::<$t>($v) {
+            Ok($r) => $call,
+            Err(resp) => resp,
+        }
+    };
     ($v:expr, |$r:ident| $call:expr) => {
         match body($v) {
             Ok($r) => $call,
@@ -56,7 +68,7 @@ pub fn router(svc: Arc<Service>) -> Router {
             put(|State(s): S, Path((id, pose)): Path<(String, String)>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.upsert_pose(id, pose, r))) }),
         )
         .route("/api/v1/scene", get(|State(s): S| async move { reply(s.get_scene()) }))
-        .route("/api/v1/scene/load", post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.load_scene(r))) }))
+        .route("/api/v1/scene/load", post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| blocking(s, move |s| s.load_scene(r)).await) }))
         .route(
             "/api/v1/placements",
             post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.add_placement(r))) })
@@ -72,6 +84,20 @@ pub fn router(svc: Arc<Service>) -> Router {
             "/api/v1/groups/{id}",
             put(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.upsert_group(id, r))) })
                 .delete(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.remove_group(id, r))) }),
+        )
+        // Session routes read and write files (with fsync), so they run off the async executor.
+        .route(
+            "/api/v1/sessions",
+            get(|State(s): S| async move { blocking(s, |s| s.list_sessions()).await })
+                .post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r: SessionReq| blocking(s, move |s| s.new_session(r.name)).await) }),
+        )
+        .route("/api/v1/sessions/{name}", put(|State(s): S, Path(name): Path<String>| async move { blocking(s, move |s| s.save_session(name)).await }))
+        .route("/api/v1/sessions/{name}/open", post(|State(s): S, Path(name): Path<String>| async move { blocking(s, move |s| s.open_session(name)).await }))
+        .route(
+            "/api/v1/sessions/{name}/duplicate",
+            post(|State(s): S, Path(name): Path<String>, b: Option<Json<Value>>| async move {
+                with_body!(b, |r: DuplicateTo| blocking(s, move |s| s.duplicate_session(name, r.to)).await)
+            }),
         )
         .route("/api/v1/camera", put(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.set_camera(r))) }))
         .route(

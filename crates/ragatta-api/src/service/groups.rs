@@ -93,17 +93,22 @@ impl Service {
     }
 
     pub fn remove_group(&self, id: String, r: RemoveGroupReq) -> ApiResult {
-        self.dispatch(Diff::RemoveGroup { scene_id: self.scene_id()?, group_id: id.clone(), delete_members: r.delete_members })?;
+        self.dispatch_with(|state| {
+            let scene_id = state.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;
+            Ok(Diff::RemoveGroup { scene_id, group_id: id.clone(), delete_members: r.delete_members })
+        })?;
         Ok(json!({ "removed": id, "deletedMembers": r.delete_members }))
     }
 
     /// All or nothing, one undo step.
     pub fn remove_placements(&self, r: RemovePlacementsReq) -> ApiResult {
-        let scene_id = self.scene_id()?;
         let mut seen = std::collections::HashSet::new();
         let ids: Vec<&String> = r.ids.iter().filter(|id| seen.insert(*id)).collect();
-        let diffs = ids.iter().map(|id| Diff::RemovePlacement { scene_id: scene_id.clone(), placement_id: (*id).clone() }).collect();
-        self.dispatch(Diff::Batch { diffs })?;
+        self.dispatch_with(|state| {
+            let scene_id = state.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;
+            let diffs = ids.iter().map(|id| Diff::RemovePlacement { scene_id: scene_id.clone(), placement_id: (*id).clone() }).collect();
+            Ok(Diff::Batch { diffs })
+        })?;
         Ok(json!({ "removed": ids }))
     }
 }

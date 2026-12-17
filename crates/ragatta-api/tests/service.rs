@@ -281,3 +281,329 @@ fn upsert_group_without_a_scene_is_409_and_removed_ids_are_deduplicated() {
     let r = svc.remove_placements(RemovePlacementsReq { ids: vec!["p1".into(), "p1".into()] }).unwrap();
     assert_eq!(r["removed"], json!(["p1"]));
 }
+
+/// F-021: sessions are scene manifests in a directory; every one of them goes through the bus.
+fn sessions_service() -> (Service, tempfile::TempDir) {
+    let d = tempfile::tempdir().unwrap();
+    let svc = Service::new(Fake::default(), d.path().join("out"), d.path().join("blobs")).unwrap().with_sessions_dir(d.path().join("sessions"));
+    (svc, d)
+}
+
+fn active_scene_id(svc: &Service) -> Option<String> {
+    svc.get_scene().unwrap()["scene"]["id"].as_str().map(str::to_owned)
+}
+
+#[test]
+fn new_session_writes_a_blank_manifest_and_makes_it_active() {
+    let (svc, d) = sessions_service();
+    assert_eq!(svc.list_sessions().unwrap()["sessions"], json!([]));
+    svc.new_session("class_a".into()).unwrap();
+    assert!(d.path().join("sessions/class_a.json").is_file());
+    assert_eq!(active_scene_id(&svc).as_deref(), Some("class_a"));
+    let l = svc.list_sessions().unwrap();
+    assert_eq!((l["sessions"].clone(), l["current"].clone()), (json!(["class_a"]), json!("class_a")));
+    assert_eq!(svc.new_session("class_a".into()).unwrap_err().status, 409, "never replaces");
+}
+
+#[test]
+fn save_then_open_round_trips_and_open_is_one_undoable_diff() {
+    let (svc, _d) = sessions_service();
+    with_scene(&svc); // scene "S", 640x360
+    svc.save_session("s1".into()).unwrap();
+    svc.new_session("other".into()).unwrap();
+    assert_eq!(active_scene_id(&svc).as_deref(), Some("other"));
+    svc.open_session("s1".into()).unwrap();
+    assert_eq!(svc.get_scene().unwrap()["scene"]["renderWidth"], 640);
+    assert_eq!(svc.list_sessions().unwrap()["current"], "s1");
+    svc.dispatch(Diff::Undo).unwrap();
+    assert_eq!(active_scene_id(&svc).as_deref(), Some("other"), "the open went through History");
+}
+
+#[test]
+fn duplicate_session_copies_without_opening() {
+    let (svc, _d) = sessions_service();
+    with_scene(&svc);
+    svc.save_session("a".into()).unwrap();
+    svc.duplicate_session("a".into(), "b".into()).unwrap();
+    assert_eq!(svc.list_sessions().unwrap()["sessions"], json!(["a", "b"]));
+    assert_eq!(svc.list_sessions().unwrap()["current"], "a");
+    assert_eq!(svc.duplicate_session("a".into(), "b".into()).unwrap_err().status, 409);
+    assert_eq!(svc.duplicate_session("zzz".into(), "c".into()).unwrap_err().status, 404);
+}
+
+#[test]
+fn session_errors_are_structured_4xx() {
+    let (svc, d) = sessions_service();
+    assert_eq!(svc.open_session("nope".into()).unwrap_err().status, 404);
+    assert_eq!(svc.save_session("x".into()).unwrap_err().status, 409, "no scene to save");
+    for bad in ["../x", "a/b", ".h", ""] {
+        assert_eq!(svc.new_session(bad.into()).unwrap_err().status, 400, "{bad:?}");
+    }
+    std::fs::create_dir_all(d.path().join("sessions")).unwrap();
+    std::fs::write(d.path().join("sessions/bad.json"), "{").unwrap();
+    assert_eq!(svc.open_session("bad".into()).unwrap_err().status, 400);
+    assert_eq!(active_scene_id(&svc), None, "a failed open changes nothing");
+}
+
+/// F-022: autosave and outside-change reload, driven by `sync_tick` with explicit times.
+mod sync {
+    use super::*;
+    use ragatta_bus::BusEvent;
+    use std::time::{Duration, Instant, SystemTime};
+
+    struct Fx {
+        svc: Service,
+        dir: std::path::PathBuf,
+        rx: tokio::sync::broadcast::Receiver<BusEvent>,
+        t0: Instant,
+        _d: tempfile::TempDir,
+    }
+
+    /// Session "a" (blank scene "a") is open and watched, with the bus subscribed after that load.
+    fn fx() -> Fx {
+        let (svc, d) = sessions_service();
+        svc.new_session("a".into()).unwrap();
+        // Backdated so any later write has a different mtime (file timestamps are coarse).
+        let file = d.path().join("sessions/a.json");
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(SystemTime::now() - Duration::from_secs(100)).unwrap();
+        svc.open_session("a".into()).unwrap(); // starts watching the backdated file
+        let t0 = Instant::now();
+        let rx = svc.bus.subscribe();
+        Fx { dir: d.path().join("sessions"), svc, rx, t0, _d: d }
+    }
+
+    impl Fx {
+        fn at(&self, secs: f64) -> Instant {
+            self.t0 + Duration::from_secs_f64(secs)
+        }
+        fn file(&self) -> String {
+            std::fs::read_to_string(self.dir.join("a.json")).unwrap()
+        }
+        fn edit(&self, intensity: f64) {
+            let light = serde_json::from_value(json!({ "id": "L", "kind": "point", "colorHex": "#ffffff", "intensity": intensity, "pos": [0, 1, 0] })).unwrap();
+            self.svc.dispatch(Diff::UpsertLight { scene_id: "a".into(), light }).unwrap();
+        }
+        fn outside_write(&self, render_width: u32) {
+            self.outside_write_json(json!({ "schemaVersion": 1, "id": "a", "name": "a", "renderWidth": render_width }));
+        }
+        fn outside_write_json(&self, doc: serde_json::Value) {
+            let path = self.dir.join("a.json");
+            std::fs::write(&path, doc.to_string()).unwrap();
+            std::fs::File::options().write(true).open(&path).unwrap().set_modified(SystemTime::now() + Duration::from_secs(10)).unwrap();
+        }
+        fn events(&mut self) -> Vec<BusEvent> {
+            std::iter::from_fn(|| self.rx.try_recv().ok()).collect()
+        }
+    }
+
+    #[test]
+    fn autosave_follows_an_applied_diff_after_the_debounce_and_emits_saved_to() {
+        let mut f = fx();
+        f.edit(2.0);
+        f.svc.sync_tick(f.at(0.1));
+        f.svc.sync_tick(f.at(0.8));
+        assert!(!f.file().contains("\"L\""), "inside the debounce nothing is written");
+        f.events();
+        f.svc.sync_tick(f.at(1.5));
+        assert!(f.file().contains("\"L\""));
+        let ev = f.events();
+        assert!(matches!(ev.as_slice(), [BusEvent::SavedTo { path, conflict: None }] if path.ends_with("a.json")), "{ev:?}");
+        f.svc.sync_tick(f.at(3.0));
+        assert!(f.events().is_empty(), "idle afterwards");
+    }
+
+    #[test]
+    fn an_outside_edit_reloads_as_one_undoable_load_scene_and_is_not_saved_back() {
+        let mut f = fx();
+        f.outside_write(777);
+        f.svc.sync_tick(f.at(1.0));
+        let ev = f.events();
+        assert!(matches!(ev.as_slice(), [BusEvent::Applied { op, .. }, BusEvent::SessionReloaded { .. }] if op == "loadScene"), "{ev:?}");
+        assert_eq!(f.svc.get_scene().unwrap()["scene"]["renderWidth"], 777);
+        let on_disk = f.file();
+        for t in [2.0, 3.5, 6.0] {
+            f.svc.sync_tick(f.at(t));
+        }
+        assert!(f.events().is_empty(), "no echo save, no second reload");
+        assert_eq!(f.file(), on_disk);
+        f.svc.dispatch(Diff::Undo).unwrap();
+        assert_ne!(f.svc.get_scene().unwrap()["scene"]["renderWidth"], 777, "the reload was one history step");
+        f.svc.sync_tick(f.at(6.1));
+        f.svc.sync_tick(f.at(8.0));
+        assert!(f.svc.list_sessions().unwrap()["current"].is_null());
+        assert_eq!(f.file(), on_disk, "undo must preserve the outside edit");
+    }
+
+    #[test]
+    fn saving_over_an_outside_edit_keeps_it_as_a_conflict_copy() {
+        let mut f = fx();
+        f.edit(2.0);
+        f.svc.sync_tick(f.at(0.1));
+        f.outside_write(777);
+        f.svc.sync_tick(f.at(1.5));
+        let ev = f.events();
+        let Some(BusEvent::SavedTo { conflict: Some(c), .. }) = ev.last() else { panic!("{ev:?}") };
+        assert!(std::fs::read_to_string(c).unwrap().contains("777"));
+        assert!(f.file().contains("\"L\""), "last writer wins");
+        assert_eq!(f.svc.list_sessions().unwrap()["sessions"], json!(["a"]));
+    }
+
+    #[test]
+    fn explicit_save_emits_saved_to_and_is_not_seen_as_an_outside_change() {
+        let mut f = fx();
+        f.edit(2.0);
+        f.svc.save_session("a".into()).unwrap();
+        assert!(matches!(f.events().last(), Some(BusEvent::SavedTo { .. })));
+        for t in [1.0, 2.0, 4.0] {
+            f.svc.sync_tick(f.at(t));
+        }
+        assert!(f.events().is_empty());
+    }
+
+    #[test]
+    fn loading_a_scene_by_path_or_inline_detaches_the_session() {
+        let scene = json!({ "schemaVersion": 1, "id": "S", "name": "s" });
+        for by_path in [false, true] {
+            let f = fx();
+            let req = if by_path {
+                let p = f.dir.join("other.scene");
+                std::fs::write(&p, scene.to_string()).unwrap();
+                LoadSceneReq { path: Some(p.display().to_string()), scene: None }
+            } else {
+                LoadSceneReq { path: None, scene: Some(scene.clone()) }
+            };
+            f.svc.load_scene(req).unwrap();
+            assert_eq!(f.svc.list_sessions().unwrap()["current"], serde_json::Value::Null, "by_path={by_path}");
+            let before = f.file();
+            f.svc.sync_tick(f.at(0.1));
+            f.svc.sync_tick(f.at(5.0));
+            assert_eq!(f.file(), before, "autosave must not overwrite the session with an unrelated scene (by_path={by_path})");
+        }
+    }
+
+    #[test]
+    fn undoing_the_load_that_opened_a_session_detaches_it() {
+        let f = fx();
+        f.svc.new_session("b".into()).unwrap(); // scene "b" replaces scene "a"; session b is current
+        let before = std::fs::read_to_string(f.dir.join("b.json")).unwrap();
+        f.svc.dispatch(Diff::Undo).unwrap(); // back to scene "a": session b must not be rewritten with it
+        f.svc.sync_tick(f.at(0.1));
+        f.svc.sync_tick(f.at(5.0));
+        assert_eq!(f.svc.list_sessions().unwrap()["current"], serde_json::Value::Null);
+        assert_eq!(std::fs::read_to_string(f.dir.join("b.json")).unwrap(), before, "b.json is untouched");
+    }
+
+    #[test]
+    fn undoing_an_edit_inside_a_session_keeps_it_attached_and_autosaves_the_undo() {
+        let f = fx();
+        f.edit(2.0);
+        f.svc.sync_tick(f.at(0.1));
+        f.svc.sync_tick(f.at(1.5));
+        assert!(f.file().contains("\"L\""), "the edit was autosaved");
+        f.svc.dispatch(Diff::Undo).unwrap(); // our own edit, not the load
+        f.svc.sync_tick(f.at(1.6));
+        f.svc.sync_tick(f.at(3.0));
+        assert_eq!(f.svc.list_sessions().unwrap()["current"], "a", "still attached");
+        assert!(!f.file().contains("\"L\""), "the undo was autosaved too");
+    }
+
+    #[test]
+    fn a_pending_undo_of_the_load_is_seen_before_shutdown_flushes() {
+        let f = fx();
+        f.svc.new_session("b".into()).unwrap();
+        let before = std::fs::read_to_string(f.dir.join("b.json")).unwrap();
+        f.svc.dispatch(Diff::Undo).unwrap(); // scene "a" is active again; no tick has run yet
+        f.svc.shutdown();
+        assert_eq!(std::fs::read_to_string(f.dir.join("b.json")).unwrap(), before, "b.json must not receive scene a");
+        assert_eq!(f.svc.list_sessions().unwrap()["current"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn saving_under_a_new_name_keeps_undoing_edits_attached_but_undoing_the_load_detaches() {
+        let f = fx();
+        f.edit(2.0);
+        f.svc.save_session("b".into()).unwrap(); // save as: no LoadScene is dispatched
+        f.svc.dispatch(Diff::Undo).unwrap(); // undoes the edit, not an opening load
+        f.svc.sync_tick(f.at(0.1));
+        assert_eq!(f.svc.list_sessions().unwrap()["current"], "b");
+        f.svc.dispatch(Diff::Undo).unwrap(); // undoes the load that opened session a
+        f.svc.sync_tick(f.at(0.2));
+        assert_eq!(f.svc.list_sessions().unwrap()["current"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn a_failed_flush_stops_the_switch_and_keeps_the_session_dirty() {
+        let f = fx();
+        f.svc.save_session("other".into()).unwrap();
+        f.svc.open_session("a".into()).unwrap();
+        for i in 0..300 {
+            f.edit(2.0 + f64::from(i)); // overflow the event feed before the failed flush
+        }
+        let (dir, moved) = (f.dir.clone(), f.dir.with_file_name("sessions-moved"));
+        std::fs::rename(&dir, &moved).unwrap();
+        std::fs::write(&dir, "a file where the sessions directory was").unwrap(); // the write now fails
+        let err = f.svc.open_session("other".into()).unwrap_err();
+        assert_eq!(err.status, 500, "{:?}", err.body);
+        std::fs::remove_file(&dir).unwrap();
+        std::fs::rename(&moved, &dir).unwrap();
+        assert_eq!(f.svc.list_sessions().unwrap()["current"], "a", "still attached");
+        f.svc.sync_tick(f.at(2.0));
+        f.svc.sync_tick(f.at(3.5));
+        assert!(f.file().contains("\"L\""), "the edit was not lost: it is saved once the directory is back");
+    }
+
+    #[test]
+    fn an_undone_opening_load_detaches_even_after_its_event_is_dropped() {
+        let mut f = fx();
+        f.svc.new_session("b".into()).unwrap();
+        let before = std::fs::read_to_string(f.dir.join("b.json")).unwrap();
+        f.svc.dispatch(Diff::Undo).unwrap();
+        for i in 0..300 {
+            f.edit(2.0 + f64::from(i)); // edits now affect a, and the Undo event falls out of the feed
+        }
+        assert!(matches!(f.rx.try_recv(), Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_))));
+        f.svc.shutdown();
+        assert_eq!(f.svc.list_sessions().unwrap()["current"], serde_json::Value::Null);
+        assert_eq!(std::fs::read_to_string(f.dir.join("b.json")).unwrap(), before);
+    }
+
+    #[test]
+    fn switching_session_inside_the_debounce_keeps_the_last_edits() {
+        let f = fx();
+        f.svc.save_session("other".into()).unwrap(); // a second session to switch to
+        f.svc.open_session("a".into()).unwrap();
+        f.edit(2.0); // inside the 1 s debounce: not on disk yet
+        assert!(!f.file().contains("\"L\""));
+        f.svc.open_session("other".into()).unwrap();
+        assert!(f.file().contains("\"L\""), "leaving a session writes its pending edits");
+    }
+
+    #[test]
+    fn shutdown_writes_the_pending_edits() {
+        let f = fx();
+        f.edit(2.0);
+        assert!(!f.file().contains("\"L\""));
+        f.svc.shutdown();
+        assert!(f.file().contains("\"L\""));
+    }
+
+    #[test]
+    fn a_rejected_outside_edit_is_never_silently_overwritten() {
+        let mut f = fx();
+        // Parses, but the core refuses it: a light with a negative intensity.
+        f.outside_write_json(json!({ "schemaVersion": 1, "id": "a", "name": "a", "renderWidth": 777,
+            "lights": { "L": { "id": "L", "kind": "point", "colorHex": "#ffffff", "intensity": -1, "pos": [0, 0, 0] } } }));
+        f.svc.sync_tick(f.at(1.0));
+        assert!(f.events().iter().all(|e| !matches!(e, BusEvent::SessionReloaded { .. })), "not reported as reloaded");
+        assert_ne!(f.svc.get_scene().unwrap()["scene"]["renderWidth"], 777);
+        assert!(f.file().contains("777"));
+        f.svc.sync_tick(f.at(4.0));
+        assert!(f.file().contains("777"), "a clean session does not write over it");
+        f.edit(2.0);
+        f.svc.sync_tick(f.at(4.5));
+        f.svc.sync_tick(f.at(6.0));
+        let ev = f.events();
+        let Some(BusEvent::SavedTo { conflict: Some(c), .. }) = ev.last() else { panic!("{ev:?}") };
+        assert!(std::fs::read_to_string(c).unwrap().contains("777"), "the rejected version survives as a conflict copy");
+    }
+}

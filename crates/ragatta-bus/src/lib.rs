@@ -1,17 +1,36 @@
 //! The single pipe every frontend (GUI, CLI, MCP/REST) uses to mutate `AppState`:
 //! `ResourcePolicy::can_accept_diff()` -> `History`/`reconcile()` -> broadcast `BusEvent`.
 
-use ragatta_core::{AppState, Diff, History, ReconcileError, ResourceBlockReason, ResourcePolicy, ResourceSnapshot, SideEffect};
+use ragatta_core::{AppState, Diff, History, ReconcileError, ResourceBlockReason, ResourcePolicy, ResourceSnapshot, SideEffect, UndoWatch};
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use tokio::sync::broadcast;
 
+pub type EventReceiver = broadcast::Receiver<BusEvent>;
+pub use broadcast::error::TryRecvError as EventRecvError;
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(tag = "event", rename_all = "camelCase")]
 pub enum BusEvent {
-    Applied { op: String, effects: Vec<SideEffect> },
-    Rejected { op: String, error: DispatchError },
+    Applied {
+        op: String,
+        effects: Vec<SideEffect>,
+    },
+    Rejected {
+        op: String,
+        error: DispatchError,
+    },
+    /// A session file changed outside and was applied as one `LoadScene` (that Diff has its own `Applied`).
+    SessionReloaded {
+        path: String,
+    },
+    /// The active scene was written to its session file (autosave or explicit save). `conflict` is where the outside
+    /// version it replaced was kept.
+    SavedTo {
+        path: String,
+        conflict: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, thiserror::Error, Serialize, PartialEq)]
@@ -76,8 +95,28 @@ impl DiffBus {
         self.inner.lock().unwrap().0.clone()
     }
 
-    pub fn subscribe(&self) -> broadcast::Receiver<BusEvent> {
+    pub fn subscribe(&self) -> EventReceiver {
         self.events.subscribe()
+    }
+
+    /// Watches undo of the latest change. Call while holding exclusive access to scene mutations.
+    pub fn watch_undo(&self) -> Option<UndoWatch> {
+        self.inner.lock().unwrap().1.watch_undo()
+    }
+
+    /// The active scene was written to its session file. Only the session layer calls this; `Applied` and `Rejected` come
+    /// from `dispatch` alone, so a subscriber can trust them to mean a Diff ran.
+    pub fn announce_saved(&self, path: String, conflict: Option<String>) {
+        self.send(BusEvent::SavedTo { path, conflict });
+    }
+
+    /// A session file changed outside and was applied (that `LoadScene` has its own `Applied`).
+    pub fn announce_reloaded(&self, path: String) {
+        self.send(BusEvent::SessionReloaded { path });
+    }
+
+    fn send(&self, event: BusEvent) {
+        let _ = self.events.send(event); // no subscribers is fine
     }
 
     /// Guarded, synchronous, serialized mutation. Returns the side effects for projections.
@@ -101,23 +140,20 @@ impl DiffBus {
             let (state, history) = &mut *g;
             history.apply(state, diff).map_err(DispatchError::Rejected)
         });
-        let event = match result {
+        let (event, reply) = match result {
             Ok((next, effects)) => {
                 g.0 = next;
                 self.log.push("info", "diff applied", serde_json::json!({ "op": op, "effects": effects.len() }));
-                BusEvent::Applied { op, effects: effects.clone() }
+                (BusEvent::Applied { op, effects: effects.clone() }, Ok(effects))
             }
             Err(error) => {
                 self.log.push("warn", "diff rejected", serde_json::json!({ "op": op, "error": error.to_string() }));
-                BusEvent::Rejected { op, error }
+                (BusEvent::Rejected { op, error: error.clone() }, Err(error))
             }
         };
         drop(g);
-        let _ = self.events.send(event.clone()); // no subscribers is fine
-        match event {
-            BusEvent::Applied { effects, .. } => Ok(effects),
-            BusEvent::Rejected { error, .. } => Err(error),
-        }
+        self.send(event);
+        reply
     }
 }
 
@@ -142,6 +178,18 @@ mod tests {
         assert!(matches!(rx.try_recv().unwrap(), BusEvent::Applied { .. }));
         assert!(matches!(rx.try_recv().unwrap(), BusEvent::Rejected { .. }));
         assert_eq!(bus.log.snapshot().len(), 3);
+    }
+
+    #[test]
+    fn session_events_are_broadcast_and_serialize_camel_case() {
+        let bus = DiffBus::new(AppState::default());
+        let mut rx = bus.subscribe();
+        bus.announce_saved("s/a.json".into(), None);
+        bus.announce_reloaded("s/a.json".into());
+        let saved = rx.try_recv().unwrap();
+        assert_eq!(serde_json::to_value(&saved).unwrap(), serde_json::json!({ "event": "savedTo", "path": "s/a.json", "conflict": null }));
+        assert_eq!(serde_json::to_value(rx.try_recv().unwrap()).unwrap()["event"], "sessionReloaded");
+        assert!(bus.log.snapshot().is_empty(), "events are not Diffs: nothing in the diff log");
     }
 
     #[test]

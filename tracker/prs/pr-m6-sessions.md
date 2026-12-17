@@ -1,6 +1,15 @@
-# PR plan: m6-sessions (planned)
+# PR plan: m6-sessions (ready, no PR yet)
 
 Sessions for both frontends: a scene manifest stored as a named session under `.ragatta/sessions/` (or `--sessions-dir`), chosen by the app (`File > Sessions`) and by `ragatta-api` (`--session <name>` plus MCP/REST tools). Autosave and outside-change reload follow the same `Diff` bus as any human or AI edit.
+
+**2026-12-16, built:** `F-021` and `F-022` are implemented on `m6-sessions`, one commit per item. The store is the new `ragatta-session` crate (owner-approved, no external dependencies). Re-estimated against the current crates, both items together came to about 1350-1450 changed lines, so the owner **explicitly waived the 1000-line cap for this PR** (the README says to split at an item boundary otherwise). Actual size against `main`: see the table below. Gates 2-4 hold and are covered by tests; semantics decided with the owner: names `[A-Za-z0-9_-]{1,64}`, no auto-opened session without `--session`, `--session` and `--scene` together is an error, `new`/`duplicate` never replace, `save_session` replaces. Added during the build: loading a scene by path (`load_scene`, the app's path Open) detaches the session so it is never autosaved over; the app gets a new `File` menu.
+
+| Commit | Item | Files | Changed lines |
+|---|---|---:|---:|
+| `69437bf` | F-021 | 20 | 737 |
+| `0ec1368` | F-022 | 16 | 771 |
+| mechanical (tracker sync for #9 `2d4cbf7` cherry-picked from `m6-tracker-sync`, F-021/F-022 done, README, this file) | | 7 | ~190 |
+| **Total against `main`** (shared files counted once, incl. the review fixes) | | **31** | **2447** |
 
 **2026-12-15:** `S-009` was closed as JSON-only (see `docs/spikes/009-yaml-scene-definitions.md`) and removed from this PR, along with its YAML dependency gate. Sessions are JSON manifests. The estimates below still include the removed item; re-estimate before building.
 
@@ -33,7 +42,7 @@ Branch: off `main` after PR #8 (`m5-scene-groups`) merges. This plan was written
 | Mechanical: `items.json`, `BOARD.md`, `prs/README.md`, this plan file | 4 | ~80–100 |
 | **Total** | **~28–34** | **~900–1000** |
 
-The 1000-line budget is a hard stop. If the implementation reaches it before all three items are done, stop at an item boundary, report the exact size, and repartition; do not fold more work into this PR to satisfy the file minimum.
+**Waived for this PR by the owner on 2026-12-16** (see the top of this file for the actual size). The 1000-line budget is otherwise a hard stop. If the implementation reaches it before all three items are done, stop at an item boundary, report the exact size, and repartition; do not fold more work into this PR to satisfy the file minimum.
 
 ## Gates before build or commit
 
@@ -63,4 +72,4 @@ The 1000-line budget is a hard stop. If the implementation reaches it before all
 - `F-021` and `F-022` notes/statuses are moved with `tracker.py`; `M-006` remains backlog until its later children land.
 - App `File > Sessions` and API/MCP/REST round-trip a session; `--sessions-dir` and `--session` are documented and tested.
 - An outside edit reloads as one undoable bused `LoadScene`; a conflict copy is written; `SavedTo` and `SessionReloaded` are observed by a subscriber test.
-- Final `git diff --stat` against `main` is within 25–100 files and ≤1000 changed lines.
+- Final `git diff --stat` against `main` is within 25–100 files and ≤1000 changed lines. **Line cap waived by the owner for this PR** (2026-12-16); files are within range.

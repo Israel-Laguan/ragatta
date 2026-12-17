@@ -12,6 +12,7 @@ use camera::SceneCamera;
 use clap::Parser;
 use dock::{Dock, Viewer, ViewportRect};
 use egui_dock::DockArea;
+use ragatta_app::sessions::Sessions;
 use ragatta_app::{Panels, assets, camera, dock, hud, shell, viewport};
 use ragatta_core::{AppState, Diff, load_libraries, load_scene_file, reconcile};
 use shell::Shell;
@@ -27,13 +28,19 @@ struct Args {
     /// Scene manifest to open.
     #[arg(long)]
     scene: Option<PathBuf>,
+    /// Open this saved session (a scene manifest in --sessions-dir). Not with --scene.
+    #[arg(long, conflicts_with = "scene")]
+    session: Option<String>,
+    /// Directory holding the named sessions (the API's default too).
+    #[arg(long, default_value = ragatta_session::DEFAULT_DIR)]
+    sessions_dir: PathBuf,
     /// Content-addressed store for imported GLBs (the API's default too).
     #[arg(long, default_value = ".ragatta/blobs")]
     blob_dir: PathBuf,
 }
 
-/// Library and optional scene, through the same Diffs the API uses.
-fn load(args: &Args) -> Result<AppState, String> {
+/// Library and optional scene or session, through the same Diffs the API uses. A `--session` is read once and attached.
+fn load(args: &Args, sessions: &mut Sessions) -> Result<AppState, String> {
     let mut state = AppState::default();
     for asset in load_libraries(&args.library).map_err(|e| e.to_string())? {
         state = reconcile(&state, Diff::ImportAsset { asset }).map_err(|e| e.to_string())?.0;
@@ -42,14 +49,20 @@ fn load(args: &Args) -> Result<AppState, String> {
         let scene = load_scene_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
         state = reconcile(&state, Diff::LoadScene { scene }).map_err(|e| e.to_string())?.0;
     }
+    if let Some(name) = &args.session {
+        let (scene, stamp) = sessions.store.load_stamped(name).map_err(|e| e.to_string())?;
+        state = reconcile(&state, Diff::LoadScene { scene: scene.clone() }).map_err(|e| e.to_string())?.0;
+        sessions.attach_loaded(name, scene, stamp);
+    }
     Ok(state)
 }
 
 fn main() -> Result<(), String> {
     let args = Args::parse();
-    let state = load(&args)?;
+    let mut sessions = Sessions::new(ragatta_session::SessionStore::new(&args.sessions_dir));
+    let state = load(&args, &mut sessions)?;
     let blobs = ragatta_capture::blob::BlobStore::open(&args.blob_dir).map_err(|e| format!("{}: {e}", args.blob_dir.display()))?;
-    let shell = Shell { path: args.scene.map(|p| p.display().to_string()).unwrap_or_default(), ..default() };
+    let shell = Shell { path: args.scene.map(|p| p.display().to_string()).unwrap_or_default(), sessions, ..default() };
     App::new()
         .insert_resource(ClearColor(Color::srgb(0.12, 0.12, 0.13)))
         .add_plugins(
@@ -66,7 +79,8 @@ fn main() -> Result<(), String> {
         .insert_resource(shell)
         .insert_resource(Panels { assets: assets::AssetPanel::new(blobs), scene: default(), cuts: default(), photo: default() })
         .add_systems(Startup, setup)
-        .add_systems(Update, (camera::input, camera::apply, viewport::sync).chain())
+        .add_systems(Update, (camera::input, camera::apply, viewport::sync, shell::session_sync).chain())
+        .add_systems(Last, shell::flush_on_exit)
         .add_systems(EguiPrimaryContextPass, (hud::compute, dock_ui, fit_camera_to_viewport).chain())
         .run();
     Ok(())
@@ -128,4 +142,42 @@ fn fit_camera_to_viewport(rect: Res<ViewportRect>, window: Single<&Window, With<
     });
     camera.is_active = fitted.is_some();
     camera.viewport = fitted;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ragatta_session::SessionStore;
+
+    #[test]
+    fn startup_session_stays_attached_after_undo() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(dir.path());
+        let scene = serde_json::from_value(serde_json::json!({ "schemaVersion": 1, "id": "a", "name": "a" })).unwrap();
+        store.create("a", &scene).unwrap();
+        let mut sessions = Sessions::new(store);
+        let args = Args { library: vec![], scene: None, session: Some("a".into()), sessions_dir: dir.path().to_owned(), blob_dir: dir.path().join("blobs") };
+        let mut live = LiveScene::new(load(&args, &mut sessions).unwrap());
+        let now = std::time::Instant::now();
+        let debounce = ragatta_session::watch::DEBOUNCE;
+        assert!(sessions.tick(&mut live, now).is_none());
+        live.dispatch(Diff::Undo).unwrap(); // empty history at startup
+        assert!(sessions.tick(&mut live, now).is_none());
+        assert_eq!(sessions.current(), Some("a"));
+
+        let light = serde_json::from_value(serde_json::json!({
+            "id": "L", "kind": "point", "colorHex": "#ffffff", "intensity": 2, "pos": [0, 1, 0]
+        }))
+        .unwrap();
+        live.dispatch(Diff::UpsertLight { scene_id: "a".into(), light }).unwrap();
+        assert!(sessions.tick(&mut live, now).is_none());
+        sessions.tick(&mut live, now + debounce).unwrap().unwrap();
+        assert!(sessions.store.load("a").unwrap().lights.contains_key("L"));
+
+        live.dispatch(Diff::Undo).unwrap();
+        assert!(sessions.tick(&mut live, now + debounce).is_none());
+        sessions.tick(&mut live, now + debounce * 2).unwrap().unwrap();
+        assert_eq!(sessions.store.load("a").unwrap(), scene);
+        assert_eq!(sessions.current(), Some("a"));
+    }
 }

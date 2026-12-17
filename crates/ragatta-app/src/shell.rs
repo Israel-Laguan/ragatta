@@ -1,6 +1,6 @@
-//! Menu bar: open/save a scene manifest by path, undo/redo, and the last status or error. Ctrl+Z, Ctrl+Shift+Z, Ctrl+S.
+//! Menu bar: File > Sessions, open/save a scene manifest by path, undo/redo, and the last status or error. Ctrl+Z, Ctrl+Shift+Z, Ctrl+S.
 
-use crate::viewport::LiveScene;
+use crate::{sessions::Sessions, viewport::LiveScene};
 use bevy::prelude::*;
 use bevy_egui::egui;
 use ragatta_core::{Diff, load_scene_file};
@@ -13,10 +13,33 @@ pub struct Shell {
     pub status: String,
     /// Loader overlay opacity: 1 while a scene loads, then fades to 0.
     pub fade: f32,
+    pub sessions: Sessions,
 }
 
 /// Seconds the loader takes to fade out once the scene is ready.
 const FADE_SECS: f32 = 0.3;
+
+/// On exit: the last second of edits is still inside the autosave debounce.
+pub fn flush_on_exit(mut exit: MessageReader<AppExit>, mut shell: ResMut<Shell>, live: Res<LiveScene>) {
+    if exit.read().next().is_some()
+        && let Some(Err(e)) = shell.sessions.flush(&live)
+    {
+        // The app is closing, so the status line is not shown: stderr is the only place left to say an edit was not saved.
+        eprintln!("ragatta-app: could not save the current session on exit: {e}");
+    }
+}
+
+/// Per frame: autosave the current session and reload it when its file changes outside (F-022).
+pub fn session_sync(mut shell: ResMut<Shell>, mut live: ResMut<LiveScene>) {
+    // A scene load in flight settles first; the watcher compares whole scenes.
+    if live.loading {
+        return;
+    }
+    let shell = &mut *shell;
+    if let Some(result) = shell.sessions.tick(&mut live, std::time::Instant::now()) {
+        shell.status = result.unwrap_or_else(|e| format!("Error: {e}"));
+    }
+}
 
 impl Shell {
     fn report(&mut self, ok: &str, result: Result<(), String>) {
@@ -25,8 +48,21 @@ impl Shell {
 
     fn open(&mut self, live: &mut LiveScene) {
         let path = Path::new(self.path.trim());
-        let result = load_scene_file(path).map_err(|e| format!("{}: {e}", path.display())).and_then(|scene| live.dispatch(Diff::LoadScene { scene }));
-        self.report("Opened", result);
+        // The session being left keeps its pending edits; a failed flush stops the open rather than losing them.
+        let flushed = self.sessions.flush(live);
+        let result = match &flushed {
+            Some(Err(e)) => Err(format!("could not save the current session first: {e}")),
+            _ => load_scene_file(path).map_err(|e| format!("{}: {e}", path.display())).and_then(|scene| live.dispatch(Diff::LoadScene { scene })),
+        };
+        if result.is_ok() {
+            self.sessions.detach();
+        }
+        // Keep what the flush did (it may have kept an outside version as a conflict copy) in the status line.
+        let ok = match flushed {
+            Some(Ok(saved)) => format!("{saved}; opened"),
+            _ => "Opened".to_owned(),
+        };
+        self.report(&ok, result);
     }
 
     fn save(&mut self, live: &LiveScene) {
@@ -66,6 +102,16 @@ impl Shell {
 
     pub fn menu_bar(&mut self, ui: &mut egui::Ui, live: &mut LiveScene) {
         ui.horizontal(|ui| {
+            ui.add_enabled_ui(!live.loading, |ui| {
+                ui.menu_button("File", |ui| {
+                    ui.menu_button("Sessions", |ui| {
+                        if let Some(result) = self.sessions.menu(ui, live) {
+                            self.status = result.unwrap_or_else(|e| format!("Error: {e}"));
+                            ui.close();
+                        }
+                    });
+                });
+            });
             ui.label("Scene");
             ui.add(egui::TextEdit::singleline(&mut self.path).hint_text("path/to/scene.json").desired_width(360.0));
             // Blocked while a scene loads; unblocked once the projection reports it finished.

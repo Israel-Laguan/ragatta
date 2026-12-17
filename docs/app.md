@@ -5,6 +5,7 @@ A native Linux window over the same state, Diffs and renderer as the CLI and the
 ```bash
 cargo run -p ragatta-app -- --scene docs/schemas/scene-manifest.example.json
 # options: --library assets/library.json (default; repeat to combine libraries, a duplicate id is an error) --blob-dir .ragatta/blobs (default, shared with ragatta-api)
+#          --sessions-dir .ragatta/sessions (default, shared with ragatta-api) --session <name> (open a saved session; not with --scene)
 ```
 
 Building it needs the Wayland client headers (`wayland-sys` asks pkg-config for `wayland-client` even though the library is loaded at runtime): `sudo apt-get install libwayland-dev` on Debian/Ubuntu. X11 needs no extra packages.
@@ -22,7 +23,11 @@ Every edit goes through `ragatta-bus` as a `Diff`: the same resource policy, val
 | **Cuts** | Switch the view to a cut's start/end, add/remove/edit cuts, save the current camera into an anchor, a frame timeline of the cut's beats and a JSON beat editor (any beat kind). |
 | **Photo** | Focal length (presets 24-135 mm) and roll, render pass, output size and folder; **Capture photo** (current view), **Export sequence** (every frame of a cut), **Contact sheet** (start and end of every cut + `contact-sheet.png/.html`). Captures run on the headless capture engine in the background with a progress bar; file names match the CLI. |
 
-Menu bar: scene path, **Open**, **Save** (writes the manifest), **Undo**, **Redo**.
+Menu bar: **File > Sessions**, scene path, **Open**, **Save** (writes the manifest), **Undo**, **Redo**.
+
+## Sessions
+
+A session is a scene manifest `<name>.json` in the sessions directory (`--sessions-dir`, default `.ragatta/sessions/`, the same folder `ragatta-api` uses). **File > Sessions** has a name field and **New** (a blank scene, written to disk and opened), **Save** (the active scene to the typed name, or to the current session when the field is empty), **Duplicate** (the current session to the typed name, not opened) and a list of saved sessions: click one to open it. Opening and creating are one `LoadScene` Diff through the bus, so they are undoable like any edit. **New**, **Duplicate** and **Save** as another name never replace an existing session; only saving over the current session does. Names are 1-64 characters from `A-Z a-z 0-9 _ -`. The current session is autosaved about 1 s after the last change to its scene, and reloaded (one undoable `LoadScene`) when another process changes its file while the scene has no unsaved edits; if an autosave would overwrite such a change, the outside version is kept as `<name>.conflict-<unix ms>.json` (last writer wins). Opening a scene by path with **Open** stops syncing the session. Undoing the opening load or latest external reload also stops syncing and preserves the file on disk. Switching sessions and quitting first save pending edits. Limit: the file's mtime is polled at 2 Hz, so two writes inside one mtime tick can be missed.
 
 ## Groups
 
@@ -30,7 +35,7 @@ A group is one level deep: it holds placements, not other groups. A member's own
 
 ## Tests
 
-The panels are driven without a window or GPU by `egui_kittest` (`crates/ragatta-app/tests/panels.rs`): clicks on the real widgets, then assertions on the `AppState` the bus ends up with. `cargo test -p ragatta-app`.
+The panels are driven without a window or GPU by `egui_kittest` (`crates/ragatta-app/tests/panels.rs`, `sessions.rs`): clicks on the real widgets, then assertions on the `AppState` the bus ends up with. `cargo test -p ragatta-app`.
 
 ## Controls
 

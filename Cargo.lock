@@ -4660,6 +4660,7 @@ dependencies = [
  "ragatta-capture",
  "ragatta-core",
  "ragatta-runtime",
+ "ragatta-session",
  "ragatta-sysmon",
  "rmcp",
  "rustls",
@@ -4684,6 +4685,7 @@ dependencies = [
  "ragatta-capture",
  "ragatta-core",
  "ragatta-runtime",
+ "ragatta-session",
  "ragatta-sysmon",
  "serde_json",
  "tempfile",
@@ -4750,6 +4752,17 @@ dependencies = [
  "serde_json",
  "tempfile",
  "wgpu",
+]
+
+[[package]]
+name = "ragatta-session"
+version = "0.1.0"
+dependencies = [
+ "ragatta-core",
+ "ragatta-sysmon",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

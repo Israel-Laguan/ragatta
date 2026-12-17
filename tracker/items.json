@@ -1094,21 +1094,25 @@
       "id": "F-021",
       "type": "feature",
       "title": "Sessions: a session is a scene JSON in a sessions folder (--sessions-dir, default .ragatta/sessions/); app File > Sessions (new, open, duplicate); ragatta-api --session <name> plus MCP/REST list_sessions, open_session, new_session, save_session",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
-      "notes": [],
+      "notes": [
+        "2026-12-16: Done on m6-sessions. New ragatta-session crate (no external deps; owner-approved) holds the store; names are 1-64 of A-Za-z0-9_-; API list/open/new/save/duplicate_session over service, MCP and REST, --sessions-dir and --session (conflicts with --scene); app File > Sessions (new File menu) and the same flags. Open and new are one LoadScene through the bus."
+      ],
       "created": "2026-11-30",
-      "updated": "2026-11-30"
+      "updated": "2026-12-16"
     },
     {
       "id": "F-022",
       "type": "feature",
       "title": "Session sync: autosave after applied Diffs (debounced ~1 s, write_atomic); mtime watch (~2 Hz, no new dependency) reloads an outside change as one LoadScene Diff through the bus (policy, log, undo); last writer wins, the overwritten file kept as <name>.conflict-<time>.json; new BusEvents SessionReloaded and SavedTo",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
-      "notes": [],
+      "notes": [
+        "2026-12-16: Done on m6-sessions. Dirty = active scene differs from the file's last known content (so undo and reload echoes never write); autosave 1 s after the last change via write_atomic; 2 Hz mtime poll reloads as one LoadScene; saving over an outside change keeps it as <name>.conflict-<unix ms>.json; BusEvent SavedTo and SessionReloaded plus DiffBus::emit. Loading a scene by path detaches the session. Limit: two writes inside one mtime tick can be missed."
+      ],
       "created": "2026-11-30",
-      "updated": "2026-11-30"
+      "updated": "2026-12-16"
     },
     {
       "id": "F-023",
@@ -1357,11 +1361,11 @@
       "id": "T-048",
       "type": "task",
       "title": "deny_unknown_fields on SceneDoc and AssetDef so misspelled JSON keys fail loudly (keep $comment)",
-      "status": "review",
+      "status": "done",
       "milestone": "M-006",
       "notes": [],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-16"
     },
     {
       "id": "S-011",
@@ -1381,11 +1385,11 @@
       "id": "B-014",
       "type": "bug",
       "title": "Clips resolve by position in AssetDef.clips, not by name: a partial clips list plays the wrong glTF animation silently",
-      "status": "review",
+      "status": "done",
       "milestone": "M-006",
       "notes": [],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-16"
     },
     {
       "id": "B-015",
@@ -1403,108 +1407,108 @@
       "id": "T-049",
       "type": "task",
       "title": "Asset-level pivot offset so sourceNode pack items (baked vertex offsets, authored height) land on their placement",
-      "status": "review",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
         "2026-12-15: pivot is the model point (metres, placement scale 1) that lands on the placement position, applied when the root is spawned; works with and without sourceNode (matrix nodes in the packs made a node-local pivot unusable)."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-16"
     },
     {
       "id": "T-050",
       "type": "task",
       "title": "Repeatable --library so asset packs can live in separate library files (CLI, app, API)",
-      "status": "review",
+      "status": "done",
       "milestone": "M-006",
       "notes": [],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-16"
     },
     {
       "id": "B-016",
       "type": "bug",
       "title": "cuts/photo render cut anchors without beats or clip time: contact sheets show path-driven characters at base positions",
-      "status": "review",
+      "status": "done",
       "milestone": "M-006",
       "notes": [],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-16"
     },
     {
       "id": "B-017",
       "type": "bug",
       "title": "NamedPose sourceClip/sampleTimeSec are ignored by the runtime: a pose cannot sample a clip frame",
-      "status": "review",
+      "status": "done",
       "milestone": "M-006",
       "notes": [],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-16"
     },
     {
       "id": "B-018",
       "type": "bug",
       "title": "Bone tags are editable in the app but never rendered by the runtime",
-      "status": "review",
+      "status": "done",
       "milestone": "M-006",
       "notes": [],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-16"
     },
     {
       "id": "T-051",
       "type": "task",
       "title": "Layer pose bone overrides on top of a playing clip (head turn while walking)",
-      "status": "review",
+      "status": "done",
       "milestone": "M-006",
       "notes": [],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-16"
     },
     {
       "id": "T-052",
       "type": "task",
       "title": "MCP tool upsert_pose: create or edit an asset's named pose (bone overrides, root offset) in the library",
-      "status": "review",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
         "2026-12-15: Edits are session-only: no library writer exists; B-019's tuned values live in spikes/s011-matrix-stress/gen_scenes.py."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-16"
     },
     {
       "id": "T-053",
       "type": "task",
       "title": "MCP tool set_cut_override: set or clear a placement's per-cut anchor override (visible, transform, poseOrAnim)",
-      "status": "review",
+      "status": "done",
       "milestone": "M-006",
       "notes": [],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-16"
     },
     {
       "id": "B-019",
       "type": "bug",
       "title": "Woman in red arms bend backward in RED-LOOK: shared arms-down pose values (tuned on the male) don't fit the female citizen rig",
-      "status": "review",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
         "Found in S-011 round 2; could not be fixed through MCP (no pose or cut-override tools). Fix through the new upsert_pose tool once it exists.",
         "2026-12-15: Fixed: CITIZEN-F arms X 80 -> 45 (FEMALE_POSES in gen_scenes.py), tuned and verified through MCP only (upsert_pose, set_cut_override, render_sequence on RED-LOOK)."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-16"
     },
     {
       "id": "T-054",
       "type": "task",
       "title": "builtin:box takes a colour (material override) so proxies like the S-011 gun are not wall-coloured",
-      "status": "review",
+      "status": "done",
       "milestone": "M-006",
       "notes": [],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-16"
     },
     {
       "id": "S-012",
@@ -1732,6 +1736,18 @@
       ],
       "created": "2026-12-15",
       "updated": "2026-12-15"
+    },
+    {
+      "id": "T-067",
+      "type": "task",
+      "title": "Smoke test: resending an unchanged source_clip on upsert_pose keeps sampleTimeSec (regression for the PR #9 CodeRabbit nitpick, crates/ragatta-api/tests/smoke.rs)",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "2026-12-16: Add before the male_Run switch (smoke.rs ~line 395): PUT source_clip male_Walk without sample_time_sec, assert 200 and stored sampleTimeSec still 0.5. The pre-fix code (poses.rs) cleared it. Folded into m6-visual as a small follow-up."
+      ],
+      "created": "2026-12-16",
+      "updated": "2026-12-16"
     }
   ]
 }
