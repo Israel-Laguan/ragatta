@@ -68,7 +68,7 @@ pub fn router(svc: Arc<Service>) -> Router {
             put(|State(s): S, Path((id, pose)): Path<(String, String)>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.upsert_pose(id, pose, r))) }),
         )
         .route("/api/v1/scene", get(|State(s): S| async move { reply(s.get_scene()) }))
-        .route("/api/v1/scene/load", post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.load_scene(r))) }))
+        .route("/api/v1/scene/load", post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| blocking(s, move |s| s.load_scene(r)).await) }))
         .route(
             "/api/v1/placements",
             post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.add_placement(r))) })

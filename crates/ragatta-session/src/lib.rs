@@ -60,12 +60,23 @@ impl SessionStore {
         for entry in entries {
             let entry = entry.map_err(dir_err)?;
             let name = entry.file_name().into_string().ok().and_then(|n| n.strip_suffix(".json").map(str::to_owned));
-            if let Some(name) = name.filter(|n| self.path(n).is_ok() && entry.path().is_file()) {
-                names.push(name);
+            let Some(name) = name.filter(|n| self.path(n).is_ok()) else { continue };
+            match std::fs::metadata(entry.path()) {
+                Ok(m) if m.is_file() => names.push(name),
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {} // removed while listing (or a dangling link)
+                Err(e) => return Err(SessionError::Io { path: entry.path().display().to_string(), source: e }),
             }
         }
         names.sort();
         Ok(names)
+    }
+
+    /// The session and the file's mtime, stat-ed *before* it is read: a write that lands after the stat has a newer mtime
+    /// than the one returned, so it is seen as an outside change rather than silently adopted.
+    pub fn load_stamped(&self, name: &str) -> Result<(SceneDoc, Option<std::time::SystemTime>), SessionError> {
+        let stamp = std::fs::metadata(self.path(name)?).and_then(|m| m.modified()).ok();
+        Ok((self.load(name)?, stamp))
     }
 
     pub fn load(&self, name: &str) -> Result<SceneDoc, SessionError> {
@@ -77,17 +88,18 @@ impl SessionStore {
     }
 
     /// Writes (or replaces) the session atomically, creating the directory on first use.
-    pub fn save(&self, name: &str, scene: &SceneDoc) -> Result<(), SessionError> {
+    /// Returns the mtime of the file written.
+    pub fn save(&self, name: &str, scene: &SceneDoc) -> Result<std::time::SystemTime, SessionError> {
         let path = self.path(name)?;
         let io = |path: &Path, source| SessionError::Io { path: path.display().to_string(), source };
         std::fs::create_dir_all(&self.dir).map_err(|e| io(&self.dir, e))?;
         let json = serde_json::to_string_pretty(scene).expect("a SceneDoc always serializes");
-        ragatta_sysmon::checkpoint::write_atomic(&path, (json + "\n").as_bytes()).map_err(|e| io(&path, e))
+        ragatta_sysmon::checkpoint::write_atomic_stamped(&path, (json + "\n").as_bytes()).map_err(|e| io(&path, e))
     }
 
     /// Like `save`, but never replaces an existing session, even when two callers race: the name is claimed with an
     /// exclusive create first (it exists, empty, until the atomic write replaces it a moment later).
-    pub fn create(&self, name: &str, scene: &SceneDoc) -> Result<(), SessionError> {
+    pub fn create(&self, name: &str, scene: &SceneDoc) -> Result<std::time::SystemTime, SessionError> {
         let path = self.path(name)?;
         let io = |path: &Path, source| SessionError::Io { path: path.display().to_string(), source };
         std::fs::create_dir_all(&self.dir).map_err(|e| io(&self.dir, e))?;
@@ -103,7 +115,7 @@ impl SessionStore {
 
     pub fn duplicate(&self, from: &str, to: &str) -> Result<(), SessionError> {
         let scene = self.load(from)?;
-        self.create(to, &scene)
+        self.create(to, &scene).map(|_| ())
     }
 }
 

@@ -21,8 +21,11 @@ const FADE_SECS: f32 = 0.3;
 
 /// On exit: the last second of edits is still inside the autosave debounce.
 pub fn flush_on_exit(mut exit: MessageReader<AppExit>, mut shell: ResMut<Shell>, live: Res<LiveScene>) {
-    if exit.read().next().is_some() {
-        shell.sessions.flush(&live);
+    if exit.read().next().is_some()
+        && let Some(Err(e)) = shell.sessions.flush(&live)
+    {
+        // The app is closing, so the status line is not shown: stderr is the only place left to say an edit was not saved.
+        eprintln!("ragatta-app: could not save the current session on exit: {e}");
     }
 }
 
@@ -46,14 +49,20 @@ impl Shell {
     fn open(&mut self, live: &mut LiveScene) {
         let path = Path::new(self.path.trim());
         // The session being left keeps its pending edits; a failed flush stops the open rather than losing them.
-        let flushed = self.sessions.flush(live).transpose().map_err(|e| format!("could not save the current session first: {e}"));
-        let result = flushed
-            .and_then(|_| load_scene_file(path).map_err(|e| format!("{}: {e}", path.display())))
-            .and_then(|scene| live.dispatch(Diff::LoadScene { scene }));
+        let flushed = self.sessions.flush(live);
+        let result = match &flushed {
+            Some(Err(e)) => Err(format!("could not save the current session first: {e}")),
+            _ => load_scene_file(path).map_err(|e| format!("{}: {e}", path.display())).and_then(|scene| live.dispatch(Diff::LoadScene { scene })),
+        };
         if result.is_ok() {
             self.sessions.detach();
         }
-        self.report("Opened", result);
+        // Keep what the flush did (it may have kept an outside version as a conflict copy) in the status line.
+        let ok = match flushed {
+            Some(Ok(saved)) => format!("{saved}; opened"),
+            _ => "Opened".to_owned(),
+        };
+        self.report(&ok, result);
     }
 
     fn save(&mut self, live: &LiveScene) {

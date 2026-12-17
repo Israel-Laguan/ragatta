@@ -494,9 +494,70 @@ mod sync {
         let f = fx();
         f.edit(2.0);
         f.svc.sync_tick(f.at(0.1));
+        f.svc.sync_tick(f.at(1.5));
+        assert!(f.file().contains("\"L\""), "the edit was autosaved");
         f.svc.dispatch(Diff::Undo).unwrap(); // our own edit, not the load
+        f.svc.sync_tick(f.at(1.6));
+        f.svc.sync_tick(f.at(3.0));
+        assert_eq!(f.svc.list_sessions().unwrap()["current"], "a", "still attached");
+        assert!(!f.file().contains("\"L\""), "the undo was autosaved too");
+    }
+
+    #[test]
+    fn a_pending_undo_of_the_load_is_seen_before_shutdown_flushes() {
+        let f = fx();
+        f.svc.new_session("b".into()).unwrap();
+        let before = std::fs::read_to_string(f.dir.join("b.json")).unwrap();
+        f.svc.dispatch(Diff::Undo).unwrap(); // scene "a" is active again; no tick has run yet
+        f.svc.shutdown();
+        assert_eq!(std::fs::read_to_string(f.dir.join("b.json")).unwrap(), before, "b.json must not receive scene a");
+        assert_eq!(f.svc.list_sessions().unwrap()["current"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn saving_under_a_new_name_keeps_undoing_edits_attached_but_undoing_the_load_detaches() {
+        let f = fx();
+        f.edit(2.0);
+        f.svc.save_session("b".into()).unwrap(); // save as: no LoadScene is dispatched
+        f.svc.dispatch(Diff::Undo).unwrap(); // undoes the edit, not an opening load
+        f.svc.sync_tick(f.at(0.1));
+        assert_eq!(f.svc.list_sessions().unwrap()["current"], "b");
+        f.svc.dispatch(Diff::Undo).unwrap(); // undoes the load that opened session a
         f.svc.sync_tick(f.at(0.2));
-        assert_eq!(f.svc.list_sessions().unwrap()["current"], "a");
+        assert_eq!(f.svc.list_sessions().unwrap()["current"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn a_failed_flush_stops_the_switch_and_keeps_the_session_dirty() {
+        let f = fx();
+        f.svc.save_session("other".into()).unwrap();
+        f.svc.open_session("a".into()).unwrap();
+        f.edit(2.0);
+        let (dir, moved) = (f.dir.clone(), f.dir.with_file_name("sessions-moved"));
+        std::fs::rename(&dir, &moved).unwrap();
+        std::fs::write(&dir, "a file where the sessions directory was").unwrap(); // the write now fails
+        let err = f.svc.open_session("other".into()).unwrap_err();
+        assert_eq!(err.status, 500, "{:?}", err.body);
+        std::fs::remove_file(&dir).unwrap();
+        std::fs::rename(&moved, &dir).unwrap();
+        assert_eq!(f.svc.list_sessions().unwrap()["current"], "a", "still attached");
+        f.svc.sync_tick(f.at(2.0));
+        f.svc.sync_tick(f.at(3.5));
+        assert!(f.file().contains("\"L\""), "the edit was not lost: it is saved once the directory is back");
+    }
+
+    #[test]
+    fn a_lagged_event_feed_writes_the_pending_edit_and_detaches() {
+        let f = fx();
+        f.edit(2.0);
+        for i in 0..300 {
+            f.edit(3.0 + f64::from(i)); // more Applied events than the bus buffers (256)
+        }
+        f.svc.sync_tick(f.at(0.1));
+        assert!(f.file().contains("\"L\""), "flushed before detaching");
+        assert_eq!(f.svc.list_sessions().unwrap()["current"], serde_json::Value::Null);
+        let logged = f.svc.bus.log.snapshot().into_iter().any(|e| e.fields["reason"] == "the event feed lagged");
+        assert!(logged, "the real reason is logged");
     }
 
     #[test]

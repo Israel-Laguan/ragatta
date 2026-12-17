@@ -50,9 +50,9 @@ fn load(args: &Args, sessions: &mut Sessions) -> Result<AppState, String> {
         state = reconcile(&state, Diff::LoadScene { scene }).map_err(|e| e.to_string())?.0;
     }
     if let Some(name) = &args.session {
-        let scene = sessions.store.load(name).map_err(|e| e.to_string())?;
+        let (scene, stamp) = sessions.store.load_stamped(name).map_err(|e| e.to_string())?;
         state = reconcile(&state, Diff::LoadScene { scene: scene.clone() }).map_err(|e| e.to_string())?.0;
-        sessions.attach_loaded(name, scene);
+        sessions.attach_loaded(name, scene, stamp);
     }
     Ok(state)
 }

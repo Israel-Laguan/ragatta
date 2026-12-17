@@ -196,7 +196,7 @@ mod sync {
     }
 
     #[test]
-    fn switching_session_or_exiting_inside_the_debounce_keeps_the_last_edits() {
+    fn switching_session_inside_the_debounce_keeps_the_last_edits() {
         let d = tempfile::tempdir().unwrap();
         let (mut shell, mut live) = world(d.path());
         shell.sessions.name = "a".into();
@@ -209,9 +209,64 @@ mod sync {
         assert!(!std::fs::read_to_string(&a).unwrap().contains("\"L\""));
         shell.sessions.open("b", &mut live).unwrap();
         assert!(std::fs::read_to_string(&a).unwrap().contains("\"L\""), "leaving a session writes its pending edits");
-        // The same flush is what runs on exit.
+        // An explicit flush (what the exit system calls) writes the pending edit too.
         edit_light(&mut live, 3.0);
         assert!(shell.sessions.flush(&live).is_some_and(|r| r.is_ok()));
         assert!(std::fs::read_to_string(d.path().join("b.json")).unwrap().contains("\"L\""));
+    }
+
+    #[test]
+    fn a_pending_undo_of_the_load_is_seen_before_a_flush_writes() {
+        let d = tempfile::tempdir().unwrap();
+        let (mut shell, mut live) = world(d.path());
+        shell.sessions.name = "a".into();
+        shell.sessions.create(&mut live).unwrap();
+        shell.sessions.name = "b".into();
+        shell.sessions.create(&mut live).unwrap();
+        let before = std::fs::read_to_string(d.path().join("b.json")).unwrap();
+        live.dispatch(Diff::Undo).unwrap(); // scene "a" is active again; no tick has run yet
+        assert!(shell.sessions.flush(&live).is_none(), "nothing to write: the session was detached");
+        assert_eq!(std::fs::read_to_string(d.path().join("b.json")).unwrap(), before, "b.json must not receive scene a");
+        assert_eq!(shell.sessions.current(), None);
+    }
+
+    #[test]
+    fn saving_under_a_new_name_keeps_undoing_edits_attached_but_undoing_the_load_detaches() {
+        let d = tempfile::tempdir().unwrap();
+        let (mut shell, mut live) = world(d.path());
+        shell.sessions.name = "a".into();
+        shell.sessions.create(&mut live).unwrap();
+        edit_light(&mut live, 2.0);
+        shell.sessions.name = "b".into();
+        shell.sessions.save(&live).unwrap(); // save as: no LoadScene is dispatched
+        live.dispatch(Diff::Undo).unwrap(); // undoes the edit, not an opening load
+        let t0 = Instant::now();
+        shell.sessions.tick(&mut live, t0);
+        assert_eq!(shell.sessions.current(), Some("b"));
+        live.dispatch(Diff::Undo).unwrap(); // undoes the load that opened session a
+        shell.sessions.tick(&mut live, t0 + Duration::from_millis(100));
+        assert_eq!(shell.sessions.current(), None);
+    }
+
+    #[test]
+    fn a_failed_flush_stops_the_switch_and_keeps_the_session_dirty() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("sessions");
+        let (mut shell, mut live) = world(&dir);
+        shell.sessions.name = "a".into();
+        shell.sessions.create(&mut live).unwrap();
+        shell.sessions.name = "b".into();
+        shell.sessions.create(&mut live).unwrap();
+        shell.sessions.open("a", &mut live).unwrap();
+        edit_light(&mut live, 2.0);
+        let moved = d.path().join("moved");
+        std::fs::rename(&dir, &moved).unwrap();
+        std::fs::write(&dir, "a file where the sessions directory was").unwrap();
+        assert!(shell.sessions.open("b", &mut live).is_err(), "the switch is refused");
+        std::fs::remove_file(&dir).unwrap();
+        std::fs::rename(&moved, &dir).unwrap();
+        assert_eq!(shell.sessions.current(), Some("a"));
+        assert!(shell.sessions.flush(&live).is_some_and(|r| r.is_ok()), "retried once the directory is back");
+        assert!(std::fs::read_to_string(dir.join("a.json")).unwrap().contains("\"L\""));
     }
 }

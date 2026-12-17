@@ -78,6 +78,27 @@ impl SessionSync {
         }
     }
 
+    /// Uses `mtime` (stat-ed before the scene was read, see `SessionStore::load_stamped`) as the file's baseline, so an
+    /// outside write between that read and this call is seen as a change.
+    pub fn stamped(mut self, mtime: Option<SystemTime>) -> Self {
+        (self.mtime, self.polled) = (mtime, mtime);
+        self
+    }
+
+    /// For a session started by saving the current scene under a new name: that scene's history is the previous session's,
+    /// so undoing back to where it was loaded detaches this one too (and an undo of an edit never does).
+    pub fn continuing(mut self, from: Option<&SessionSync>) -> Self {
+        // Without a previous session the load boundary is unknown (a scene loaded by path); never detach on undo.
+        (self.steps, self.redoable) = from.map_or((u32::MAX / 2, 0), |f| (f.steps, f.redoable));
+        self
+    }
+
+    /// The caller could not apply a `Reload` for a reason that may pass (the resource policy blocked it): look at the same
+    /// outside version again at the next poll.
+    pub fn retry_reload(&mut self) {
+        self.polled = self.mtime;
+    }
+
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -105,9 +126,9 @@ impl SessionSync {
         let path = self.store.path(&self.name)?;
         let current = mtime(&path);
         let conflict = if current.is_some() && current != self.mtime { Some(self.keep_conflict(&path)?) } else { None };
-        self.store.save(&self.name, scene)?;
-        (self.synced, self.mtime) = (scene.clone(), mtime(&path));
-        self.polled = self.mtime;
+        // The mtime comes from the version we wrote, not from stat-ing the path a moment later.
+        let written = self.store.save(&self.name, scene)?;
+        (self.synced, self.mtime, self.polled) = (scene.clone(), Some(written), Some(written));
         Ok(Synced::Saved { path, conflict })
     }
 
@@ -117,15 +138,19 @@ impl SessionSync {
         Some(self.save(scene).unwrap_or_else(|e| Synced::Failed(e.to_string())))
     }
 
+    /// Copies the outside version to a conflict file whose name is claimed exclusively, so two writers never share one.
     fn keep_conflict(&self, path: &std::path::Path) -> Result<PathBuf, SessionError> {
+        let io = |p: &std::path::Path, source| SessionError::Io { path: p.display().to_string(), source };
+        let mut source = std::fs::File::open(path).map_err(|e| io(path, e))?;
         let mut ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());
-        let mut to = self.store.dir().join(format!("{}.conflict-{ms}.json", self.name));
-        while to.exists() {
-            ms += 1;
-            to = self.store.dir().join(format!("{}.conflict-{ms}.json", self.name));
+        loop {
+            let to = self.store.dir().join(format!("{}.conflict-{ms}.json", self.name));
+            match std::fs::File::create_new(&to) {
+                Ok(mut copy) => return std::io::copy(&mut source, &mut copy).map(|_| to.clone()).map_err(|e| io(&to, e)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => ms += 1,
+                Err(e) => return Err(io(&to, e)),
+            }
         }
-        std::fs::copy(path, &to).map_err(|source| SessionError::Io { path: to.display().to_string(), source })?;
-        Ok(to)
     }
 
     /// Call often (the caller's frame or a ~250 ms timer); `scene` is the active scene. Does the I/O and says what happened.
@@ -302,6 +327,53 @@ mod tests {
         assert_eq!(s.tick(secs(&f, 4.0), Some(&edited)), None);
         let conflict = saved(s.tick(secs(&f, 5.2), Some(&edited))).expect("the rejected outside version is kept");
         assert_eq!(load_file(&conflict).render_width, 777);
+    }
+
+    #[test]
+    fn conflict_copies_never_overwrite_an_earlier_one() {
+        let (f, s) = fx();
+        let path = f.store.path("a").unwrap();
+        std::fs::write(&path, "one").unwrap();
+        let first = s.keep_conflict(&path).unwrap();
+        std::fs::write(&path, "two").unwrap();
+        // The same millisecond is common in a fast loop: the second copy must pick another name.
+        let second = s.keep_conflict(&path).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(std::fs::read_to_string(first).unwrap(), "one");
+        assert_eq!(std::fs::read_to_string(second).unwrap(), "two");
+    }
+
+    #[test]
+    fn an_outside_write_after_the_baseline_stat_is_seen_not_adopted() {
+        let (f, _s) = fx();
+        let (scene_on_disk, stamp) = f.store.load_stamped("a").unwrap();
+        outside_write(&f, &serde_json::to_string(&scene("S", 999)).unwrap(), 10); // lands after the stat, before attaching
+        let mut s = SessionSync::new(f.store.clone(), "a", scene_on_disk.clone(), f.t0).stamped(stamp);
+        assert!(matches!(s.tick(secs(&f, 0.6), Some(&scene_on_disk)), Some(Synced::Reload { .. })));
+    }
+
+    #[test]
+    fn saving_under_a_new_name_keeps_the_undo_boundary_of_the_previous_session() {
+        let (f, mut old) = fx();
+        old.note_applied("loadScene");
+        old.note_applied("upsertLight"); // one edit on top of the loading step
+        let mut new = SessionSync::new(f.store.clone(), "b", scene("S", 100), f.t0).continuing(Some(&old));
+        assert!(new.note_applied("undo"), "undoing the edit is not an opening load");
+        assert!(new.note_applied("undo"), "undoing the load step the previous session counted");
+        assert!(!new.note_applied("undo"), "past the load: unrelated scene");
+        let mut unknown = SessionSync::new(f.store.clone(), "c", scene("S", 100), f.t0).continuing(None);
+        assert!(unknown.note_applied("undo"), "no known boundary: never detaches on undo");
+    }
+
+    #[test]
+    fn a_reload_retried_after_a_transient_block_is_offered_again() {
+        let (f, mut s) = fx();
+        let current = scene("S", 100);
+        outside_write(&f, &serde_json::to_string(&scene("S", 777)).unwrap(), 10);
+        assert!(matches!(s.tick(secs(&f, 0.6), Some(&current)), Some(Synced::Reload { .. })));
+        assert_eq!(s.tick(secs(&f, 1.2), Some(&current)), None, "a permanent rejection is not retried");
+        s.retry_reload(); // the policy blocked it for now
+        assert!(matches!(s.tick(secs(&f, 1.8), Some(&current)), Some(Synced::Reload { .. })));
     }
 
     #[test]

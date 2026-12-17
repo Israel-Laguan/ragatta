@@ -124,7 +124,7 @@ impl RagattaMcp {
 
     #[tool(description = "Load a scene.json manifest (server-local `path` or inline `scene`) into the compositor.")]
     async fn load_scene(&self, Parameters(r): Parameters<LoadSceneReq>) -> Result<CallToolResult, ErrorData> {
-        out(self.svc.load_scene(r))
+        self.blocking(move |s| s.load_scene(r)).await
     }
 
     #[tool(description = "Instantiate a library asset into the active scene (asset_id, transform, pose_or_anim, material_overrides).")]

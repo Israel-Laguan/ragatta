@@ -199,6 +199,8 @@ pub struct Service {
     sessions: ragatta_session::SessionStore,
     /// Autosave and outside-change watch of the session last opened, created or saved; `None` after a scene is loaded by path.
     sync: Mutex<Option<sessions::Attached>>,
+    /// Held for the whole of every session transition (open, new, save, load, reload tick), so they never interleave.
+    transition: Mutex<()>,
 }
 
 impl Service {
@@ -211,6 +213,7 @@ impl Service {
             out_dir,
             sessions: ragatta_session::SessionStore::new(ragatta_session::DEFAULT_DIR),
             sync: Mutex::new(None),
+            transition: Mutex::new(()),
         })
     }
 
@@ -220,7 +223,11 @@ impl Service {
     }
 
     pub fn shutdown(&self) {
-        self.flush_session(); // the last second of edits is still inside the autosave debounce
+        // The last second of edits is still inside the autosave debounce.
+        let _transition = self.transition.lock().unwrap();
+        if let Err(e) = self.flush_locked() {
+            eprintln!("ragatta-api: {}", e.body);
+        }
         self.engine.shutdown();
     }
 
@@ -292,7 +299,8 @@ impl Service {
             (None, Some(v)) => serde_json::from_value(v).map_err(|e| ApiError::bad(format!("invalid scene: {e}")))?,
             _ => return Err(ApiError::bad("pass exactly one of `path` or `scene`")),
         };
-        self.flush_session();
+        let _transition = self.transition.lock().unwrap();
+        self.flush_locked()?;
         let loaded = self.load_scene_doc(scene)?;
         // An unrelated scene must never be autosaved over the session it replaced.
         self.detach_session();
