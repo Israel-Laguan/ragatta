@@ -1,54 +1,29 @@
-# S-013 · From a reference to a reusable pose
+# S-013 · Canonical 3D Pose JSON & Rig-Independent Retargeting
 
-Choose sparse joint observations as the interchange format. Convert offline
-to calibrated NamedPose edits. Keep extraction optional so scripts can write
-the same data directly. This is a design review, with no inference benchmark.
+Designed for the reference-to-3D workflow: **reference image → pose-extraction model → Canonical Humanoid Pose v1 (VRM 1.0 humanoid rotations) → Ragatta `NamedPose` (`boneOverrides`) → render & iterate**.
 
-| Candidate | Use and limitation |
-|---|---|
-| [MMPose](https://github.com/open-mmlab/mmpose/blob/main/docs/en/user_guides/inference.md) | Framework for inference and dataset-specific layouts. Pin checkpoint, joint names and person selection before conversion |
-| [RTMPose](https://arxiv.org/abs/2303.07399) | Fast 2D landmark baseline for matching silhouettes. Depth requires another view, lifting or manual constraints |
-| [RTMW and RTMW3D](https://arxiv.org/abs/2407.08634) | Whole-body extension covering hands, feet and face. Prefer 3D for initial blocking, retaining confidence for occlusions |
-| [RTMPose3D](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose3d) | Project hosting RTMW3D. Evaluate direct 3D keypoints per crop. Confirm checkpoint layout and depth normalization before combining people |
-| [SMPL](https://smpl.is.tue.mpg.de/) with [4D-Humans](https://github.com/shubham-goel/4D-Humans) | Body mesh, shape and articulated rotations help with temporal tracking and twist. Requires model-specific conversion and separate model rights. Avoid requiring weights in Ragatta |
+## Two-Stage Pipeline & Extractor Choice
 
-## Proposed observation v1
+1. **Default Extractor: RTMW3D (`rtmlib.Wholebody3d`, Apache-2.0):** Runs lightweight ONNX Runtime (no PyTorch/MMCV required) and outputs **133 3D keypoints** per person (body, feet, face, both hands). Face and hand landmarks provide enough 3D points to solve head orientation and torso facing without needing SMPL weights.
+2. **Canonical Format (`Canonical Humanoid Pose v1`):** [pose.example.json](pose.example.json) stores **VRM 1.0 humanoid bone rotations** (`standard: "vrm-1.0-humanoid"`, `eulerOrder: "XYZ"`, `units: "deg"`, `facingDeg`, `bones`) rather than raw 3D keypoints. This lets both RTMW3D (via keypoint→rotation fitting) and optional SMPL/4D-Humans (non-commercial weights, user-supplied) land on the same human/AI-editable format aligned 1:1 with [S-015](015-characters.md).
+3. **Retargeter ([retarget.py](../../spikes/s013-pose-retarget/retarget.py)):** Pure Python 3 stdlib; Stage 1 (`--from-rtmw3d`) converts RTMW3D 133-kpt 3D JSON to Canonical Humanoid Pose v1 (default `--min-conf 0.45`, spine hip gate `max(min_conf, 0.65)`, standing-arm fallback for missing shoulder/elbow pairs; the extractor overlay alone uses a `0.3` confidence threshold), and Stage 2 maps Canonical Humanoid Pose v1 onto calibrated glTF rigs ([figure.map.json](figure.map.json), [cesium.map.json](cesium.map.json)).
 
-[Arm example](pose.example.json) uses anatomical sides, pelvis origin,
-right-handed axes (+X subject left, +Y up, +Z forward), metres and
-confidence in [0,1]. Each tuple is x, y, z, confidence. Omit unknown joints.
-Keep world position and facing in the placement. Unproject with known camera
-and depth or fit scale to a measured segment before exporting metres.
-Record guessed depth as uncertain. Never treat pixel coordinates as metres.
+## Empirical Benchmark: RTMW3D on Matrix Reference Shots
 
-1. Select one subject, undo crop and mirror transforms and translate source
-   labels to semantic names. Center at the hip midpoint and align torso axes.
-   Require manual alignment when the hips or torso are hidden.
-2. Fit shoulder-to-elbow and elbow-to-wrist directions using target bone
-   lengths. Convert desired world rotations into the parent frame and compute
-   the local delta as inverse(base) × desired. Use the runtime local rotation immediately
-   before the override. Start from the imported node transform, apply any
-   enabled resetToBindPose reconstruction, then account for clip sampling
-   at the reference time. Read the resulting rotation even for joints without
-   animation channels (see [runtime](../../crates/ragatta-runtime/src/studio/gltf_apply.rs)).
-   A fixed delta follows a playing clip and only hits the target at that sample. Preserve existing twist where points cannot determine it.
-   Skip uncertain segments and coincident endpoints. Clamp unreachable goals.
-3. Encode local XYZ degrees for boneOverrides, accounting for boneMap axis
-   permutations and signs exactly once. Placement rotations use radians.
-   Preserve sourceClip and optional sampleTimeSec to layer over moving or
-   frozen animation. Review a pose sheet before publishing the preset.
+Ran `extract_rtmw3d.py` (`Wholebody3d(mode='balanced', backend='onnxruntime', device='cpu')`) on 4 frames from `renders/matrix-ref/shots/` (608×256):
 
-## Evidence and limits
+| Shot | People | CPU Latency | Body / Face / Hand Conf (foreground) | Observed Failure Modes |
+|---|---|---|---|---|
+| `shot-02.png` (crosswalk crowd) | 24 | 3388.5 ms | body 0.57–0.66, face 0.79–0.88, hands 0.40–0.78 | Background crowd occluded below waist (`feet` 0.09–0.20) |
+| `shot-04.png` (Neo MCU + crowd) | 8 | 2243.3 ms | body 0.26–0.33, face 0.67–0.74, hands 0.10–0.31 | Tight close-up crops out torso/arms; low body confidence |
+| `shot-08.png` (Smith gun POV) | 9 | 1966.5 ms | body 0.46–0.58, face 0.71–0.88, Rhand 0.47–0.59 | Motion-blurred gun hand lowers wrist/hand confidence |
+| `shot-10.png` (three-shot) | 10 | 2123.8 ms | body 0.50–0.57, face 0.79–0.88, Lhand 0.53–0.73 | `x,y` are crop pixels (`+Y` down), `z` is normalized depth (`-Z` toward camera) |
 
-Inspected both skin joint lists and child links in the [fixtures](../../assets/test/ATTRIBUTION.md).
-The examples map shoulder, elbow and wrist to successive right-arm nodes.
+## Visual Render & Numerical Verification
 
-- [RiggedFigure](figure.map.json) uses the [fixture library](../../assets/test/test-library.json) to map upper_arm.R and forearm.R
-  with inverted X. Use these aliases for edits and the wrist as an endpoint.
-- [CesiumMan](cesium.map.json) has an empty boneMap. The node chain exists,
-  but local axes remain uncalibrated. Do not copy the first rig's Euler values.
-
-[S-011](011-json-packs-crowds-stress.md) also found mirrored arms and a
-different leg swing axis. Matching node names cannot resolve those differences.
-T-059 supplies calibration evidence. T-068 must show the same bend direction
-on both rigs and preserve the underlying clip for omitted joints.
+- **Numerical (`python3 spikes/s013-pose-retarget/retarget.py --verify`):** `TEST-RIGGEDFIGURE` (12 bones) max error **0.0006°**; `TEST-CESIUMMAN` (12 bones) max error **0.0006°**.
+- **Camera-aware 2D+3D IK Fitter ([fit_ik.py](../../spikes/s013-pose-retarget/fit_ik.py)):** Runs an 8-angle coarse-to-fine `root_yaw` search followed by damped Gauss-Newton with tight `spine[1]` bounds (`±15°`, so legs and torso rotate together instead of twisting the waist) and canonical VRM standing fallbacks for occluded arms. Tested on `HERO-TPOSE` (clean Y-up Mixamo T-pose male): `finalCost: 0.0517`, `rootYawRad: 1.8021`, `spine: [11.3, -12.4, 3.8]`, `head: [5.2, +40.6, 0.0]`.
+- **Closed-loop `--compare ... auto` (`shot-10.png` `person[1]` vs. `repro-smith-matrix.png` `person[0]`):** **mean dist = `0.135 th`**, **`PCK@0.15th = 90.0%`** across 10 high-confidence joints (`hip.R=0.020`, `wrist.R=0.030`, `eye.R=0.039`, `nose=0.043`, `elbow.R=0.062`, `shoulder=0.073`).
+- **2D `±yaw` mirror-twin ambiguity:** In 2D projection, `camera_yaw ± θ` produces the same `cos(θ)` shoulder foreshortening (`2.356 ± 0.65 rad`). When monocular RTMW3D shoulder `z` flips sign on dark/occluded clothing, 2D+3D IK can pick the mirror-twin yaw; `T-068` should disambiguate using arm/hand occlusion or an optional SMPL/VLM check.
+- **Closed-loop pose-diff requirement (`T-068`):** Extract the same Canonical Pose JSON on both reference and generated render, compute actionable angular deltas (`rootYawDeltaDeg`, `headYawDeltaDeg`, limb deltas) instead of passive 2D point distances alone, disambiguate `±yaw` mirror twins via limb occlusion or an optional SMPL/VLM check, and iterate `apply → render → re-extract → diff` until angular deltas are `< 5°`.
+- **Hands-free `f-048.png` (`closed_loop.py`):** On `HERO-TPOSE` with viewport-matched camera framing, `headClipped: false` (`headTopFracRag: 0.193`), `scaleRatio: 0.979`, `screenCenterErr: 0.01`, `sw/th`: `0.492` (ref) vs. `0.508` (Ragatta), `meanDistTh: 0.1538`, `PCK@0.15th: 75.0%`.

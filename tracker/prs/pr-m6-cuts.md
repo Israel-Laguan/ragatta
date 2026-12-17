@@ -17,3 +17,5 @@ Extend core cut evaluation, placement edits and the API service over the existin
 ## Acceptance and limits
 
 Check old manifests, two cuts sharing placements, independent samples, path conflicts and invalid timestamps. A failed batch must leave every placement unchanged and a successful batch must undo once. Preserve existing precedence. Defer shared paths and camera tracking to m6-motion.
+
+In `B-020`, cover the S-011 `AGENT-3SHOT` anchor-vs-path conflict (where a cut's placement transform override conflicts with `placement_path`, while group composition still applies afterward).

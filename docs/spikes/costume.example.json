@@ -1,10 +1,31 @@
 {
-  "skeleton": "studio-v1",
-  "skinned": {"body":"base", "face":"face-a", "top":"jacket", "bottom":"jeans"},
-  "materials": {"skin":"skin-a", "fabric":"navy"},
+  "$comment": "Illustrative S-015 costume assembly; all material values use #RRGGBB colors (hair tints the rigid hair-short socket).",
+  "skeleton": "mpfb-game-engine-v1",
+  "assemblyMode": "rebind_skinned_gltf",
+  "skinned": {
+    "body": "mpfb-base-body",
+    "face": "mpfb-face-a",
+    "top": "mpfb-jacket-a",
+    "bottom": "mpfb-jeans-a"
+  },
+  "materials": {
+    "skin": "#e0b899",
+    "hair": "#2b2118",
+    "top": "#1b2a4a",
+    "bottom": "#263238"
+  },
   "sockets": [
-    {"joint":"head", "asset":"hair-short", "offsetM":[0,0.1,0]},
-    {"joint":"head", "asset":"glasses", "offsetM":[0,0.04,0.09]},
-    {"joint":"hand.R", "asset":"baton", "offsetM":[0,0.02,0]}
-  ]
+    { "joint": "head", "assetId": "hair-short", "offsetM": [0.0, 0.10, 0.0], "rotDeg": [0, 0, 0] },
+    { "joint": "head", "assetId": "glasses", "offsetM": [0.0, 0.04, 0.09], "rotDeg": [0, 0, 0] },
+    { "joint": "hand.R", "assetId": "baton", "offsetM": [0.0, 0.02, 0.0], "rotDeg": [0, 0, 0] }
+  ],
+  "provenance": {
+    "mpfb-base-body": { "author": "MakeHuman / MPFB2", "sourceUrl": "https://static.makehumancommunity.org/mpfb.html", "version": "2.0", "license": "CC0-1.0" },
+    "mpfb-face-a": { "author": "MakeHuman / MPFB2", "sourceUrl": "https://static.makehumancommunity.org/mpfb.html", "version": "2.0", "license": "CC0-1.0" },
+    "mpfb-jacket-a": { "author": "TBD (community asset)", "sourceUrl": "TBD", "version": "TBD", "license": "PENDING-VERIFICATION" },
+    "mpfb-jeans-a": { "author": "TBD (community asset)", "sourceUrl": "TBD", "version": "TBD", "license": "PENDING-VERIFICATION" },
+    "hair-short": { "author": "TBD (community asset)", "sourceUrl": "TBD", "version": "TBD", "license": "PENDING-VERIFICATION" },
+    "glasses": { "author": "TBD (community asset)", "sourceUrl": "TBD", "version": "TBD", "license": "PENDING-VERIFICATION" },
+    "baton": { "author": "TBD (community asset)", "sourceUrl": "TBD", "version": "TBD", "license": "PENDING-VERIFICATION" }
+  }
 }

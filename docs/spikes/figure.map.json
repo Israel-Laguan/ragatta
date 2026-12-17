@@ -1,4 +1,22 @@
 {
   "assetId": "TEST-RIGGEDFIGURE",
-  "nodes": {"shoulder.R":"arm_joint_R_1", "elbow.R":"arm_joint_R_2", "wrist.R":"arm_joint_R_3"}
+  "boneMap": {
+    "pelvis": "torso_joint_1",
+    "spine": "torso_joint_2",
+    "chest": "torso_joint_3",
+    "neck": "neck_joint_1",
+    "head": "neck_joint_2",
+    "upper_arm.L": "arm_joint_L_1",
+    "forearm.L": "arm_joint_L_2",
+    "hand.L": "arm_joint_L_3",
+    "upper_arm.R": { "node": "arm_joint_R_1", "sign": [-1, 1, 1], "axes": [0, 1, 2] },
+    "forearm.R": { "node": "arm_joint_R_2", "sign": [-1, 1, 1], "axes": [0, 1, 2] },
+    "hand.R": "arm_joint_R_3",
+    "thigh.L": { "node": "leg_joint_L_1", "sign": [-1, 1, 1], "axes": [0, 1, 2] },
+    "shin.L": { "node": "leg_joint_L_2", "sign": [-1, 1, 1], "axes": [0, 1, 2] },
+    "foot.L": "leg_joint_L_3",
+    "thigh.R": { "node": "leg_joint_R_1", "sign": [-1, 1, 1], "axes": [0, 1, 2] },
+    "shin.R": { "node": "leg_joint_R_2", "sign": [-1, 1, 1], "axes": [0, 1, 2] },
+    "foot.R": "leg_joint_R_3"
+  }
 }

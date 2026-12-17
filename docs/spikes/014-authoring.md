@@ -42,3 +42,32 @@ to check evaluated frames 0, 12 and 23 without a renderer.
 - Apply [calibrated poses](013-pose.md) to [modular actors](015-characters.md).
   For T-063 derive jitter from the seed and stable placement ID so reordering
   a crowd cannot reshuffle it. Keep authored overrides above procedural defaults.
+
+
+## Proposed JSON contracts for open M6 gaps
+
+- **F-023 (static cut light override on `CutAnchor.lights`):**
+  ```json
+  "lights": { "key": { "intensity": 1.0, "colorHex": "#ffd8b0" } }
+  ```
+- **T-056 (placement `facing`):**
+  ```json
+  "facing": { "target": "partner", "axis": "+Z", "lockUp": true }
+  ```
+- **T-057 (placement/cut `sockets`):**
+  ```json
+  "sockets": [{ "joint": "hand.R", "assetId": "PROP-BATON", "offsetM": [0, 0.02, 0], "rotDeg": [0, 0, 0] }]
+  ```
+- **T-062 (`lookAt` and `aimAt`):**
+  ```json
+  "lookAt": { "target": [1.0, 1.6, 0.0], "joints": ["neck", "head"], "weight": 0.8 },
+  "aimAt": { "joint": "hand.R", "target": "partner:chest", "axis": "+Z" }
+  ```
+- **T-063 (`poseVariation` seeded jitter):**
+  ```json
+  "poseVariation": { "seed": 42, "maxDeg": 4.0, "joints": ["spine", "neck", "upper_arm.L"] }
+  ```
+- **T-066 (`billboard` FX beat):**
+  ```json
+  { "kind": "billboard", "id": "flash", "texture": "fx/muzzle.png", "origin": [0.5, 1.2, 0.2], "sizeM": 0.6, "startFrame": 10, "endFrame": 12 }
+  ```

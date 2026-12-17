@@ -1658,7 +1658,10 @@
       "milestone": "M-006",
       "notes": [
         "S-011 retro: rig-local Euler degrees break across Mixamo/SUIT/female rigs. Evaluate MMPose / RTMPose (arXiv:2303.07399) / RTMW / RTMPose3D (multi-person, whole-body body+hands+feet+face, 3D keypoints) and SMPL/4D-Humans as a canonical JSON pose language that scripts can read/compute and retarget onto any calibrated glTF rig, plus image-to-3D-pose extraction from reference frames.",
-        "2026-12-16: docs/spikes/013-pose.md compares extractors and maps both fixture arm chains. CesiumMan needs calibration. Conversion tracked in T-068."
+        "2026-12-16: docs/spikes/013-pose.md compares extractors and maps both fixture arm chains. CesiumMan needs calibration. Conversion tracked in T-068.",
+        "2026-12-17: Deepened with full-body CanonicalPoseV1, full RiggedFigure/CesiumMan boneMaps, and spikes/s013-pose-retarget/retarget.py --verify (<0.002 deg error on 11 bones for both rigs).",
+        "2026-12-17: Ran real RTMW3D (rtmlib.Wholebody3d) on 4 Matrix shots (~2.0-3.4s CPU), upgraded canonical pose to VRM 1.0 humanoid rotations, and rendered shot-10 Smith pose in ragatta-cli photo.",
+        "2026-12-17: Correction: retarget.py --verify checks 12 bones per rig (max error 0.0006 deg)."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-17"
@@ -1720,7 +1723,8 @@
       "notes": [
         "Design the domain vocabulary and JSON contracts for three layered languages first, then expose them cleanly via MCP: (1) Editor language: sessions, scenes, asset library, instantiation/placements, groups, cuts, renders/comparisons; (2) Theater language: camera framing/tracking, illumination, lookAt/aimAt/facing, props & bone sockets, blocking postures, beats; (3) Human pose language: canonical 3D poses (S-013: MMPose/RTMPose3D/SMPL), pose variations, seeded randomness/jitter, procedural & clip-layered poses. Links S-013, T-055..T-065, F-023..F-034.",
         "2026-12-15: Anchored on photo/storyboard cut composition as the primary focus: moving grouped assets together, re-posing/repositioning characters per cut, changing camera and illumination per cut, and layering 2D FX sprites (T-066).",
-        "2026-12-16: docs/spikes/014-authoring.md and storyboard core test verify two shots, group placement, pose isolation and beat lighting. Static cut lighting remains F-023."
+        "2026-12-16: docs/spikes/014-authoring.md and storyboard core test verify two shots, group placement, pose isolation and beat lighting. Static cut lighting remains F-023.",
+        "2026-12-17: Added per-cut transform override to storyboard.example.json + storyboard.rs test and proposed JSON contracts for F-023, T-056, T-057, T-062, T-063, T-066."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-17"
@@ -1733,7 +1737,9 @@
       "milestone": "M-006",
       "notes": [
         "S-011 retro: eliminate per-rig pose hacks (FEMALE_POSES, SUIT boneMap signs) and single-texture material limits (SUIT business_suit_man) by standardizing on 1-2 glTF base meshes sharing one canonical skeleton with modular skinned/socketed slots (hair, top, bottom, eyewear, props) and separate material slots (skin, clothing). Favor permissive open-source / CC0 pipelines compatible with Bevy glTF skinning.",
-        "2026-12-16: docs/spikes/015-characters.md recommends one MPFB skeleton with separate slots. T-069 covers assembly and T-057 covers sockets."
+        "2026-12-16: docs/spikes/015-characters.md recommends one MPFB skeleton with separate slots. T-069 covers assembly and T-057 covers sockets.",
+        "2026-12-17: Inspected local Sketchfab packs and proved Option B SkinnedMesh rebinding + IBM validation and Option A slot visibility in crates/ragatta-runtime/tests/modular_skinning.rs.",
+        "2026-12-17: Tested real CC0-1.0 Quaternius GLBs (Cleric.glb, Monk.glb): 32/32 shared joints, 0.000000 max IBM diff, clean ragatta-cli render; single material confirms T-069 needs separate skin/clothing slots."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-17"
@@ -1769,10 +1775,15 @@
       "status": "backlog",
       "milestone": "M-006",
       "notes": [
-        "S-013 → S-012. Verify missing joints, twist limits, clip layering and persisted results after T-059 and T-065."
+        "S-013 → S-012. Verify missing joints, twist limits, clip layering and persisted results after T-059 and T-065.",
+        "2026-12-17: Use spikes/s013-pose-retarget/retarget.py and docs/spikes/013-pose.md as the reference retargeting math.",
+        "2026-12-17: Account for rig A-pose vs VRM T-pose bind offset (observed 45 deg arm droop in S-013 visual render).",
+        "2026-12-17: Use coarse-to-fine root_yaw + tight spine yaw (±15 deg) + canonical occluded-limb fallback (fit_ik.py); verified 90.0% PCK@0.15th on HERO-TPOSE.",
+        "2026-12-17: Extract Canonical Pose JSON on both ref and render, compute actionable angular deltas (rootYawDeltaDeg, headYawDeltaDeg, limb deltas), and disambiguate +/-yaw mirror twins via limb occlusion or SMPL/VLM.",
+        "2026-12-17: Clarification: 90.0% PCK@0.15th on shot-10 vs repro-smith-matrix; 75.0% PCK@0.15th on f-048.png HERO-TPOSE."
       ],
       "created": "2026-12-16",
-      "updated": "2026-12-16"
+      "updated": "2026-12-17"
     },
     {
       "id": "T-069",
@@ -1781,10 +1792,13 @@
       "status": "backlog",
       "milestone": "M-006",
       "notes": [
-        "S-015 → S-012. Validate bind compatibility, slot swaps and license provenance. Delegate rigid attachments to T-057."
+        "S-015 → S-012. Validate bind compatibility, slot swaps and license provenance. Delegate rigid attachments to T-057.",
+        "2026-12-17: Use crates/ragatta-runtime/tests/modular_skinning.rs rebind_skinned_mesh + IBM validation pattern.",
+        "2026-12-17: Prefer clean Y-up T-pose rigs (HERO-TPOSE / MPFB2) over SUIT (-90 deg Rig parent hack).",
+        "2026-12-17: Real CC0 Quaternius Cleric/Monk share 32/32 joints with 0.000000 IBM diff; require separate skin/hair/top/bottom material slots."
       ],
       "created": "2026-12-16",
-      "updated": "2026-12-16"
+      "updated": "2026-12-17"
     }
   ]
 }
