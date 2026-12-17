@@ -35,7 +35,8 @@ Estimates include tests, docs and mechanical changes. Each row owns its listed i
 | [Plan](pr-m6-sockets.md) | m6-sockets | T-057, T-062 | Planned after m6-poses, m6-preview. 19–28 files, 700–950 lines. Bundle if below 25 files. |
 | [Plan](pr-m6-fx.md) | m6-fx | T-066, B-021, B-015 (conditional) | Planned after m6-sockets. 16–24 files, 550–850 lines. Bundle before opening. |
 | [Plan](pr-m6-forest-retest.md) | m6-forest-retest | S-010 | Planned after m6-framing, m6-assets, m6-capture, m6-cuts. 5–10 files, 150–300 lines. Bundle before opening. |
-| [Plan](pr-m6-stress-retest.md) | m6-stress-retest | S-012 | Planned after m6-authoring, m6-sockets, m6-preview. 6–12 files, 200–350 lines. Bundle before opening. |
+| [Plan](pr-m6-characters.md) | m6-characters | T-068, T-069 | After m6-poses and m6-sockets. 30–45 files, 850–1,000 lines. |
+| [Plan](pr-m6-stress-retest.md) | m6-stress-retest | S-012 | Planned after m6-characters, m6-sockets, m6-preview. 6–12 files, 200–350 lines. Bundle before opening. |
 | [Plan](pr-m6-motion.md) | m6-motion | T-055, T-061 | Planned after m6-cuts, m6-framing. 15–23 files, 500–800 lines. Bundle before opening. |
 | [Plan](pr-m6-visual.md) | m6-visual | S-008, T-043, S-007, T-067 | Independent after #10. 26–31 files, 840–960 lines. |
 | [Plan](pr-m7-reactive.md) | m7-reactive | F-025, F-026 | After M-006 closes. 28–36 files, 850–1,000 lines. |

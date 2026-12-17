@@ -1529,7 +1529,8 @@
         "2026-12-15: Scenes and generator now live in spikes/s011-matrix-stress/.",
         "2026-12-15: Re-blocked against 4 film reference frames (crowd at the crossing, bump OTS, woman in red POV, frozen three-shot); compare in renders/matrix-ref (local). New authoring finding: placement_path beats apply after anchor overrides, so a cut's transform override is silently ignored for a placement that also has a path in that cut.",
         "2026-12-15: Updated scope: validate the 3-language MCP workflow (S-014) end-to-end once pose JSON (S-013), modular glTF characters (S-015), sockets (T-057), frame report (T-060), and lookAt/aimAt (T-062) land.",
-        "2026-12-16: PR #9 landed the stress fixes including B-019. The full retest remains blocked by the expanded workflow. Track any missing implementations separately after the spikes. B-015 has a guard test and remains unconfirmed."
+        "2026-12-16: PR #9 landed the stress fixes including B-019. The full retest remains blocked by the expanded workflow. Track any missing implementations separately after the spikes. B-015 has a guard test and remains unconfirmed.",
+        "2026-12-16: Blocked pending T-068 and T-069 plus T-057, T-060 and T-062. Require working MCP demonstrations before retest."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-16"
@@ -1653,10 +1654,11 @@
       "id": "S-013",
       "type": "spike",
       "title": "Canonical 3D pose JSON format and rig-independent retargeting (evaluate MMPose/RTMPose/RTMW/RTMPose3D and SMPL for scriptable poses and reference-to-pose extraction)",
-      "status": "backlog",
+      "status": "review",
       "milestone": "M-006",
       "notes": [
-        "S-011 retro: rig-local Euler degrees break across Mixamo/SUIT/female rigs. Evaluate MMPose / RTMPose (arXiv:2303.07399) / RTMW / RTMPose3D (multi-person, whole-body body+hands+feet+face, 3D keypoints) and SMPL/4D-Humans as a canonical JSON pose language that scripts can read/compute and retarget onto any calibrated glTF rig, plus image-to-3D-pose extraction from reference frames."
+        "S-011 retro: rig-local Euler degrees break across Mixamo/SUIT/female rigs. Evaluate MMPose / RTMPose (arXiv:2303.07399) / RTMW / RTMPose3D (multi-person, whole-body body+hands+feet+face, 3D keypoints) and SMPL/4D-Humans as a canonical JSON pose language that scripts can read/compute and retarget onto any calibrated glTF rig, plus image-to-3D-pose extraction from reference frames.",
+        "2026-12-16: docs/spikes/013-pose.md compares extractors and maps both fixture arm chains. CesiumMan needs calibration. Conversion tracked in T-068."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-16"
@@ -1713,11 +1715,12 @@
       "id": "S-014",
       "type": "spike",
       "title": "Design Ragatta's 3-language authoring model (Editor, Theater/Blocking, Human Pose) before codifying the MCP API",
-      "status": "backlog",
+      "status": "review",
       "milestone": "M-006",
       "notes": [
         "Design the domain vocabulary and JSON contracts for three layered languages first, then expose them cleanly via MCP: (1) Editor language: sessions, scenes, asset library, instantiation/placements, groups, cuts, renders/comparisons; (2) Theater language: camera framing/tracking, illumination, lookAt/aimAt/facing, props & bone sockets, blocking postures, beats; (3) Human pose language: canonical 3D poses (S-013: MMPose/RTMPose3D/SMPL), pose variations, seeded randomness/jitter, procedural & clip-layered poses. Links S-013, T-055..T-065, F-023..F-034.",
-        "2026-12-15: Anchored on photo/storyboard cut composition as the primary focus: moving grouped assets together, re-posing/repositioning characters per cut, changing camera and illumination per cut, and layering 2D FX sprites (T-066)."
+        "2026-12-15: Anchored on photo/storyboard cut composition as the primary focus: moving grouped assets together, re-posing/repositioning characters per cut, changing camera and illumination per cut, and layering 2D FX sprites (T-066).",
+        "2026-12-16: docs/spikes/014-authoring.md and storyboard core test verify two shots, group placement, pose isolation and beat lighting. Static cut lighting remains F-023."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-16"
@@ -1726,10 +1729,11 @@
       "id": "S-015",
       "type": "spike",
       "title": "Modular shared-skeleton glTF characters (swappable hair, clothes, face/skin, eyewear and props on one canonical rig; evaluate open-source MPFB2/MakeHuman CC0, VRM 1.0 humanoid spec, and Quaternius/KayKit)",
-      "status": "backlog",
+      "status": "review",
       "milestone": "M-006",
       "notes": [
-        "S-011 retro: eliminate per-rig pose hacks (FEMALE_POSES, SUIT boneMap signs) and single-texture material limits (SUIT business_suit_man) by standardizing on 1-2 glTF base meshes sharing one canonical skeleton with modular skinned/socketed slots (hair, top, bottom, eyewear, props) and separate material slots (skin, clothing). Favor permissive open-source / CC0 pipelines compatible with Bevy glTF skinning."
+        "S-011 retro: eliminate per-rig pose hacks (FEMALE_POSES, SUIT boneMap signs) and single-texture material limits (SUIT business_suit_man) by standardizing on 1-2 glTF base meshes sharing one canonical skeleton with modular skinned/socketed slots (hair, top, bottom, eyewear, props) and separate material slots (skin, clothing). Favor permissive open-source / CC0 pipelines compatible with Bevy glTF skinning.",
+        "2026-12-16: docs/spikes/015-characters.md recommends one MPFB skeleton with separate slots. T-069 covers assembly and T-057 covers sockets."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-16"
@@ -1754,6 +1758,30 @@
       "milestone": "M-006",
       "notes": [
         "2026-12-16: Add before the male_Run switch (smoke.rs ~line 395): PUT source_clip male_Walk without sample_time_sec, assert 200 and stored sampleTimeSec still 0.5. The pre-fix code (poses.rs) cleared it. Folded into m6-visual as a small follow-up."
+      ],
+      "created": "2026-12-16",
+      "updated": "2026-12-16"
+    },
+    {
+      "id": "T-068",
+      "type": "task",
+      "title": "Convert canonical joint JSON to calibrated named poses on two glTF rigs through MCP",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "S-013 → S-012. Verify missing joints, twist limits, clip layering and persisted results after T-059 and T-065."
+      ],
+      "created": "2026-12-16",
+      "updated": "2026-12-16"
+    },
+    {
+      "id": "T-069",
+      "type": "task",
+      "title": "Assemble shared-skeleton glTF characters with interchangeable skinned and material slots via MCP",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "S-015 → S-012. Validate bind compatibility, slot swaps and license provenance. Delegate rigid attachments to T-057."
       ],
       "created": "2026-12-16",
       "updated": "2026-12-16"

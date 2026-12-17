@@ -1,0 +1,4 @@
+{
+  "assetId": "TEST-RIGGEDFIGURE",
+  "nodes": {"shoulder.R":"arm_joint_R_1", "elbow.R":"arm_joint_R_2", "wrist.R":"arm_joint_R_3"}
+}
