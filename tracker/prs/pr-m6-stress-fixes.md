@@ -1,4 +1,4 @@
-# PR plan: m6-stress-fixes (implemented on `s-009-yaml-scenes`, no PR yet)
+# PR plan: m6-stress-fixes (merged as PR #9 from `s-009-yaml-scenes`)
 
 Fix what the S-011 "woman in red" stress test found (`docs/spikes/011-json-packs-crowds-stress.md`), so JSON scenes with asset packs,
 crowds, poses and props work without the generator's workarounds, and so the whole edit loop can be done through MCP. When both parts are
@@ -70,7 +70,7 @@ Part B is below the 25-file floor. If it stays there, fold in the next small M-0
 - **T-048** also allows `$comment` on `AssetDef` and writes it back on save.
 - **T-052** is session-only (no library writer exists). B-019's values live in `gen_scenes.py` (`FEMALE_POSES`), found with `upsert_pose` + `set_cut_override` + `render_sequence` over `--mcp-stdio`.
 - **B-018** needs `activeTags` in the scene JSON; no API tool edits it yet.
-- Items are in `review`, not `done`, because no PR is open.
+- Items are `done` (PR #9 merged). Open follow-ups: `T-067` (in `pr-m6-visual.md`) and `B-015` (needs a repro).
 
 ## Gates before build or commit
 

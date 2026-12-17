@@ -22,6 +22,7 @@ Branch: off `main` after PR #8 (`m5-scene-groups`) merges. That branch currently
 | 1 | S-008 | Review UX pain points, choose low-risk polish, write prioritized follow-up list | `docs/spikes/008-ux-ui-improvements.md`, `docs/app.md`, `app/tests/panels.rs`, small `app/src/{dock,hud,outliner,inspector_multi}.rs` edits | ~6–8 | ~180–250 | No new egui/Bevy dependency without approval | Incremental |
 | 2 | T-043 | Depth-tested axes/grid, real loader blur, dock/HUD look pass | `app/Cargo.toml`, `Cargo.lock`, new `app/src/{viewport_helpers.rs,shaders/loader_blur.wgsl}`, `app/src/{viewport.rs,hud.rs,dock.rs,shell.rs,main.rs}`, `docs/app.md`, `app/tests/panels.rs` | ~12–15 | ~450–550 | Owner approves `bevy_gizmos` feature and post-process shader | Full Bevy rebuild ~5 GB; check `df -h /` |
 | 3 | S-007 | Measure pipeline compilation and safe Bevy feature trims; record decision | `docs/spikes/007-further-optimization.md`, `runtime/Cargo.toml`, `app/Cargo.toml`, `Cargo.lock`, `.github/workflows/ci.yml` only if a benchmark job is approved, `docs/architecture.md` | ~5–7 | ~120–180 | No custom renderer prototype; no CI minutes without approval | Rebuild already paid by T-043; measure after it lands |
+| 4 | T-067 | Regression case for an unchanged `source_clip` on `upsert_pose` | `crates/ragatta-api/tests/smoke.rs` | ~1 | ~10 | — | Incremental |
 
 `S-008` first defines the small polish set so `T-043` can implement it in one pass. `T-043` is the main code change. `S-007` runs last, measuring the feature set after the new gizmo/post-process work is in place.
 
@@ -32,6 +33,8 @@ Branch: off `main` after PR #8 (`m5-scene-groups`) merges. That branch currently
 | Item-specific code, tests and docs (shared files counted once) | ~21–26 | ~750–850 |
 | Mechanical: `items.json`, `BOARD.md`, `prs/README.md`, this plan file | 4 | ~80–100 |
 | **Total** | **~25–30** | **~830–950** |
+
+`T-067` (one smoke-test case from the PR #9 review: resending an unchanged `source_clip` on `upsert_pose` keeps `sampleTimeSec`) is folded in as a ~1-file, ~10-line item in `crates/ragatta-api/tests/smoke.rs`; it counts toward the lower bound and needs no gate.
 
 The lower bound is deliberately at 25. If the implementation turns out to touch fewer than 25 files, fold in the smallest approved `S-008` follow-up that already has a Diff, rather than opening a small PR. If the look pass expands past 1000 lines, cut the optional polish items first and record them as tracker follow-ups.
 
@@ -55,6 +58,7 @@ The lower bound is deliberately at 25. If the implementation turns out to touch 
 ## Out of scope
 
 - `T-027` (own renderer) and any custom wgpu/gltf renderer implementation, browser/Three.js integration, or replacing Bevy.
+- Any other `m6-stress-fixes` follow-up (it is merged): reordered-glTF clip handles under a warm engine, tag size when a clip animates the joint scale, `root_offset` under an animated `sourceNode`.
 - Full `S-008` Phase 2/3 features: transform gizmos, snap/align tools, asset thumbnails, drag-and-drop import, templates, layers, HDRI, saved preferences/themes, multi-viewport splits.
 - YAML scenes (`S-009`), sessions (`F-021`/`F-022`), AI API coverage (`F-023`/`F-024`), session-watch E2E (`T-046`) and `B-012`; `S-006` is already complete.
 - M-007 work: OperationStatus, `can_*` gates, bus subscribers, per-SideEffect projection, pressure UI, recovery menu, watchdog overlay.
