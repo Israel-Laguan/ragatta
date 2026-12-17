@@ -14,4 +14,4 @@ Use the same evaluated camera and frame in runtime projection, MCP reporting and
 
 Check centered, clipped, hidden and overlapping fixtures plus a missing bone. Match overlay bounds to report coordinates. Verify the default capture hash is unchanged. Exclude camera movement and pose authoring.
 
-Include `headClipped` (top-of-head margin) and torso height fraction in `T-060`'s frame report so automated pose/framing loops can verify framing directly.
+Include boolean `headClipped`, numeric `headTopMargin`, and torso height fraction in `T-060`'s frame report, and add a fixture check for them so automated pose/framing loops can verify framing directly.

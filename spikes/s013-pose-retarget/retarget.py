@@ -233,12 +233,11 @@ def rtmw3d_to_canonical(person: dict, min_conf: float = 0.45) -> dict:
     def ok(*indices):
         return all(scores[i] >= min_conf for i in indices)
 
-    # Torso & facing (use full shoulder depth delta so angled torsos are captured)
+    # Torso & facing (use pt() so facing_deg and unyaw share the same depth scale)
     facing_deg = 0.0
     if ok(5, 6, 11, 12):
-        sh_dx = (kpts[5][0] - kpts[6][0]) * scale_xy
-        sh_dz = -(kpts[5][2] - kpts[6][2])
-        facing_deg = round(math.degrees(math.atan2(-sh_dz, sh_dx)), 2)
+        sh_vec = vec_sub(pt(5), pt(6))
+        facing_deg = round(math.degrees(math.atan2(-sh_vec[2], sh_vec[0])), 2)
 
     # Rotate world points into subject-facing frame (-facing_deg around Y)
     unyaw = euler_xyz_deg_to_quat([0.0, -facing_deg, 0.0])
@@ -248,7 +247,8 @@ def rtmw3d_to_canonical(person: dict, min_conf: float = 0.45) -> dict:
 
     bones = {}
     q_spine = (0.0, 0.0, 0.0, 1.0)
-    if ok(5, 6, 11, 12) and scores[11] >= 0.65 and scores[12] >= 0.65:
+    hip_thr = max(min_conf, 0.65)
+    if ok(5, 6, 11, 12) and scores[11] >= hip_thr and scores[12] >= hip_thr:
         pelvis_c = vec_scale(vec_add(spt(11), spt(12)), 0.5)
         sh_c = vec_scale(vec_add(spt(5), spt(6)), 0.5)
         torso_dir = vec_norm(vec_sub(sh_c, pelvis_c))
@@ -259,8 +259,8 @@ def rtmw3d_to_canonical(person: dict, min_conf: float = 0.45) -> dict:
         ear_mid = vec_scale(vec_add(spt(3), spt(4)), 0.5)
         head_fwd = vec_norm(vec_sub(spt(0), ear_mid))
         head_fwd_local = quat_rotate(quat_conj(q_spine), head_fwd)
-        # Compute yaw from XZ (+Y right-handed), and pitch from eyes-to-ears so level gaze ~ 0 deg
-        yaw_rad = math.atan2(-head_fwd_local[0], max(1e-4, head_fwd_local[2]))
+        # Compute full-range yaw from XZ (+Y right-handed), and pitch from eyes-to-ears
+        yaw_rad = math.atan2(-head_fwd_local[0], head_fwd_local[2])
         if ok(1, 2):
             eye_mid = vec_scale(vec_add(spt(1), spt(2)), 0.5)
             eye_vec = vec_norm(vec_sub(eye_mid, ear_mid))
@@ -382,10 +382,6 @@ def load_glb_skeleton(glb_path: Path, reset_to_bind_pose: bool = True):
     skin = gltf["skins"][0]
     joints = skin["joints"]
     joint_set = set(joints)
-    acc = gltf["accessors"][skin["inverseBindMatrices"]]
-    bv = gltf["bufferViews"][acc["bufferView"]]
-    offset = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
-    ibms = [list(struct.unpack_from("<16f", bin_data, offset + i * 64)) for i in range(len(joints))]
 
     def raw_global(idx):
         m = node_local_mat(idx)
@@ -404,6 +400,13 @@ def load_glb_skeleton(glb_path: Path, reset_to_bind_pose: bool = True):
 
     bind_globals = {}
     if reset_to_bind_pose:
+        if "inverseBindMatrices" in skin:
+            acc = gltf["accessors"][skin["inverseBindMatrices"]]
+            bv = gltf["bufferViews"][acc["bufferView"]]
+            offset = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+            ibms = [list(struct.unpack_from("<16f", bin_data, offset + i * 64)) for i in range(len(joints))]
+        else:
+            ibms = [mat4_identity() for _ in joints]
         for j, ibm in zip(joints, ibms):
             root = root_of(j)
             frame = raw_global(parents[root]) if root in parents else mat4_identity()
@@ -434,6 +437,7 @@ def load_glb_skeleton(glb_path: Path, reset_to_bind_pose: bool = True):
         "name_to_idx": name_to_idx,
         "bind_globals": bind_globals,
         "bind_locals": bind_locals,
+        "node_local_mat": node_local_mat,
         "resolved_global": resolved_global,
     }
 
@@ -480,8 +484,13 @@ def canonical_to_named_pose(skel, bone_map, canonical_pose):
         local_rot = euler_xyz_deg_to_quat(bones_deg.get(vrm_bone, [0.0, 0.0, 0.0]))
         vrm_world_rots[vrm_bone] = quat_norm(quat_mul(p_rot, local_rot))
 
-    cur_globals = dict(skel["bind_globals"])
+    cur_locals = dict(skel["bind_locals"])
     overrides = {}
+
+    def current_global(idx):
+        m = cur_locals[idx] if idx in cur_locals else skel["node_local_mat"](idx)
+        p = skel["parents"].get(idx)
+        return mat4_mul(current_global(p), m) if p is not None else m
 
     for vrm_bone, _ in VRM_HIERARCHY:
         if vrm_bone not in bones_deg:
@@ -500,7 +509,7 @@ def canonical_to_named_pose(skel, bone_map, canonical_pose):
         desired_world_q = quat_norm(quat_mul(vrm_world_q, quat_mul(q_tpose_from_bind, bind_world_q)))
 
         p_idx = skel["parents"].get(j_idx)
-        p_mat = cur_globals[p_idx] if p_idx in cur_globals else (skel["resolved_global"](p_idx) if p_idx is not None else mat4_identity())
+        p_mat = current_global(p_idx) if p_idx is not None else mat4_identity()
         parent_world_q = mat4_to_quat(p_mat)
 
         desired_local_q = quat_norm(quat_mul(quat_conj(parent_world_q), desired_world_q))
@@ -512,15 +521,13 @@ def canonical_to_named_pose(skel, bone_map, canonical_pose):
 
         new_local_rot = quat_mul(base_local_q, euler_xyz_deg_to_quat(node_deg))
         bl = skel["bind_locals"][j_idx]
-        new_local_mat = mat4_from_trs((bl[12], bl[13], bl[14]), new_local_rot, (1.0, 1.0, 1.0))
-        cur_globals[j_idx] = mat4_mul(p_mat, new_local_mat)
+        cur_locals[j_idx] = mat4_from_trs((bl[12], bl[13], bl[14]), new_local_rot, (1.0, 1.0, 1.0))
 
     return overrides
 
 
-def verify_rig(glb_path: Path, map_path: Path, canonical_pose: dict, reset_to_bind_pose: bool = True):
+def verify_rig(glb_path: Path, bone_map: dict, canonical_pose: dict, reset_to_bind_pose: bool = True):
     skel = load_glb_skeleton(glb_path, reset_to_bind_pose=reset_to_bind_pose)
-    bone_map = json.loads(map_path.read_text())["boneMap"]
     overrides = canonical_to_named_pose(skel, bone_map, canonical_pose)
 
     # Compute expected VRM world rotations
@@ -530,8 +537,14 @@ def verify_rig(glb_path: Path, map_path: Path, canonical_pose: dict, reset_to_bi
         local_rot = euler_xyz_deg_to_quat(canonical_pose["bones"].get(vrm_bone, [0.0, 0.0, 0.0]))
         vrm_world_rots[vrm_bone] = quat_norm(quat_mul(p_rot, local_rot))
 
-    # Forward kinematics using exact Ragatta runtime rules
-    cur_globals = dict(skel["bind_globals"])
+    # Forward kinematics using exact Ragatta runtime rules and full hierarchy propagation
+    cur_locals = dict(skel["bind_locals"])
+
+    def current_global(idx):
+        m = cur_locals[idx] if idx in cur_locals else skel["node_local_mat"](idx)
+        p = skel["parents"].get(idx)
+        return mat4_mul(current_global(p), m) if p is not None else m
+
     errors = []
     for vrm_bone, _ in VRM_HIERARCHY:
         rag_bone = VRM_TO_RAGATTA.get(vrm_bone)
@@ -542,12 +555,9 @@ def verify_rig(glb_path: Path, map_path: Path, canonical_pose: dict, reset_to_bi
         node_deg = apply_bone_target(overrides[rag_bone], axes, sign)
         bl = skel["bind_locals"][j_idx]
         new_local_rot = quat_mul(mat4_to_quat(bl), euler_xyz_deg_to_quat(node_deg))
-        new_local_mat = mat4_from_trs((bl[12], bl[13], bl[14]), new_local_rot, (1.0, 1.0, 1.0))
-        p_idx = skel["parents"].get(j_idx)
-        p_mat = cur_globals[p_idx] if p_idx in cur_globals else (skel["resolved_global"](p_idx) if p_idx is not None else mat4_identity())
-        cur_globals[j_idx] = mat4_mul(p_mat, new_local_mat)
+        cur_locals[j_idx] = mat4_from_trs((bl[12], bl[13], bl[14]), new_local_rot, (1.0, 1.0, 1.0))
 
-        actual_world_q = mat4_to_quat(cur_globals[j_idx])
+        actual_world_q = mat4_to_quat(current_global(j_idx))
         q_tpose_from_bind = rig_tpose_offset(skel, j_idx, vrm_bone)
         expected_world_q = quat_norm(quat_mul(vrm_world_rots[vrm_bone], quat_mul(q_tpose_from_bind, mat4_to_quat(skel["bind_globals"][j_idx]))))
         dot = abs(sum(a * b for a, b in zip(actual_world_q, expected_world_q)))
@@ -613,8 +623,9 @@ def main():
             thr = 0.35 if idx >= 13 else 0.45
             if ref_p["scores"][idx] >= thr and rag_p["scores"][idx] >= thr:
                 dists.append(math.hypot(r2[idx][0] - g2[idx][0], r2[idx][1] - g2[idx][1]))
-        mean_d = round(sum(dists) / max(1, len(dists)), 4)
-        pck = round(sum(1 for d in dists if d <= 0.15) / max(1, len(dists)) * 100.0, 1)
+        mean_d = round(sum(dists) / len(dists), 4) if dists else None
+        pck = round(sum(1 for d in dists if d <= 0.15) / len(dists) * 100.0, 1) if dists else None
+        facing_delta = ((ref_c["facingDeg"] - rag_c["facingDeg"] + 180.0) % 360.0) - 180.0
 
         def vp_info(doc, p):
             w = max(1.0, float(doc.get("width", 960)))
@@ -634,9 +645,10 @@ def main():
         out = {
             "refPerson": ref_p["personIndex"],
             "ragPerson": rag_p["personIndex"],
-            "facingDeltaDeg": round(ref_c["facingDeg"] - rag_c["facingDeg"], 2),
+            "facingDeltaDeg": round(facing_delta, 2),
             "swToThRef": round(r_sw_th, 3),
             "swToThRag": round(g_sw_th, 3),
+            "measuredJoints": len(dists),
             "meanDistTh": mean_d,
             "pck015Th": pck,
             "viewport": {
@@ -690,9 +702,12 @@ def main():
             if rc >= thr and gc >= thr:
                 dists.append(d)
             print(f"{name:12s} ({rx:+.2f}, {ry:+.2f})     ({gx:+.2f}, {gy:+.2f})     {d:10.3f} {rc:8.2f} {gc:8.2f}")
-        mean_d = sum(dists) / max(1, len(dists))
-        pck = sum(1 for d in dists if d <= 0.15) / max(1, len(dists)) * 100.0
-        print(f"\nHigh-conf joints ({len(dists)}): mean dist = {mean_d:.3f} th | PCK@0.15th = {pck:.1f}%")
+        if dists:
+            mean_d = sum(dists) / len(dists)
+            pck = sum(1 for d in dists if d <= 0.15) / len(dists) * 100.0
+            print(f"\nHigh-conf joints ({len(dists)}): mean dist = {mean_d:.3f} th | PCK@0.15th = {pck:.1f}%")
+        else:
+            print("\nHigh-conf joints (0): mean dist = N/A | PCK@0.15th = N/A")
         return
 
     if args.from_rtmw3d:
@@ -713,9 +728,7 @@ def main():
         skel = load_glb_skeleton(glb_path, reset_to_bind_pose=reset_to_bind)
         overrides = canonical_to_named_pose(skel, bone_map, canonical)
         if args.verify:
-            tmp_map = Path("/tmp/s013_tmp_map.json")
-            tmp_map.write_text(json.dumps({"boneMap": bone_map}))
-            _, errors = verify_rig(glb_path, tmp_map, canonical, reset_to_bind_pose=reset_to_bind)
+            _, errors = verify_rig(glb_path, bone_map, canonical, reset_to_bind_pose=reset_to_bind)
             max_err = max((e for _, e in errors), default=0.0)
             print(f"=== {args.asset_id} (resetToBindPose={reset_to_bind}, {len(overrides)} bones, max_err={max_err:.4f} deg) ===")
             if max_err > 1.0:
@@ -731,7 +744,8 @@ def main():
     if args.verify:
         max_err = 0.0
         for label, glb_path, map_path in rigs:
-            overrides, errors = verify_rig(glb_path, map_path, canonical)
+            bone_map = json.loads(map_path.read_text())["boneMap"]
+            overrides, errors = verify_rig(glb_path, bone_map, canonical)
             print(f"=== {label} ({len(overrides)} bones) ===")
             for bone, err in errors:
                 print(f"  {bone:12s}  err={err:.4f} deg  override={overrides[bone]}")

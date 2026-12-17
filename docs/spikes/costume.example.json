@@ -1,4 +1,5 @@
 {
+  "$comment": "Illustrative S-015 costume assembly; all material values use #RRGGBB colors (hair tints the rigid hair-short socket).",
   "skeleton": "mpfb-game-engine-v1",
   "assemblyMode": "rebind_skinned_gltf",
   "skinned": {
@@ -8,22 +9,23 @@
     "bottom": "mpfb-jeans-a"
   },
   "materials": {
-    "skin": "skin-a",
+    "skin": "#e0b899",
     "hair": "#2b2118",
     "top": "#1b2a4a",
     "bottom": "#263238"
   },
   "sockets": [
-    { "joint": "head", "asset": "hair-short", "offsetM": [0.0, 0.10, 0.0] },
-    { "joint": "head", "asset": "glasses", "offsetM": [0.0, 0.04, 0.09] },
-    { "joint": "hand.R", "asset": "baton", "offsetM": [0.0, 0.02, 0.0] }
+    { "joint": "head", "assetId": "hair-short", "offsetM": [0.0, 0.10, 0.0], "rotDeg": [0, 0, 0] },
+    { "joint": "head", "assetId": "glasses", "offsetM": [0.0, 0.04, 0.09], "rotDeg": [0, 0, 0] },
+    { "joint": "hand.R", "assetId": "baton", "offsetM": [0.0, 0.02, 0.0], "rotDeg": [0, 0, 0] }
   ],
   "provenance": {
-    "mpfb-base-body": {
-      "author": "MakeHuman / MPFB2",
-      "sourceUrl": "https://static.makehumancommunity.org/mpfb.html",
-      "version": "2.0",
-      "license": "CC0-1.0"
-    }
+    "mpfb-base-body": { "author": "MakeHuman / MPFB2", "sourceUrl": "https://static.makehumancommunity.org/mpfb.html", "version": "2.0", "license": "CC0-1.0" },
+    "mpfb-face-a": { "author": "MakeHuman / MPFB2", "sourceUrl": "https://static.makehumancommunity.org/mpfb.html", "version": "2.0", "license": "CC0-1.0" },
+    "mpfb-jacket-a": { "author": "MakeHuman / MPFB2", "sourceUrl": "https://static.makehumancommunity.org/mpfb.html", "version": "2.0", "license": "CC0-1.0" },
+    "mpfb-jeans-a": { "author": "MakeHuman / MPFB2", "sourceUrl": "https://static.makehumancommunity.org/mpfb.html", "version": "2.0", "license": "CC0-1.0" },
+    "hair-short": { "author": "MakeHuman / MPFB2", "sourceUrl": "https://static.makehumancommunity.org/mpfb.html", "version": "2.0", "license": "CC0-1.0" },
+    "glasses": { "author": "MakeHuman / MPFB2", "sourceUrl": "https://static.makehumancommunity.org/mpfb.html", "version": "2.0", "license": "CC0-1.0" },
+    "baton": { "author": "MakeHuman / MPFB2", "sourceUrl": "https://static.makehumancommunity.org/mpfb.html", "version": "2.0", "license": "CC0-1.0" }
   }
 }

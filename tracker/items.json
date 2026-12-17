@@ -1660,7 +1660,8 @@
         "S-011 retro: rig-local Euler degrees break across Mixamo/SUIT/female rigs. Evaluate MMPose / RTMPose (arXiv:2303.07399) / RTMW / RTMPose3D (multi-person, whole-body body+hands+feet+face, 3D keypoints) and SMPL/4D-Humans as a canonical JSON pose language that scripts can read/compute and retarget onto any calibrated glTF rig, plus image-to-3D-pose extraction from reference frames.",
         "2026-12-16: docs/spikes/013-pose.md compares extractors and maps both fixture arm chains. CesiumMan needs calibration. Conversion tracked in T-068.",
         "2026-12-17: Deepened with full-body CanonicalPoseV1, full RiggedFigure/CesiumMan boneMaps, and spikes/s013-pose-retarget/retarget.py --verify (<0.002 deg error on 11 bones for both rigs).",
-        "2026-12-17: Ran real RTMW3D (rtmlib.Wholebody3d) on 4 Matrix shots (~2.0-3.4s CPU), upgraded canonical pose to VRM 1.0 humanoid rotations, and rendered shot-10 Smith pose in ragatta-cli photo."
+        "2026-12-17: Ran real RTMW3D (rtmlib.Wholebody3d) on 4 Matrix shots (~2.0-3.4s CPU), upgraded canonical pose to VRM 1.0 humanoid rotations, and rendered shot-10 Smith pose in ragatta-cli photo.",
+        "2026-12-17: Correction: retarget.py --verify checks 12 bones per rig (max error 0.0006 deg)."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-17"
@@ -1778,7 +1779,8 @@
         "2026-12-17: Use spikes/s013-pose-retarget/retarget.py and docs/spikes/013-pose.md as the reference retargeting math.",
         "2026-12-17: Account for rig A-pose vs VRM T-pose bind offset (observed 45 deg arm droop in S-013 visual render).",
         "2026-12-17: Use coarse-to-fine root_yaw + tight spine yaw (±15 deg) + canonical occluded-limb fallback (fit_ik.py); verified 90.0% PCK@0.15th on HERO-TPOSE.",
-        "2026-12-17: Extract Canonical Pose JSON on both ref and render, compute actionable angular deltas (rootYawDeltaDeg, headYawDeltaDeg, limb deltas), and disambiguate +/-yaw mirror twins via limb occlusion or SMPL/VLM."
+        "2026-12-17: Extract Canonical Pose JSON on both ref and render, compute actionable angular deltas (rootYawDeltaDeg, headYawDeltaDeg, limb deltas), and disambiguate +/-yaw mirror twins via limb occlusion or SMPL/VLM.",
+        "2026-12-17: Clarification: 90.0% PCK@0.15th on shot-10 vs repro-smith-matrix; 75.0% PCK@0.15th on f-048.png HERO-TPOSE."
       ],
       "created": "2026-12-16",
       "updated": "2026-12-17"

@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -22,13 +23,22 @@ def main():
     parser.add_argument("--mode", default="balanced", choices=["performance", "balanced", "lightweight"])
     args = parser.parse_args()
 
+    seen_stems = {}
+    for img_path in args.images:
+        if img_path.stem in seen_stems:
+            print(f"ERROR: duplicate image stem `{img_path.stem}` ({seen_stems[img_path.stem]} and {img_path})", file=sys.stderr)
+            sys.exit(1)
+        seen_stems[img_path.stem] = img_path
+
     args.out_dir.mkdir(parents=True, exist_ok=True)
     model = Wholebody3d(mode=args.mode, backend="onnxruntime", device="cpu")
+    failed = False
 
     for img_path in args.images:
         img = cv2.imread(str(img_path))
         if img is None:
-            print(f"ERROR: could not read {img_path}")
+            print(f"ERROR: could not read {img_path}", file=sys.stderr)
+            failed = True
             continue
 
         t0 = time.perf_counter()
@@ -78,8 +88,14 @@ def main():
 
         vis = draw_skeleton(img.copy(), keypoints_2d, scores, kpt_thr=0.3)
         out_png = args.out_dir / f"{img_path.stem}.overlay.png"
-        cv2.imwrite(str(out_png), vis)
+        if not cv2.imwrite(str(out_png), vis):
+            print(f"ERROR: failed to write {out_png}", file=sys.stderr)
+            failed = True
+            continue
         print(f"  wrote {out_json} and {out_png}")
+
+    if failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

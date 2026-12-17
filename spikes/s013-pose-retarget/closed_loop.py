@@ -10,6 +10,7 @@
 import argparse
 import json
 import math
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -35,9 +36,12 @@ def frame_camera_to_reference(ref_doc, ref_person_idx, rig_neck_y=1.42, rig_th=0
     vis_w = vis_h * (out_w / out_h)
     target_x = -(neck_u - 0.5) * vis_w
     target_y = rig_neck_y + (neck_v - 0.5) * vis_h
-    # Ensure top of head (rig_neck_y + 0.36m) stays inside top 8% of viewport
+    # Ensure top of head (rig_neck_y + 0.36m) stays inside top 8% of viewport, then recompute target
     if rig_neck_y + 0.36 > target_y + 0.42 * vis_h:
-        vis_h = (rig_neck_y + 0.36 - target_y) / 0.42
+        vis_h = (rig_neck_y + 0.36 - (rig_neck_y + (neck_v - 0.5) * vis_h)) / 0.42
+        vis_w = vis_h * (out_w / out_h)
+        target_x = -(neck_u - 0.5) * vis_w
+        target_y = rig_neck_y + (neck_v - 0.5) * vis_h
     dist = vis_h / (2.0 * tan_half)
     return {
         "id": "cam",
@@ -77,12 +81,13 @@ def main():
     # 2. Build clean single-character studio library & scene
     lib_path = args.out_dir / "studio-library.json"
     scene_path = args.out_dir / "studio-scene.json"
+    hero_asset_abs = Path(__file__).resolve().parents[2] / "input/sketchfab/Rigged-T-Pose-Human-Male-w-50-Face-Blendshapes-cc7e4596/scene.gltf"
     lib = [
         {
             "id": "HERO-TPOSE",
             "kind": "Character",
             "name": "Mixamo T-Pose Male",
-            "sourceUri": "../../input/sketchfab/Rigged-T-Pose-Human-Male-w-50-Face-Blendshapes-cc7e4596/scene.gltf",
+            "sourceUri": os.path.relpath(hero_asset_abs, lib_path.parent),
             "resetToBindPose": False,
             "boneMap": {
                 "spine": "mixamorig_Spine_02",
@@ -152,35 +157,47 @@ def main():
     png2, diff2 = render_and_diff("iter2", yaw2, ov2)
     print("Iter 2 diff:", json.dumps(diff2))
 
-    def score_key(d):
+    candidates = [("iter1", png1, diff1, ik["rootYawRad"], ik["boneOverrides"]), ("iter2", png2, diff2, yaw2, ov2)]
+    comparable = [c for c in candidates if c[2].get("meanDistTh") is not None]
+    if not comparable:
+        print("ERROR: neither iteration produced comparable joint measurements", file=sys.stderr)
+        sys.exit(1)
+
+    def score_key(c):
+        d = c[2]
         return (1 if d["viewport"]["headClipped"] else 0, d["meanDistTh"])
 
-    best_tag, best_png, best_diff = ("iter1", png1, diff1) if score_key(diff1) <= score_key(diff2) else ("iter2", png2, diff2)
+    best_tag, best_png, best_diff, best_yaw, best_ov = min(comparable, key=score_key)
+    # Persist winning iteration to studio-library.json and studio-scene.json
+    lib[0]["poses"]["ik_pose"] = {"id": "ik_pose", "label": best_tag, "boneOverrides": best_ov}
+    lib_path.write_text(json.dumps(lib, indent=2))
+    scene["placements"]["hero"]["transform"]["rot"][1] = best_yaw
+    scene_path.write_text(json.dumps(scene, indent=2))
     print(f"Best: {best_tag} | meanDistTh={best_diff['meanDistTh']} | PCK@0.15th={best_diff['pck015Th']}%")
 
-    # 5. Build 4-row comparison image
-    comp_script = f"""
-import cv2, numpy as np
+    # 5. Build 4-row comparison image (pass paths/titles via sys.argv)
+    comp_script = """
+import sys, cv2, numpy as np
 w, h = 960, 404
-ref = cv2.resize(cv2.imread("{args.ref_image}"), (w, h), interpolation=cv2.INTER_AREA)
-ovl = cv2.resize(cv2.imread("{args.out_dir / (stem + '.overlay.png')}"), (w, h), interpolation=cv2.INTER_AREA)
-rag = cv2.imread("{best_png}")
-rag_ovl = cv2.imread("{args.out_dir / (best_tag + '.overlay.png')}")
-panels = [
-    ("1. Reference ({args.ref_image.name})", ref),
-    ("2. RTMW3D Overlay on Reference", ovl),
-    ("3. Ragatta ({best_tag}: meanDist={best_diff['meanDistTh']}th, PCK={best_diff['pck015Th']}%)", rag),
-    ("4. Closed-Loop RTMW3D Overlay on Ragatta Render", rag_ovl),
-]
+out_path = sys.argv[1]
+pairs = [(sys.argv[i], sys.argv[i + 1]) for i in range(2, len(sys.argv), 2)]
 rows = []
-for title, img in panels:
+for title, img_path in pairs:
+    img = cv2.resize(cv2.imread(img_path), (w, h), interpolation=cv2.INTER_AREA)
     bar = np.full((34, w, 3), 24, dtype=np.uint8)
     cv2.putText(bar, title, (12, 23), cv2.FONT_HERSHEY_SIMPLEX, 0.62, (240, 240, 240), 2, cv2.LINE_AA)
     rows.append(np.vstack([bar, img]))
-cv2.imwrite("{args.out_dir / (stem + '-comparison.png')}", np.vstack(rows))
+cv2.imwrite(out_path, np.vstack(rows))
 """
-    run([str(args.venv_py), "-c", comp_script])
-    print("Wrote", args.out_dir / f"{stem}-comparison.png")
+    comp_out = args.out_dir / f"{stem}-comparison.png"
+    run([
+        str(args.venv_py), "-c", comp_script, str(comp_out),
+        f"1. Reference ({args.ref_image.name})", str(args.ref_image),
+        "2. RTMW3D Overlay on Reference", str(args.out_dir / f"{stem}.overlay.png"),
+        f"3. Ragatta ({best_tag}: meanDist={best_diff['meanDistTh']}th, PCK={best_diff['pck015Th']}%)", str(best_png),
+        "4. Closed-Loop RTMW3D Overlay on Ragatta Render", str(args.out_dir / f"{best_tag}.overlay.png"),
+    ])
+    print("Wrote", comp_out)
 
 
 if __name__ == "__main__":

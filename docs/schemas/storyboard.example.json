@@ -14,8 +14,8 @@
     },
     {
       "id":"close","order":2,"name":"Rest","durationFrames":24,"deterministicSeed":2,
-      "start":{"camera":{"pos":[1,1,3],"target":[1,0.8,0],"focalLengthMm":55},"placements":{"actor":{"poseOrAnim":"seated","transform":{"pos":[0.5,0,0],"rot":[0,0,0],"scale":[1,1,1]}}}},
-      "end":{"camera":{"pos":[1,1,3],"target":[1,0.8,0],"focalLengthMm":55},"placements":{"actor":{"poseOrAnim":"seated","transform":{"pos":[0.5,0,0],"rot":[0,0,0],"scale":[1,1,1]}}}},
+      "start":{"camera":{"pos":[1.5,1,3],"target":[1.5,0.8,0],"focalLengthMm":55},"placements":{"actor":{"poseOrAnim":"seated","transform":{"pos":[0.5,0,0],"rot":[0,0,0],"scale":[1,1,1]}}}},
+      "end":{"camera":{"pos":[1.5,1,3],"target":[1.5,0.8,0],"focalLengthMm":55},"placements":{"actor":{"poseOrAnim":"seated","transform":{"pos":[0.5,0,0],"rot":[0,0,0],"scale":[1,1,1]}}}},
       "beats":[{"kind":"light","id":"dim","lightId":"key","startFrame":0,"endFrame":23,"intensity":[1,1]}]
     }
   ]

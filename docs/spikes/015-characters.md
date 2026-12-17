@@ -21,7 +21,7 @@ Inspecting three Sketchfab character glTFs in `input/sketchfab/` confirmed why a
 
 ## Bevy 0.20 Architecture Decision
 
-[modular_skinning.rs](../../crates/ragatta-runtime/tests/modular_skinning.rs) proves both options in headless Bevy 0.20 ECS:
+[modular_skinning.rs](../../crates/ragatta-runtime/tests/modular_skinning.rs) is a synthetic ECS check (constructs skeleton entities in code without loading GLBs) that verifies both options in headless Bevy 0.20:
 
 1. **Option A (`single_gltf_slots`):** Export one `.glb` containing the base skeleton and all outfit/hair mesh primitives, toggling `Visibility::Hidden` / `Visibility::Inherited` per slot. Zero runtime re-binding risk; ideal for a small initial cast.
 2. **Option B (`rebind_skinned_gltf`):** Load separate garment `.glb`s and rebind `SkinnedMesh.joints` onto the base skeleton's live joint `Entity`s after validating joint names and `SkinnedMeshInverseBindposes` within tolerance (rejecting mismatches before mutating the world, and despawning the garment's redundant skeleton).
@@ -36,5 +36,5 @@ Inspecting three Sketchfab character glTFs in `input/sketchfab/` confirmed why a
 
 Inspected and rendered real CC0-1.0 Quaternius GLBs from `codepawl/quaternius-glb` (`Animated-Human.glb`, `Cleric.glb`, `Monk.glb`, `renders/s015-quaternius/quaternius-check.png`):
 
-- **Skeleton & IBM compatibility:** `Cleric.glb` (4 meshes) and `Monk.glb` (2 meshes) share **32/32 identical joint names** with **`0.000000` max `inverseBindMatrices` difference**, confirming that `rebind_skinned_mesh` IBM validation passes cleanly on real CC0 pack variants. Both load and pose cleanly in `ragatta-cli photo` with `resetToBindPose: true`.
+- **Skeleton & IBM compatibility:** Offline Python inspection of `Cleric.glb` (4 meshes) and `Monk.glb` (2 meshes) confirmed **32/32 identical joint names** with **`0.000000` max `inverseBindMatrices` difference**; full GLB loading validation in `ragatta-runtime` remains under `T-069`. Both load and pose cleanly in `ragatta-cli photo` with `resetToBindPose: true` (local gitignored render).
 - **Material separation:** All three Quaternius GLBs use **1 single material** (`Cleric_Texture`, `Monk_Texture`, `Texture`), so `materialOverrides` tints skin and clothing together. This confirms that `T-069` must require separate `skin`, `hair`, `top`, and `bottom` material slots (e.g. via MPFB2 Blender export).

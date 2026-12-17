@@ -41,8 +41,9 @@ fn rebind_skinned_mesh(
 
     let old_joints = skin.joints.clone();
     world.get_mut::<SkinnedMesh>(garment_mesh).unwrap().joints = rebound_joints;
+    let still_referenced: std::collections::HashSet<Entity> = world.query::<&SkinnedMesh>().iter(world).flat_map(|s| s.joints.iter().copied()).collect();
     for old_joint in old_joints {
-        if !base_joints_by_name.values().any(|&b| b == old_joint) && world.get_entity(old_joint).is_ok() {
+        if !still_referenced.contains(&old_joint) && world.get_entity(old_joint).is_ok() {
             world.entity_mut(old_joint).despawn();
         }
     }
@@ -75,7 +76,8 @@ fn rebound_garment_follows_live_base_joint_transforms() {
     let (base_joints, base_ibm_handle) = spawn_skeleton(&mut world, &names, &ibms);
     let _base_mesh = world.spawn(SkinnedMesh { inverse_bindposes: base_ibm_handle, joints: base_joints.clone() }).id();
 
-    let (garment_joints, garment_ibm_handle) = spawn_skeleton(&mut world, &names, &ibms);
+    // Reverse garment joint order to verify rebinding preserves garment joint index order.
+    let (garment_joints, garment_ibm_handle) = spawn_skeleton(&mut world, &["spine", "pelvis"], &[ibms[1], ibms[0]]);
     let garment_mesh = world.spawn(SkinnedMesh { inverse_bindposes: garment_ibm_handle, joints: garment_joints.clone() }).id();
 
     let base_map: HashMap<String, Entity> = names.iter().map(|s| s.to_string()).zip(base_joints.iter().copied()).collect();
@@ -88,8 +90,8 @@ fn rebound_garment_follows_live_base_joint_transforms() {
     world.get_mut::<Transform>(base_joints[1]).unwrap().rotation = rot;
 
     let rebound = world.get::<SkinnedMesh>(garment_mesh).unwrap();
-    assert_eq!(rebound.joints, base_joints);
-    assert_eq!(world.get::<Transform>(rebound.joints[1]).unwrap().rotation, rot);
+    assert_eq!(rebound.joints, vec![base_joints[1], base_joints[0]]);
+    assert_eq!(world.get::<Transform>(rebound.joints[0]).unwrap().rotation, rot);
     assert!(world.get_entity(garment_joints[0]).is_err(), "redundant garment skeleton should be despawned");
 }
 

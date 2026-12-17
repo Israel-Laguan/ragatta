@@ -18,4 +18,4 @@ Test two rigs, unchanged clip sample times, restart and reload, identical seeds 
 
 Reorder the crowd and verify each placement ID retains its seeded variation.
 
-In `T-059`, verify each rig's knee-bend flexion sign (`+X` vs. `-X`) and `resetToBindPose` safety (catching `-90°` `Rig` parent hierarchies like `SUIT`).
+In `T-059`, flag rigs with `-90°` `Rig` parent hierarchies (like `SUIT`) and record each rig's verified knee-bend flexion sign (`+X` vs. `-X`).

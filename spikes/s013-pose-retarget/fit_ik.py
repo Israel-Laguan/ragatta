@@ -15,10 +15,16 @@ import numpy as np
 import retarget
 
 
-def build_camera_basis(cam_pos, cam_target):
+def build_camera_basis(cam_pos, cam_target, roll_deg=0.0):
     fwd = retarget.vec_norm(retarget.vec_sub(cam_target, cam_pos))
     right = retarget.vec_norm(retarget.vec_cross(fwd, (0.0, 1.0, 0.0)))
     up = retarget.vec_cross(right, fwd)
+    if abs(roll_deg) > 1e-6:
+        r = math.radians(roll_deg)
+        c, s = math.cos(r), math.sin(r)
+        right_rot = retarget.vec_add(retarget.vec_scale(right, c), retarget.vec_scale(up, s))
+        up_rot = retarget.vec_sub(retarget.vec_scale(up, c), retarget.vec_scale(right, s))
+        right, up = right_rot, up_rot
     return np.array(cam_pos, dtype=float), np.array(right), np.array(up), np.array(fwd)
 
 
@@ -33,10 +39,10 @@ def project_points(pts_world, cam_pos, right, up, fwd, focal_mm, sensor_h_mm=24.
     return np.stack([u, v], axis=-1), z
 
 
-def forward_kinematics_joints(skel, bone_map, root_pos, root_yaw_rad, overrides_deg):
+def forward_kinematics_joints(skel, bone_map, root_pos, root_yaw_rad, overrides_deg, root_scale=(1.0, 1.0, 1.0)):
     """Evaluate world positions of key COCO-equivalent rig joints."""
     root_q = retarget.euler_xyz_deg_to_quat([0.0, math.degrees(root_yaw_rad), 0.0])
-    root_mat = retarget.mat4_from_trs(root_pos, root_q, (1.0, 1.0, 1.0))
+    root_mat = retarget.mat4_from_trs(root_pos, root_q, root_scale)
 
     # Map node_idx -> resolved local override quat
     local_override_q = {}
@@ -66,8 +72,11 @@ def forward_kinematics_joints(skel, bone_map, root_pos, root_yaw_rad, overrides_
                     n.get("scale", [1.0, 1.0, 1.0]),
                 )
         if idx in local_override_q:
+            sx = retarget.vec_len((m[0], m[1], m[2])) or 1.0
+            sy = retarget.vec_len((m[4], m[5], m[6])) or 1.0
+            sz = retarget.vec_len((m[8], m[9], m[10])) or 1.0
             q = retarget.quat_mul(retarget.mat4_to_quat(m), local_override_q[idx])
-            m = retarget.mat4_from_trs((m[12], m[13], m[14]), q, (1.0, 1.0, 1.0))
+            m = retarget.mat4_from_trs((m[12], m[13], m[14]), q, (sx, sy, sz))
         return m
 
     def world_mat(idx):
@@ -123,8 +132,8 @@ def forward_kinematics_joints(skel, bone_map, root_pos, root_yaw_rad, overrides_
     }
 
 
-def fit_ik(skel, bone_map, root_pos, init_yaw, cam, person, min_conf=0.45):
-    cam_pos, right, up, fwd = build_camera_basis(cam["pos"], cam["target"])
+def fit_ik(skel, bone_map, root_pos, init_yaw, cam, person, min_conf=0.45, root_scale=(1.0, 1.0, 1.0)):
+    cam_pos, right, up, fwd = build_camera_basis(cam["pos"], cam["target"], cam.get("rollDeg", 0.0))
     focal_mm = cam.get("focalLengthMm", 42.0)
     sensor_h_mm = cam.get("sensorHeightMm", 24.0)
 
@@ -231,7 +240,7 @@ def fit_ik(skel, bone_map, root_pos, init_yaw, cam, person, min_conf=0.45):
 
     def residual(th):
         yaw, ov = unpack(th)
-        j3 = forward_kinematics_joints(skel, bone_map, root_pos, yaw, ov)
+        j3 = forward_kinematics_joints(skel, bone_map, root_pos, yaw, ov, root_scale=root_scale)
         pts = np.stack([j3[idx] for idx in fit_joints], axis=0)
         uv, z_cam = project_points(pts, cam_pos, right, up, fwd, focal_mm, sensor_h_mm)
         idx_map = {j: i for i, j in enumerate(fit_joints)}
@@ -248,14 +257,14 @@ def fit_ik(skel, bone_map, root_pos, init_yaw, cam, person, min_conf=0.45):
                 diff = (g_uv - target_2d[idx]) * w
                 res.extend([diff[0], diff[1]])
 
-        # Weak 3D depth-order prior
+        # Weak 3D depth-order prior (fixed residual length for Jacobian stability)
         dz_sh = z_cam[idx_map[5]] - z_cam[idx_map[6]]
-        if dz_sh * sh_dz_sign < 0.05:
-            res.append((dz_sh - sh_dz_sign * 0.15) * 0.4)
-        if r_wr_closer:
+        res.append((dz_sh - sh_dz_sign * 0.15) * 0.4 if dz_sh * sh_dz_sign < 0.05 else 0.0)
+        if r_arm_ok and r_wr_closer:
             dz_wr = z_cam[idx_map[10]] - z_cam[idx_map[6]]
-            if dz_wr > -0.05:
-                res.append((dz_wr + 0.15) * 0.3)
+            res.append((dz_wr + 0.15) * 0.3 if dz_wr > -0.05 else 0.0)
+        else:
+            res.append(0.0)
 
         # Mild regularization
         res.extend((th[1:] * 0.002).tolist())
@@ -329,7 +338,10 @@ def main():
     tf = pl.get("transform", scene["placements"][args.placement]["transform"])
     person = json.loads(args.rtmw3d.read_text())["people"][args.person]
 
-    res = fit_ik(skel, asset["boneMap"], tf["pos"], tf["rot"][1], cam, person)
+    unit_s = float(asset.get("unitScale", 1.0))
+    pl_s = tf.get("scale", [1.0, 1.0, 1.0])
+    eff_scale = (pl_s[0] * unit_s, pl_s[1] * unit_s, pl_s[2] * unit_s)
+    res = fit_ik(skel, asset["boneMap"], tf["pos"], tf["rot"][1], cam, person, root_scale=eff_scale)
     print(json.dumps(res, indent=2))
 
 
