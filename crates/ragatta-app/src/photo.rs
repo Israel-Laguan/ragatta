@@ -5,7 +5,7 @@
 use crate::viewport::LiveScene;
 use bevy::prelude::*;
 use bevy_egui::egui;
-use ragatta_core::{AppState, CutAnchorMode, CutDef, Diff, RenderPassMode, reconcile, state_at};
+use ragatta_core::{AppState, CutAnchorMode, CutDef, Diff, RenderPassMode, state_at, state_at_anchor};
 use ragatta_runtime::{CaptureEngine, CaptureRequest};
 use std::path::PathBuf;
 use std::sync::{Mutex, mpsc};
@@ -236,7 +236,7 @@ impl Out {
             .flat_map(|c| [(c, CutAnchorMode::Start, "start"), (c, CutAnchorMode::End, "end")])
             .map(|(c, anchor, name)| {
                 let id = file_safe(&c.id)?;
-                let at = reconcile(state, Diff::SwitchCut { cut_id: id.into(), anchor, hard_cut: true }).map_err(|e| e.to_string())?.0;
+                let at = state_at_anchor(state, id, anchor).map_err(|e| e.to_string())?;
                 Ok((at, self.req(format!("{id}-{name}-{}.png", self.pass.tag()))))
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -251,6 +251,7 @@ impl Out {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ragatta_core::reconcile;
     use std::path::Path;
 
     /// The fixture scene's contact sheet through the worker thread and a real headless engine (skips without a GPU adapter).

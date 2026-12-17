@@ -11,7 +11,7 @@
 
 use crate::beat::CutBeat;
 use crate::diff::ReconcileError;
-use crate::model::{AppState, CameraDef, CutDef, Placement, Transform3D};
+use crate::model::{AppState, CameraDef, CutAnchorMode, CutDef, Placement, Transform3D};
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
@@ -50,6 +50,13 @@ fn placement_at(base: &Placement, cut: &CutDef, t: f32) -> Placement {
     }
 }
 
+/// `state_at` at the cut's first or last frame: what a contact sheet shows for an anchor (beats and clip time included).
+pub fn state_at_anchor(state: &AppState, cut_id: &str, anchor: CutAnchorMode) -> Result<AppState, ReconcileError> {
+    let scene = state.active_scene().ok_or(ReconcileError::NoActiveScene)?;
+    let cut = scene.cuts.iter().find(|c| c.id == cut_id).ok_or_else(|| ReconcileError::UnknownCut(cut_id.to_string()))?;
+    state_at(state, cut_id, if anchor == CutAnchorMode::Start { 0 } else { cut.duration_frames.max(1) - 1 })
+}
+
 /// The state to render for `frame` of `cut_id` in the active scene. The input is not modified; the result has no active cut,
 /// so its placements already carry the interpolated values (nothing is re-applied on top).
 pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, ReconcileError> {
@@ -73,7 +80,13 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
     // A placement showing a baked clip plays it through the cut: its clip time is the requested time plus the elapsed cut time.
     let library = &s.library;
     for p in scene.placements.values_mut() {
-        let is_clip = p.pose_or_anim.as_ref().is_some_and(|id| library.get(&p.asset_id).is_some_and(|a| !a.poses.contains_key(id) && a.clips.contains(id)));
+        // A baked clip, or a pose on a clip without `sampleTimeSec` (T-051): both keep playing through the cut.
+        let is_clip = p.pose_or_anim.as_ref().is_some_and(|id| {
+            library.get(&p.asset_id).is_some_and(|a| match a.poses.get(id) {
+                Some(pose) => pose.source_clip.is_some() && pose.sample_time_sec.is_none(),
+                None => a.clips.contains(id),
+            })
+        });
         if is_clip {
             p.anim_time_sec = Some(p.anim_time_sec.unwrap_or(0.0) + frame as f32 / fps);
         }

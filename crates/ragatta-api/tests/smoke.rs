@@ -176,6 +176,8 @@ fn mcp_stdio_lists_tools_and_captures() {
         "remove_group",
         "set_camera",
         "switch_cut",
+        "set_cut_override",
+        "upsert_pose",
         "save_camera_to_cut",
         "capture_photo",
         "get_resource_status",
@@ -269,4 +271,132 @@ fn mcp_group_tools() {
     let (err, v) = call("remove_group", json!({ "id": "g", "delete_members": true }));
     assert!(!err && v["deletedMembers"] == true, "{v}");
     assert!(call("remove_group", json!({ "id": "g" })).0, "already gone");
+}
+
+/// A scene with placements p1, p2 and a cut `C1` (no glTF assets needed).
+fn scene_with_cut() -> Value {
+    let place = |id: &str| json!({ "id": id, "assetId": "A", "transform": { "pos": [1, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } });
+    let cam = json!({ "id": "c", "name": "c", "pos": [0, 1, 4], "target": [0, 1, 0], "focalLengthMm": 35 });
+    let anchor = json!({ "camera": cam, "placements": {} });
+    let cut = json!({ "id": "C1", "order": 1, "name": "c1", "durationFrames": 10, "deterministicSeed": 1, "start": anchor, "end": anchor });
+    json!({ "schemaVersion": 1, "id": "S", "name": "s", "placements": { "p1": place("p1"), "p2": place("p2") }, "cuts": [cut] })
+}
+
+/// T-053 over REST: set merges into the anchor's override, clear removes it, bad input is rejected.
+#[test]
+fn rest_cut_override_route() {
+    let d = tempfile::tempdir().unwrap();
+    let mut srv = spawn(d.path(), &["--rest", "127.0.0.1:0"]);
+    let mut err = BufReader::new(srv.0.stderr.take().unwrap());
+    let mut line = String::new();
+    err.read_line(&mut line).unwrap();
+    let addr = line.trim().strip_prefix("ragatta-api REST listening on http://").map(str::to_owned).unwrap_or_else(|| panic!("startup: {line}"));
+    assert_eq!(http(&addr, "POST", "/api/v1/scene/load", Some(json!({ "scene": scene_with_cut() }))).0, 200);
+    let end = |addr: &str| http(addr, "GET", "/api/v1/scene", None).1["scene"]["cuts"][0]["end"]["placements"].clone();
+
+    let url = "/api/v1/cuts/C1/overrides/p1";
+    let (st, v) = http(&addr, "PUT", url, Some(json!({ "anchor": "end", "visible": false })));
+    assert_eq!((st, v["override"].clone()), (200, json!({ "visible": false })), "{v}");
+    let (st, v) = http(&addr, "PUT", url, Some(json!({ "anchor": "end", "transform": { "pos": [3, 0, 0] } })));
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(end(&addr)["p1"]["visible"], false, "the earlier field is kept");
+    assert_eq!(end(&addr)["p1"]["transform"]["pos"], json!([3.0, 0.0, 0.0]));
+    assert_eq!(http(&addr, "GET", "/api/v1/scene", None).1["scene"]["cuts"][0]["start"]["placements"], json!({}), "start is untouched");
+
+    assert_eq!(http(&addr, "PUT", url, Some(json!({ "anchor": "end" }))).0, 400, "nothing to set");
+    assert_eq!(http(&addr, "PUT", "/api/v1/cuts/C1/overrides/nope", Some(json!({ "visible": true }))).0, 404);
+    assert_eq!(http(&addr, "PUT", "/api/v1/cuts/NOPE/overrides/p1", Some(json!({ "visible": true }))).0, 404);
+    assert_eq!(http(&addr, "PUT", url, Some(json!({ "anchor": "middle", "visible": true }))).0, 400);
+
+    let (st, v) = http(&addr, "PUT", url, Some(json!({ "anchor": "end", "clear": true })));
+    assert_eq!((st, v["override"].clone()), (200, Value::Null), "{v}");
+    assert_eq!(end(&addr), json!({}));
+}
+
+/// T-053 over MCP stdio (snake_case arguments, the cut id as `id`).
+#[test]
+fn mcp_cut_override_tool() {
+    let d = tempfile::tempdir().unwrap();
+    let mut srv = spawn(d.path(), &["--mcp-stdio"]);
+    let mut stdin = srv.0.stdin.take().unwrap();
+    let mut stdout = BufReader::new(srv.0.stdout.take().unwrap());
+    let mut send = |msg: Value| writeln!(stdin, "{msg}").unwrap();
+    let mut recv = |id: u64| loop {
+        let mut line = String::new();
+        assert!(stdout.read_line(&mut line).unwrap() > 0, "server closed stdout");
+        let v: Value = serde_json::from_str(&line).unwrap();
+        if v["id"] == id {
+            return v;
+        }
+    };
+    send(json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "smoke", "version": "0" } } }));
+    recv(1);
+    send(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
+    let mut n = 1;
+    let mut call = |name: &str, args: Value| {
+        n += 1;
+        send(json!({ "jsonrpc": "2.0", "id": n, "method": "tools/call", "params": { "name": name, "arguments": args } }));
+        let r = recv(n);
+        let text = r["result"]["content"][0]["text"].as_str().unwrap().to_owned();
+        (r["result"]["isError"] == true, serde_json::from_str::<Value>(&text).unwrap_or(Value::String(text)))
+    };
+    assert!(!call("load_scene", json!({ "scene": scene_with_cut() })).0);
+    let (err, v) = call("set_cut_override", json!({ "id": "C1", "placement_id": "p2", "anchor": "start", "pose_or_anim": "wave", "visible": true }));
+    assert!(!err && v["override"] == json!({ "visible": true, "poseOrAnim": "wave" }), "{v}");
+    let start = |call: &mut dyn FnMut(&str, Value) -> (bool, Value)| call("get_scene", json!({})).1["scene"]["cuts"][0]["start"]["placements"].clone();
+    assert_eq!(start(&mut call)["p2"]["poseOrAnim"], "wave");
+    assert!(call("set_cut_override", json!({ "id": "C1", "placement_id": "p2" })).0, "no fields and no clear");
+    assert!(!call("set_cut_override", json!({ "id": "C1", "placement_id": "p2", "clear": true })).0);
+    assert_eq!(start(&mut call), json!({}));
+}
+
+/// T-052 over REST on library assets (CHAR-SKETCHFAB-A has clips; CHAR-STUDENT-A has none).
+#[test]
+fn rest_upsert_pose_route() {
+    let d = tempfile::tempdir().unwrap();
+    let mut srv = spawn(d.path(), &["--rest", "127.0.0.1:0"]);
+    let mut err = BufReader::new(srv.0.stderr.take().unwrap());
+    let mut line = String::new();
+    err.read_line(&mut line).unwrap();
+    let addr = line.trim().strip_prefix("ragatta-api REST listening on http://").map(str::to_owned).unwrap_or_else(|| panic!("startup: {line}"));
+    let pose_of = |addr: &str, asset: &str, pose: &str| {
+        http(addr, "GET", "/api/v1/assets", None).1["assets"].as_array().unwrap().iter().find(|a| a["id"] == asset).unwrap()["poses"][pose].clone()
+    };
+
+    let url = "/api/v1/assets/CHAR-STUDENT-A/poses/wave";
+    let (st, v) = http(&addr, "PUT", url, Some(json!({ "bone_overrides": { "Arm.R": [10, 0, 20], "Head": [0, 30, 0] }, "root_offset": [0, -0.5, 0] })));
+    assert_eq!(st, 200, "{v}");
+    assert_eq!((v["pose"]["label"].clone(), v["pose"]["boneOverrides"]["Arm.R"].clone()), (json!("wave"), json!([10.0, 0.0, 20.0])));
+    // Merge: set one bone, drop another; the root offset and label survive.
+    let (st, v) = http(&addr, "PUT", url, Some(json!({ "bone_overrides": { "Arm.R": [15, 0, 20], "Head": null }, "label": "Wave" })));
+    assert_eq!(st, 200, "{v}");
+    let pose = pose_of(&addr, "CHAR-STUDENT-A", "wave");
+    assert_eq!(
+        (pose["boneOverrides"].clone(), pose["rootOffset"].clone(), pose["label"].clone()),
+        (json!({ "Arm.R": [15.0, 0.0, 20.0] }), json!([0.0, -0.5, 0.0]), json!("Wave"))
+    );
+    // replace=true starts over.
+    let (st, _) = http(&addr, "PUT", url, Some(json!({ "replace": true, "bone_overrides": { "Leg.L": [5, 0, 0] } })));
+    let pose = pose_of(&addr, "CHAR-STUDENT-A", "wave");
+    assert_eq!((st, pose["boneOverrides"].clone(), pose["rootOffset"].clone()), (200, json!({ "Leg.L": [5.0, 0.0, 0.0] }), json!([0.0, 0.0, 0.0])));
+
+    // sourceClip must be one of the asset's clips.
+    assert_eq!(http(&addr, "PUT", url, Some(json!({ "source_clip": "walk" }))).0, 422, "CHAR-STUDENT-A has no clips");
+    let (st, v) = http(
+        &addr,
+        "PUT",
+        "/api/v1/assets/CHAR-SKETCHFAB-A/poses/stride",
+        Some(json!({ "source_clip": "male_Walk", "sample_time_sec": 0.5, "bone_overrides": { "Head": [0, 30, 0] } })),
+    );
+    assert_eq!((st, v["pose"]["sourceClip"].clone(), v["pose"]["sampleTimeSec"].clone()), (200, json!("male_Walk"), json!(0.5)), "{v}");
+    // Edits keep the frozen time, except when the clip changes; replace keeps the label.
+    let url = "/api/v1/assets/CHAR-SKETCHFAB-A/poses/stride";
+    assert_eq!(http(&addr, "PUT", url, Some(json!({ "label": "Stride" }))).0, 200);
+    assert_eq!(pose_of(&addr, "CHAR-SKETCHFAB-A", "stride")["sampleTimeSec"], 0.5, "an unrelated edit keeps the frozen time");
+    assert_eq!(http(&addr, "PUT", url, Some(json!({ "source_clip": "male_Run" }))).0, 200);
+    assert!(pose_of(&addr, "CHAR-SKETCHFAB-A", "stride")["sampleTimeSec"].is_null(), "a new clip does not inherit the old time");
+    assert_eq!(http(&addr, "PUT", url, Some(json!({ "replace": true }))).0, 200);
+    assert_eq!(pose_of(&addr, "CHAR-SKETCHFAB-A", "stride")["label"], "Stride", "replace keeps the label");
+    assert_eq!(http(&addr, "PUT", "/api/v1/assets/NOPE/poses/x", Some(json!({}))).0, 404);
 }

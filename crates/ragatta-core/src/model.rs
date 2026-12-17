@@ -11,7 +11,12 @@ pub type CutId = String;
 pub type GroupId = String;
 pub type Vec3Arr = [f32; 3];
 
+fn is_zero3(v: &Vec3Arr) -> bool {
+    *v == [0.0; 3]
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct Transform3D {
     pub pos: Vec3Arr,
     /// Euler XYZ radians.
@@ -26,7 +31,7 @@ impl Default for Transform3D {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BoneTag {
     pub id: String,
     pub bone_name: String,
@@ -45,7 +50,7 @@ pub enum InstancingMode {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MemoryEstimate {
     pub geometry_bytes: u64,
     pub texture_bytes: u64,
@@ -53,10 +58,13 @@ pub struct MemoryEstimate {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NamedPose {
     pub id: String,
     pub label: String,
+    /// One of the asset's `clips`: the pose is that clip's skeleton with `boneOverrides` layered on top. Without
+    /// `sampleTimeSec` the clip keeps playing (the placement's `animTimeSec`, advancing through a cut); with it, the clip is
+    /// frozen at that time.
     #[serde(default)]
     pub source_clip: Option<String>,
     #[serde(default)]
@@ -142,6 +150,9 @@ impl AssetDef {
             }
         }
         for pose in self.poses.values() {
+            if let Some(c) = pose.source_clip.as_ref().filter(|c| !self.clips.contains(c)) {
+                return Err(format!("pose `{}`: sourceClip `{c}` is not one of the asset's clips", pose.id));
+            }
             let mut seen: BTreeMap<&str, &str> = BTreeMap::new();
             for bone in pose.bone_overrides.keys() {
                 let node = self.bone_map.get(bone).map_or(bone.as_str(), BoneTarget::node);
@@ -156,7 +167,7 @@ impl AssetDef {
 
 /// Credit owed to the author of a third-party asset (CC-BY and similar).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Attribution {
     pub author: String,
     pub license: String,
@@ -164,8 +175,11 @@ pub struct Attribution {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AssetDef {
+    /// Free-text note for humans (JSON has no comments); written back on save.
+    #[serde(rename = "$comment", default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
     pub id: AssetId,
     #[serde(default)]
     pub kind: AssetKind,
@@ -175,6 +189,11 @@ pub struct AssetDef {
     /// Named top-level node to keep when the file holds several models.
     #[serde(default)]
     pub source_node: Option<String>,
+    /// The point of the model, in metres at placement scale 1, that lands on the placement's position (T-049). Packs bake their
+    /// origin far from the item (a tile's vertices, a ground level in the file); the offset is applied before the placement's
+    /// rotation and scale, so a turned or scaled placement still pivots on the same point.
+    #[serde(default, skip_serializing_if = "is_zero3")]
+    pub pivot: Vec3Arr,
     /// Multiplier converting the file's units to metres.
     #[serde(default = "one")]
     pub unit_scale: f32,
@@ -195,6 +214,7 @@ pub struct AssetDef {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reset_to_bind_pose: bool,
     #[serde(default)]
+    /// Baked clip ids: each is the name of a glTF animation (an unnamed one is `clip<index>`); the list may be partial or reordered.
     pub clips: Vec<String>,
     #[serde(default)]
     pub bone_tags: Vec<BoneTag>,
@@ -205,7 +225,7 @@ pub struct AssetDef {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Placement {
     pub id: PlacementId,
     pub asset_id: AssetId,
@@ -230,7 +250,7 @@ pub struct Placement {
 
 /// A named transform that holds placements (one level deep: groups do not nest).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GroupDef {
     pub id: GroupId,
     #[serde(default)]
@@ -251,7 +271,7 @@ fn yes() -> bool {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CameraDef {
     #[serde(default)]
     pub id: String,
@@ -293,7 +313,7 @@ impl CameraDef {
 
 /// Sparse per-cut override of a placement.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlacementOverride {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visible: Option<bool>,
@@ -304,7 +324,7 @@ pub struct PlacementOverride {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CutAnchor {
     pub camera: CameraDef,
     #[serde(default)]
@@ -320,7 +340,7 @@ pub enum CutAnchorMode {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CutDef {
     pub id: CutId,
     pub order: u32,
@@ -368,7 +388,7 @@ impl RenderPassMode {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LightDef {
     pub id: String,
     /// `directional` | `point`
@@ -383,8 +403,11 @@ pub struct LightDef {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SceneDoc {
+    /// Free-text note for humans (JSON has no comments); written back on save.
+    #[serde(rename = "$comment", default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
     pub schema_version: u32,
     pub id: SceneId,
     pub name: String,

@@ -74,7 +74,7 @@ pub struct Transform3D {
 pub struct BoneTag {
     pub id: String,               // e.g. "left_wrist_marker", "collar_prop"
     pub bone_name: String,        // glTF skeleton bone or node name
-    pub shape: String,            // "band" | "oval" | "box" | "cross"
+    pub shape: String,            // "sphere" | "cube" (alias "box")
     pub color_hex: String,
     pub offset: Vec3Arr,
     pub scale: Vec3Arr,
@@ -94,6 +94,8 @@ pub struct MemoryEstimate {
 pub struct NamedPose {
     pub id: String,
     pub label: String,
+    /// A clip of the asset: its skeleton with `bone_overrides` layered on top. No `sample_time_sec`: the clip plays (the
+    /// placement's `animTimeSec`, advancing through a cut); with it: frozen at that time.
     pub source_clip: Option<String>,
     pub sample_time_sec: Option<f32>,
     pub bone_overrides: BTreeMap<String, Vec3Arr>,
@@ -128,6 +130,7 @@ pub struct Placement {
     pub anim_time_sec: Option<f32>,
     pub visible: bool,
     pub material_overrides: BTreeMap<String, String>,
+    /// Ids of the asset's bone tags to draw (B-018): a flat `sphere` or `cube` on the tag's bone, sized by `scale` in metres.
     pub active_tags: Vec<String>,
     pub group: Option<GroupId>,   // one level deep; `transform` is then local to the group
 }

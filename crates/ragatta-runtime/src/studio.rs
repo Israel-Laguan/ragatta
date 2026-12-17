@@ -22,7 +22,7 @@ use bevy::{
     window::ExitCondition,
     world_serialization::WorldAssetRoot,
 };
-use ragatta_core::{AppState, AssetDef, Placement, RenderPassMode, SceneDoc, Vec3Arr};
+use ragatta_core::{AppState, AssetDef, BoneTag, Placement, RenderPassMode, SceneDoc, Vec3Arr};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -36,7 +36,7 @@ mod util;
 
 use gltf_apply::PendingGltf;
 pub use gltf_apply::apply_ready_gltfs;
-use util::{hex_color, mask_color, resolve_bones, slot_values};
+use util::{box_color, hex_color, mask_color, resolve_bones, slot_values};
 
 const MAX_LOAD_FRAMES: u32 = 2000;
 // S-004: the first two frames compile pipelines; one settle frame is byte-identical on every cut tested. 0 renders an empty frame.
@@ -229,8 +229,10 @@ impl Studio {
 
     fn spawn_placement(world: &mut World, resident: &mut Resident, asset: Option<&AssetDef>, p: &Placement, pass: RenderPassMode) -> Result<(), RuntimeError> {
         let t = &p.transform;
-        let tf =
-            Transform { translation: Vec3::from(t.pos), rotation: Quat::from_euler(EulerRot::XYZ, t.rot[0], t.rot[1], t.rot[2]), scale: Vec3::from(t.scale) };
+        let rotation = Quat::from_euler(EulerRot::XYZ, t.rot[0], t.rot[1], t.rot[2]);
+        // T-049: the asset's pivot point lands on the placement position, turned and scaled with the placement (every asset kind).
+        let pivot = asset.map_or(Vec3::ZERO, |a| Vec3::from(a.pivot));
+        let tf = Transform { translation: Vec3::from(t.pos) - rotation * (pivot * Vec3::from(t.scale)), rotation, scale: Vec3::from(t.scale) };
         let mask = matches!(pass, RenderPassMode::SemanticMask | RenderPassMode::Depth);
         let mask_c = mask.then(|| if pass == RenderPassMode::Depth { Color::WHITE } else { mask_color(&p.id) });
         let mut mat = |c: Color| {
@@ -242,6 +244,11 @@ impl Studio {
             })
         };
         let (floor_m, wall_m, magenta) = (mat(Color::srgb(0.55, 0.5, 0.45)), mat(Color::srgb(0.85, 0.83, 0.78)), mat(Color::srgb(1.0, 0.0, 1.0)));
+        let box_m = match asset {
+            // Mask and depth passes paint their own colour, so a bad `color` must not fail them.
+            Some(a) if a.source_uri == "builtin:box" && !mask => box_color(a, p)?.map_or_else(|| wall_m.clone(), &mut mat),
+            _ => wall_m.clone(),
+        };
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
 
         match asset {
@@ -257,7 +264,7 @@ impl Studio {
                 // F-010: unit cube resting on y=0; the placement's scale is its size in metres (furniture stand-ins).
                 let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
                 world.spawn((tf, Visibility::default(), Projected)).with_children(|c| {
-                    c.spawn((Mesh3d(cube), MeshMaterial3d(wall_m), Transform::from_xyz(0.0, 0.5, 0.0)));
+                    c.spawn((Mesh3d(cube), MeshMaterial3d(box_m), Transform::from_xyz(0.0, 0.5, 0.0)));
                 });
             }
             Some(a) if !a.source_uri.starts_with("builtin:") => {
@@ -269,11 +276,21 @@ impl Studio {
                     .with_settings(gltf_settings)
                     // A PathBuf is never parsed for `#label` syntax, so a `#` in the model path stays part of the file name.
                     .load(bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Scene(0).to_string()));
-                // A named clip (not a joint-table pose): its position in `AssetDef.clips` is the glTF animation index.
-                let clip = p.pose_or_anim.as_ref().filter(|id| !a.poses.contains_key(*id)).and_then(|id| a.clips.iter().position(|c| c == id)).map(|i| {
-                    let path = bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Animation(i).to_string());
-                    (world.resource::<AssetServer>().load_builder().with_settings(gltf_settings).load::<AnimationClip>(path), p.anim_time_sec.unwrap_or(0.0))
-                });
+                let named = p.pose_or_anim.as_ref().and_then(|id| a.poses.get(id));
+                // A baked clip to show: the placement's own, or a pose's `sourceClip` (T-051): frozen at `sampleTimeSec`, else at the
+                // placement's `animTimeSec`, which `state_at` advances through a cut. The glTF animation index is looked up by name (B-014).
+                let clip_at = match named {
+                    Some(np) => np.source_clip.as_ref().map(|c| (c, np.sample_time_sec.or(p.anim_time_sec).unwrap_or(0.0))),
+                    None => p.pose_or_anim.as_ref().filter(|id| a.clips.contains(*id)).map(|id| (id, p.anim_time_sec.unwrap_or(0.0))),
+                };
+                let clip = match clip_at {
+                    Some((id, seconds)) => {
+                        let i = clip::animation_index(&path, id)?;
+                        let path = bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Animation(i).to_string());
+                        Some((world.resource::<AssetServer>().load_builder().with_settings(gltf_settings).load::<AnimationClip>(path), seconds))
+                    }
+                    None => None,
+                };
                 resident.entry(path).or_insert_with(|| handle.clone().untyped());
                 let server = world.resource::<AssetServer>().clone();
                 // Masks are flat colours: skip slot parsing and texture loads.
@@ -305,7 +322,6 @@ impl Studio {
                         h.clone().typed()
                     })?
                 };
-                let named = p.pose_or_anim.as_ref().and_then(|id| a.poses.get(id));
                 let pose = named.map(|np| resolve_bones(&np.bone_overrides, &a.bone_map)).unwrap_or_default();
                 let root_offset = named.map(|np| np.root_offset).unwrap_or_default();
                 let tf = Transform { scale: tf.scale * a.unit_scale, ..tf };
@@ -321,6 +337,13 @@ impl Studio {
                         colors,
                         mask: mask_c,
                         bind_reset: a.reset_to_bind_pose,
+                        // Masks are flat colours per placement: tags would only add noise.
+                        tags: if mask {
+                            vec![]
+                        } else {
+                            let node = |t: &BoneTag| a.bone_map.get(&t.bone_name).map_or(t.bone_name.clone(), |b| b.node().to_string());
+                            a.bone_tags.iter().filter(|t| p.active_tags.contains(&t.id)).map(|t| (t.clone(), node(t))).collect()
+                        },
                         clip,
                     },
                     Projected,

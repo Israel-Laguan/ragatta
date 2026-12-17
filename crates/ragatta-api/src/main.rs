@@ -3,7 +3,7 @@
 
 use clap::Parser;
 use ragatta_api::{mcp, rest, service};
-use ragatta_core::{Diff, load_library_file};
+use ragatta_core::{Diff, load_libraries};
 use rmcp::ServiceExt;
 use service::{LoadSceneReq, Service};
 use std::path::PathBuf;
@@ -37,8 +37,9 @@ struct Args {
     #[cfg(feature = "tls")]
     #[arg(long, requires = "tls_cert")]
     tls_key: Option<PathBuf>,
+    /// Repeat to combine libraries; an id defined twice is an error.
     #[arg(long, default_value = "assets/library.json")]
-    library: PathBuf,
+    library: Vec<PathBuf>,
     /// Optional scene manifest to load at startup.
     #[arg(long)]
     scene: Option<PathBuf>,
@@ -93,13 +94,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // SAFETY: set before the render/sysmon threads exist.
         unsafe { std::env::set_var("WGPU_ADAPTER_NAME", "llvmpipe") };
     }
+    // Before the renderer starts: a bad library must not leave it running.
+    let library = load_libraries(&args.library)?;
     let engine = ragatta_runtime::CaptureEngine::spawn(24);
     let svc = Arc::new(Service::new(engine, args.out_dir, args.blob_dir)?);
-    for asset in load_library_file(&args.library)? {
-        svc.dispatch(Diff::ImportAsset { asset }).map_err(|e| e.body.to_string())?;
-    }
-    if let Some(p) = args.scene {
-        svc.load_scene(LoadSceneReq { path: Some(p.display().to_string()), scene: None }).map_err(|e| e.body.to_string())?;
+    // A library or scene the core rejects must still join the renderer.
+    let setup = (|| {
+        for asset in library {
+            svc.dispatch(Diff::ImportAsset { asset }).map_err(|e| e.body.to_string())?;
+        }
+        if let Some(p) = args.scene {
+            svc.load_scene(LoadSceneReq { path: Some(p.display().to_string()), scene: None }).map_err(|e| e.body.to_string())?;
+        }
+        Ok::<(), String>(())
+    })();
+    if let Err(e) = setup {
+        svc.shutdown();
+        return Err(e.into());
     }
 
     let mut tasks = tokio::task::JoinSet::new();

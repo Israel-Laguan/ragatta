@@ -485,3 +485,16 @@ fn depth_value_matches_the_documented_encoding() {
         ((30.0 - 4.45) / 29.95 * 65535.0_f64).round()
     );
 }
+
+/// T-050: `--library` repeats; the same id in two libraries fails before anything renders.
+#[test]
+fn repeated_library_flags_combine_and_a_duplicate_id_fails() {
+    let run = |libs: &[&str]| {
+        let args: Vec<&str> = libs.iter().flat_map(|l| ["--library", l]).collect();
+        Command::new(env!("CARGO_BIN_EXE_ragatta-cli")).current_dir(ROOT).arg("notice").args(args).output().unwrap()
+    };
+    assert!(run(&["assets/library.json", "assets/test/test-library.json"]).status.success());
+    let twice = run(&["assets/test/test-library.json", "assets/test/test-library.json"]);
+    assert!(!twice.status.success());
+    assert!(String::from_utf8_lossy(&twice.stderr).contains("is defined in both"), "{}", String::from_utf8_lossy(&twice.stderr));
+}

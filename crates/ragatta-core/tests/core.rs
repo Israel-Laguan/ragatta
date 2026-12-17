@@ -377,3 +377,136 @@ fn batch_is_all_or_nothing_and_one_undo_step() {
     assert!(reconcile(&s, Diff::Batch { diffs: vec![] }).is_err());
     assert_eq!(reconcile(&s, Diff::Batch { diffs: vec![Diff::Undo] }).unwrap_err(), ReconcileError::NotReconcilable);
 }
+
+/// T-051: a pose on a clip keeps playing through a cut unless `sampleTimeSec` freezes it; `sourceClip` must name a clip.
+#[test]
+fn a_pose_on_a_clip_plays_through_a_cut_unless_sampled() {
+    let mut s = AppState::default();
+    for mut a in load_library_file(&root().join("assets/test/test-library.json")).unwrap() {
+        if a.id == "TEST-CESIUMMAN" {
+            for (id, at) in [("play", None), ("frozen", Some(0.5))] {
+                a.poses.insert(
+                    id.into(),
+                    serde_json::from_value(serde_json::json!({ "id": id, "label": id, "sourceClip": "clip0", "sampleTimeSec": at })).unwrap(),
+                );
+            }
+            let mut inf = a.poses["play"].clone();
+            inf.root_offset = [f32::INFINITY, 0.0, 0.0];
+            assert!(reconcile(&s, Diff::ImportAsset { asset: a.clone() }).is_ok());
+            let imported = reconcile(&s, Diff::ImportAsset { asset: a.clone() }).unwrap().0;
+            assert!(reconcile(&imported, Diff::UpsertPose { asset_id: a.id.clone(), pose: inf }).is_err(), "non-finite pose value");
+            let mut bad = a.clone();
+            bad.poses.get_mut("play").unwrap().source_clip = Some("nope".into());
+            assert!(reconcile(&s, Diff::ImportAsset { asset: bad }).is_err(), "sourceClip outside `clips`");
+        }
+        s = reconcile(&s, Diff::ImportAsset { asset: a }).unwrap().0;
+    }
+    let mut scene = load_scene_file(&root().join("assets/test/scene.json")).unwrap();
+    scene.cuts[0].duration_frames = 25;
+    let (cut, fps) = (scene.cuts[0].id.clone(), scene.fps as f32);
+    let s = reconcile(&s, Diff::LoadScene { scene }).unwrap().0;
+    let time_of = |pose: &str| {
+        let mut s = s.clone();
+        let id = s.active_scene_id.clone().unwrap();
+        s.scenes.get_mut(&id).unwrap().placements.get_mut("pl_man").unwrap().pose_or_anim = Some(pose.into());
+        state_at(&s, &cut, 12).unwrap().active_scene().unwrap().placements["pl_man"].anim_time_sec
+    };
+    assert_eq!(time_of("play"), Some(12.0 / fps));
+    assert_eq!(time_of("frozen"), None, "a sampled pose does not advance");
+}
+
+/// T-050: several library files combine in order; an id defined by two of them is an error naming both.
+#[test]
+fn libraries_combine_and_a_duplicate_id_is_an_error() {
+    let dir = std::env::temp_dir().join(format!("ragatta-libs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |name: &str, ids: &[&str]| {
+        let assets: Vec<_> = ids.iter().map(|id| serde_json::json!({ "id": id, "name": id, "sourceUri": "builtin:box" })).collect();
+        let p = dir.join(name);
+        std::fs::write(&p, serde_json::to_string(&assets).unwrap()).unwrap();
+        p
+    };
+    let (a, b, c) = (write("a.json", &["X", "Y"]), write("b.json", &["Z"]), write("c.json", &["Y"]));
+    let ids = |ps: &[std::path::PathBuf]| load_libraries(ps).map(|v| v.into_iter().map(|a| a.id).collect::<Vec<_>>());
+    assert_eq!(ids(&[a.clone(), b.clone()]).unwrap(), ["X", "Y", "Z"]);
+    let err = ids(&[a.clone(), c.clone()]).unwrap_err().to_string();
+    assert!(err.contains("`Y`") && err.contains("a.json") && err.contains("c.json"), "{err}");
+    assert!(ids(&[a, b, c]).is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T-048 gate: every committed manifest still loads with strict keys.
+#[test]
+fn every_committed_manifest_loads_with_strict_keys() {
+    for lib in ["assets/library.json", "assets/test/test-library.json"] {
+        load_library_file(&root().join(lib)).unwrap_or_else(|e| panic!("{lib}: {e}"));
+    }
+    for scene in ["assets/test/scene.json", "docs/schemas/scene-manifest.example.json", "spikes/s011-matrix-stress/lineup.json"] {
+        load_scene_file(&root().join(scene)).unwrap_or_else(|e| panic!("{scene}: {e}"));
+    }
+}
+
+/// T-048: a misspelt key is an error naming it, at every level of a scene and of a library entry; `$comment` is the exception.
+#[test]
+fn unknown_keys_are_rejected_but_comment_is_allowed() {
+    let scene: serde_json::Value = serde_json::from_slice(&std::fs::read(root().join("assets/test/scene.json")).unwrap()).unwrap();
+    assert!(scene.get("$comment").is_some(), "the fixture carries a $comment");
+    let with = |edit: &dyn Fn(&mut serde_json::Value)| {
+        let mut v = scene.clone();
+        edit(&mut v);
+        serde_json::from_value::<SceneDoc>(v).map_err(|e| e.to_string())
+    };
+    assert!(with(&|_| {}).is_ok());
+    for (what, edit) in [
+        ("top", (&|v: &mut serde_json::Value| v["rendrPass"] = "cel".into()) as &dyn Fn(&mut serde_json::Value)),
+        ("placement", &|v| v["placements"]["pl_man"]["visibel"] = true.into()),
+        ("transform", &|v| v["placements"]["pl_man"]["transform"]["position"] = serde_json::json!([0, 0, 0])),
+    ] {
+        let err = with(edit).expect_err(what);
+        assert!(err.contains("unknown field"), "{what}: {err}");
+    }
+    let asset = |extra: serde_json::Value| {
+        let mut a = serde_json::json!({ "id": "A", "name": "A", "sourceUri": "builtin:box" });
+        a.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        serde_json::from_value::<AssetDef>(a)
+    };
+    assert!(asset(serde_json::json!({ "$comment": "note" })).is_ok());
+    assert!(asset(serde_json::json!({ "unitscale": 2 })).unwrap_err().to_string().contains("unitscale"));
+}
+
+/// T-053: a per-cut override is set, replaced and cleared through `SetCutOverride`; bad input is rejected; it undoes.
+#[test]
+fn set_cut_override_sets_clears_and_undoes() {
+    let (s, cut) = moving_cut();
+    let at = |s: &AppState, anchor: CutAnchorMode| {
+        let c = s.active_scene().unwrap().cuts.iter().find(|c| c.id == cut).unwrap().clone();
+        (if anchor == CutAnchorMode::Start { c.start } else { c.end }).placements.get("pl_subject").cloned()
+    };
+    let set =
+        |ovr: Option<PlacementOverride>, anchor, placement: &str| Diff::SetCutOverride { cut_id: cut.clone(), anchor, placement_id: placement.into(), ovr };
+    let hidden = PlacementOverride { visible: Some(false), ..Default::default() };
+
+    let mut h = History::default();
+    let (s1, fx) = h.apply(&s, set(Some(hidden.clone()), CutAnchorMode::Start, "pl_subject")).unwrap();
+    assert_eq!(at(&s1, CutAnchorMode::Start), Some(hidden), "the entry is replaced, not merged");
+    assert_eq!(at(&s1, CutAnchorMode::End), at(&s, CutAnchorMode::End), "the other anchor is untouched");
+    assert!(fx.contains(&SideEffect::RebuildProjection));
+
+    let (s2, _) = h.apply(&s1, set(None, CutAnchorMode::Start, "pl_subject")).unwrap();
+    assert_eq!(at(&s2, CutAnchorMode::Start), None, "None clears the entry");
+    assert!(reconcile(&s2, set(None, CutAnchorMode::Start, "pl_subject")).is_ok(), "clearing nothing is fine");
+
+    assert!(matches!(reconcile(&s, set(Some(PlacementOverride::default()), CutAnchorMode::End, "pl_ghost")), Err(ReconcileError::UnknownPlacement(_))));
+    let nan = PlacementOverride { transform: Some(Transform3D { pos: [f32::NAN, 0.0, 0.0], rot: [0.0; 3], scale: [1.0; 3] }), ..Default::default() };
+    assert!(reconcile(&s, set(Some(nan), CutAnchorMode::End, "pl_subject")).is_err());
+    let bad_cut = Diff::SetCutOverride { cut_id: "NOPE".into(), anchor: CutAnchorMode::Start, placement_id: "pl_subject".into(), ovr: None };
+    assert!(matches!(reconcile(&s, bad_cut), Err(ReconcileError::UnknownCut(_))));
+
+    // A stale override of a removed placement can still be cleared; setting one cannot.
+    let (gone, _) = reconcile(&s1, Diff::RemovePlacement { scene_id: s1.active_scene_id.clone().unwrap(), placement_id: "pl_subject".into() }).unwrap();
+    assert_eq!(at(&reconcile(&gone, set(None, CutAnchorMode::Start, "pl_subject")).unwrap().0, CutAnchorMode::Start), None, "the stale entry is removed");
+    assert!(reconcile(&gone, set(Some(PlacementOverride::default()), CutAnchorMode::Start, "pl_subject")).is_err());
+
+    let (undone, _) = h.apply(&s2, Diff::Undo).unwrap();
+    assert_eq!(at(&undone, CutAnchorMode::Start), at(&s1, CutAnchorMode::Start));
+}

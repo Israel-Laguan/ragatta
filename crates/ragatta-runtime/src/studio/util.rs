@@ -3,7 +3,7 @@
 use crate::RuntimeError;
 use crate::blob::sha256_hex;
 use bevy::prelude::*;
-use ragatta_core::{BoneTarget, Vec3Arr};
+use ragatta_core::{AssetDef, BoneTarget, Placement, Vec3Arr};
 use std::collections::BTreeMap;
 
 /// What a material slot is set to: a `#hex` colour, or a texture file used as base colour.
@@ -37,6 +37,17 @@ pub(super) fn slot_values<'a>(
         .collect()
 }
 
+/// T-054: a `builtin:box` is coloured by its `color` slot (the placement's `materialOverrides`, else the asset's `materialSlots`).
+/// `None`: the default furniture beige. Only a `#` colour makes sense on a flat box.
+pub(super) fn box_color(asset: &AssetDef, p: &Placement) -> Result<Option<Color>, RuntimeError> {
+    let Some(v) = p.material_overrides.get("color").or_else(|| asset.material_slots.get("color")) else { return Ok(None) };
+    Some(v)
+        .filter(|v| v.starts_with('#'))
+        .and_then(|v| hex_color(v))
+        .map(Some)
+        .ok_or_else(|| RuntimeError::Asset(format!("builtin:box slot `color` must be a #RRGGBB colour, got `{v}`")))
+}
+
 pub(super) fn hex_color(s: &str) -> Option<Color> {
     Srgba::hex(s.trim_start_matches('#')).ok().map(Color::Srgba)
 }
@@ -60,6 +71,26 @@ pub(super) fn resolve_bones(pose: &BTreeMap<String, Vec3Arr>, map: &BTreeMap<Str
 
 pub(super) fn euler_deg(r: Vec3Arr) -> Quat {
     Quat::from_euler(EulerRot::XYZ, r[0].to_radians(), r[1].to_radians(), r[2].to_radians())
+}
+
+/// The product of the local scales from `e` up to the root: what the entity's own local scale is multiplied by in the world.
+pub(super) fn accumulated_scale(world: &World, e: Entity) -> Vec3 {
+    let mut scale = Vec3::ONE;
+    let mut cur = Some(e);
+    while let Some(c) = cur {
+        scale *= world.get::<Transform>(c).map_or(Vec3::ONE, |t| t.scale);
+        cur = world.get::<ChildOf>(c).map(|p| p.parent());
+    }
+    scale
+}
+
+/// A bone tag's marker mesh: a unit-sized primitive, sized by the tag's scale.
+pub(super) fn tag_mesh(shape: &str) -> Option<Mesh> {
+    match shape {
+        "sphere" => Some(Sphere::new(0.5).into()),
+        "cube" | "box" => Some(Cuboid::new(1.0, 1.0, 1.0).into()),
+        _ => None,
+    }
 }
 
 pub(super) fn descendants(world: &World, root: Entity) -> Vec<Entity> {
@@ -95,6 +126,29 @@ mod tests {
         assert!(matches!(v["Hair"], SlotValue::Color(_)));
         assert!(matches!(v["Skin"], SlotValue::Texture(_)));
         assert_eq!(loaded, ["tmp/skin.png"]);
+    }
+
+    #[test]
+    fn accumulated_scale_is_the_product_up_to_the_root() {
+        let mut w = World::new();
+        let root = w.spawn(Transform::from_scale(Vec3::new(2.0, 1.0, -1.0))).id();
+        let mid = w.spawn((Transform::from_scale(Vec3::splat(0.5)), ChildOf(root))).id();
+        let leaf = w.spawn((Transform::from_scale(Vec3::new(1.0, 4.0, 1.0)), ChildOf(mid))).id();
+        assert_eq!(accumulated_scale(&w, leaf), Vec3::new(1.0, 2.0, -0.5));
+        assert_eq!(accumulated_scale(&w, root), Vec3::new(2.0, 1.0, -1.0));
+    }
+
+    #[test]
+    fn box_color_needs_a_hash_prefixed_colour() {
+        let asset: AssetDef = serde_json::from_value(serde_json::json!({ "id": "B", "name": "b", "sourceUri": "builtin:box" })).unwrap();
+        let with = |v: &str| {
+            let mut p: Placement = serde_json::from_value(serde_json::json!({ "id": "p", "assetId": "B" })).unwrap();
+            p.material_overrides.insert("color".into(), v.into());
+            box_color(&asset, &p)
+        };
+        assert!(matches!(with("#FF0000"), Ok(Some(_))));
+        assert!(with("FF0000").is_err(), "a bare hex string is a texture path, not a colour");
+        assert!(matches!(box_color(&asset, &serde_json::from_value(serde_json::json!({ "id": "p", "assetId": "B" })).unwrap()), Ok(None)));
     }
 
     #[test]

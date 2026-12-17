@@ -1116,9 +1116,11 @@
       "title": "MCP/REST coverage of the remaining Diffs: lights (upsert/remove), cuts (upsert/remove), poses and bone tags, render pass, clone placement, undo/redo, export_contact_sheet as an MCP tool",
       "status": "backlog",
       "milestone": "M-006",
-      "notes": [],
+      "notes": [
+        "2026-12-15: Theater language alignment: include per-cut lighting overrides (not just global scene lights) so illumination can change cleanly between cuts."
+      ],
       "created": "2026-11-30",
-      "updated": "2026-11-30"
+      "updated": "2026-12-15"
     },
     {
       "id": "F-024",
@@ -1184,11 +1186,14 @@
       "id": "S-006",
       "type": "spike",
       "title": "AI Integration: End-to-end testing with real AI agents (Codex, Agent) to catch real-world usage issues beyond unit tests",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
-      "notes": [],
+      "notes": [
+        "2026-12-15: Claude Code stdio agent completed fixture edit, invalid-asset recovery and capture; independent PNG/hash checks passed. Codex unavailable; HTTP agent, image content, sessions and concurrency untested. Results and reproduction: docs/spikes/006-ai-integration-testing.md. Follow-up B-012; existing F-023 and F-024 cover remaining capabilities.",
+        "2026-12-15: Closed after the real-agent smoke test and separate operator-driven MCP forest exercise. Cut, pose, persistence, capture, asset, camera and batch-edit gaps are documented in docs/spikes/006-ai-integration-testing.md. Follow-ups F-029 through F-034 and B-013 supplement F-021 through F-024, T-046 and B-012. Retest is blocked under S-010."
+      ],
       "created": "2026-12-14",
-      "updated": "2026-12-14"
+      "updated": "2026-12-15"
     },
     {
       "id": "S-007",
@@ -1214,11 +1219,519 @@
       "id": "S-009",
       "type": "spike",
       "title": "Add YAML file support for scene definitions as alternative to UI/json workflow",
+      "status": "done",
+      "milestone": "M-006",
+      "notes": [
+        "2026-12-15: Findings in docs/spikes/009-yaml-scene-definitions.md: go for phase 1. yaml_serde (serde_yaml deprecated); merge keys need Value::apply_merge pre-pass; YAML 11-15x slower but ms-scale; +515KB binary; app Save now refuses .yaml paths.",
+        "2026-12-15: Decision (owner, after S-011): JSON-only, no YAML. Anchors don't help the real reuse cases (shared sets across scenes, beats across cuts, packs); JSON was generated, not hand-written. YAML prototype reverted; findings kept in the doc."
+      ],
+      "created": "2026-12-14",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "B-012",
+      "type": "bug",
+      "title": "MCP capture_photo tool description omits supported cel and depth passes",
       "status": "backlog",
       "milestone": "M-006",
+      "notes": [
+        "S-006 source inspection: capture_photo advertises pbr|mask while docs and render_sequence list pbr|cel|depth|mask. Verify supported behavior, align tool description, and add schema regression coverage."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "F-029",
+      "type": "feature",
+      "title": "MCP cut authoring: list, inspect, clone and patch cuts with independent placement pose times",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "Extend F-023 rather than duplicating raw cut Diff coverage. Expose narrow, explicit cut/anchor edits; add optional per-cut animation time with base fallback. Verify neither another cut nor base placements change. See docs/spikes/006-ai-integration-testing.md.",
+        "2026-12-15: S-011 evidence: a cut override can't set animTimeSec; the freeze needed a sampled-clip pose (B-017) per rig instead.",
+        "2026-12-15: Photo/cut-first alignment: cuts are the primary unit for re-posing/repositioning characters, swapping cameras, and changing lighting between shots; keep cut cloning/patching ergonomic for this loop."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "F-030",
+      "type": "feature",
+      "title": "Session persistence: validate asset dependencies on open, protect saves by revision, and export portable scenes",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "Build on F-021/F-022. Save one scene with all cuts; restore selected cut or choose first. Strict open reports unresolved IDs and backing glTF files without replacing the current session. Use atomic saves and reject stale explicit revisions. Separate export from session save; include library, assets and attribution or report external dependencies. Restrict writes to configured roots."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "F-031",
+      "type": "feature",
+      "title": "MCP still capture by cut anchor or frame without switching the active shot",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "Complement F-024 thumbnails and B-012. Reuse sequence evaluation for explicit frames, validate selector/range, preserve live state, and report cut/frame, output path, dimensions and hash. Report unresolved render dependencies rather than silently implying a complete shot."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "F-032",
+      "type": "feature",
+      "title": "MCP asset inspection and ground snap for scene composition",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "Expose selectable glTF nodes, bounds/base height, forward axis when known, clip durations, and attribution. Reject invalid source_node early. Ground placement from transformed bounds; report unsupported or unavailable metadata explicitly.",
+        "2026-12-15: S-011 evidence: finding pack nodes took ad-hoc glTF scripts. Background People's named nodes (Man10, Woman10) are empty; the meshes live under Armature.00x siblings. unitScale (citizens 0.55) and pivots came from lineup renders. Inspection should list armatures/meshes per top-level node and suggest unitScale from a human-height bound."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "F-033",
+      "type": "feature",
+      "title": "MCP camera framing and character eye-level POV at a selected frame",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "Frame selected placements with configurable margin; use an evaluated eye/head transform when available to position a camera aimed at another placement. Make fallback explicit. Start with a static computed camera; animated tracking is out of scope for the retest.",
+        "2026-12-15: S-011 evidence: matching four film frames took 3-6 render iterations per shot, mostly to get screen order right (who is left/right, who occludes whom). The framing helper should take a desired screen position per placement, not only 'fit these placements'.",
+        "2026-12-15: Theater language alignment: support composition framing targets (e.g. centering a prop/bone at u=0.5, OTS, medium/waist-up) in addition to eye-level POV."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "F-034",
+      "type": "feature",
+      "title": "MCP compact scene reads and atomic multi-placement edits",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "Expose a scene summary and scoped inspection rather than sending the whole manifest plus effective placements. Reuse existing groups and Diff::Batch for typed multi-placement edits; all or nothing and one undo step."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "B-013",
+      "type": "bug",
+      "title": "MCP update_placement silently ignores animation time without a clip argument",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "Repro: set a placement to a known clip, then update only anim_time_sec and inspect the returned placement. Seek the existing clip, or return an actionable error if none is selected. Add regression coverage and document time units/wrapping."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "S-010",
+      "type": "spike",
+      "title": "Real-agent MCP composition retest: three forest cuts, preview and save/reopen (blocked by F-021 through F-024, F-029 through F-034, T-046, B-012 and B-013)",
+      "status": "blocked",
+      "milestone": "M-006",
+      "notes": [
+        "Follow-up to S-006. Keep blocked until all listed prerequisites are done; the tracker does not auto-unblock. Run the real-agent acceptance procedure in docs/spikes/010-mcp-composition-retest.md and record outcomes per client/transport."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "T-047",
+      "type": "task",
+      "title": "Load YAML scene/library manifests (S-009 phase 1: ext dispatch, merge pre-pass, save guard)",
+      "status": "dropped",
+      "milestone": "M-006",
+      "notes": [
+        "2026-12-15: Dropped: S-009 closed as JSON-only."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "T-048",
+      "type": "task",
+      "title": "deny_unknown_fields on SceneDoc and AssetDef so misspelled JSON keys fail loudly (keep $comment)",
+      "status": "review",
+      "milestone": "M-006",
       "notes": [],
-      "created": "2026-12-14",
-      "updated": "2026-12-14"
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "S-011",
+      "type": "spike",
+      "title": "JSON scenes with asset packs and crowds: woman-in-red stress test (4 scenes, 10 cuts, 17 assets)",
+      "status": "done",
+      "milestone": "M-006",
+      "notes": [
+        "Findings in docs/spikes/011-json-packs-crowds-stress.md; scenes in assets/matrix/.",
+        "2026-12-15: Round 2 (film blocking, 10 cuts, ~245 lockstep walkers, shared boneMap pose table across 3 rigs): new findings 8-14 in the doc; B-016..B-018, T-051 filed.",
+        "2026-12-15: Spike files moved to spikes/s011-matrix-stress/ (library, lineup, gen_scenes.py); generated scenes go to its out/ (gitignored by spikes/**/out/)."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "B-014",
+      "type": "bug",
+      "title": "Clips resolve by position in AssetDef.clips, not by name: a partial clips list plays the wrong glTF animation silently",
+      "status": "review",
+      "milestone": "M-006",
+      "notes": [],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "B-015",
+      "type": "bug",
+      "title": "Skinned placement hidden in an earlier cut renders in bind pose when shown in a later cut (warm renderer: cuts command)",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "2026-12-15: Not reproduced (2026-12-15): hidden->visible on a warm engine renders identically to a fresh one, on fixtures (runtime/tests/warm_reveal.rs, kept as a guard) and on the real scene-4-agent (cuts and sequence, hide via visible:false, SUIT agent). Pre-fix commit cb093b4 also matched. No runtime change made; gen_scenes.py now hides the agent instead of moving it off-stage. Reopen with a repro if it returns."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "T-049",
+      "type": "task",
+      "title": "Asset-level pivot offset so sourceNode pack items (baked vertex offsets, authored height) land on their placement",
+      "status": "review",
+      "milestone": "M-006",
+      "notes": [
+        "2026-12-15: pivot is the model point (metres, placement scale 1) that lands on the placement position, applied when the root is spawned; works with and without sourceNode (matrix nodes in the packs made a node-local pivot unusable)."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "T-050",
+      "type": "task",
+      "title": "Repeatable --library so asset packs can live in separate library files (CLI, app, API)",
+      "status": "review",
+      "milestone": "M-006",
+      "notes": [],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "B-016",
+      "type": "bug",
+      "title": "cuts/photo render cut anchors without beats or clip time: contact sheets show path-driven characters at base positions",
+      "status": "review",
+      "milestone": "M-006",
+      "notes": [],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "B-017",
+      "type": "bug",
+      "title": "NamedPose sourceClip/sampleTimeSec are ignored by the runtime: a pose cannot sample a clip frame",
+      "status": "review",
+      "milestone": "M-006",
+      "notes": [],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "B-018",
+      "type": "bug",
+      "title": "Bone tags are editable in the app but never rendered by the runtime",
+      "status": "review",
+      "milestone": "M-006",
+      "notes": [],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "T-051",
+      "type": "task",
+      "title": "Layer pose bone overrides on top of a playing clip (head turn while walking)",
+      "status": "review",
+      "milestone": "M-006",
+      "notes": [],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "T-052",
+      "type": "task",
+      "title": "MCP tool upsert_pose: create or edit an asset's named pose (bone overrides, root offset) in the library",
+      "status": "review",
+      "milestone": "M-006",
+      "notes": [
+        "2026-12-15: Edits are session-only: no library writer exists; B-019's tuned values live in spikes/s011-matrix-stress/gen_scenes.py."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "T-053",
+      "type": "task",
+      "title": "MCP tool set_cut_override: set or clear a placement's per-cut anchor override (visible, transform, poseOrAnim)",
+      "status": "review",
+      "milestone": "M-006",
+      "notes": [],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "B-019",
+      "type": "bug",
+      "title": "Woman in red arms bend backward in RED-LOOK: shared arms-down pose values (tuned on the male) don't fit the female citizen rig",
+      "status": "review",
+      "milestone": "M-006",
+      "notes": [
+        "Found in S-011 round 2; could not be fixed through MCP (no pose or cut-override tools). Fix through the new upsert_pose tool once it exists.",
+        "2026-12-15: Fixed: CITIZEN-F arms X 80 -> 45 (FEMALE_POSES in gen_scenes.py), tuned and verified through MCP only (upsert_pose, set_cut_override, render_sequence on RED-LOOK)."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "T-054",
+      "type": "task",
+      "title": "builtin:box takes a colour (material override) so proxies like the S-011 gun are not wall-coloured",
+      "status": "review",
+      "milestone": "M-006",
+      "notes": [],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "S-012",
+      "type": "spike",
+      "title": "Re-run the woman-in-red stress test after m6-stress-fixes is live (fix B-019 through MCP only, contact sheets via cuts, freeze from a sampled clip, gun on a bone tag)",
+      "status": "blocked",
+      "milestone": "M-006",
+      "notes": [
+        "Blocked by the m6-stress-fixes PR: B-014..B-019, T-048..T-054. Same scenes and generator as S-011 (assets/matrix/); compare against docs/spikes/011.",
+        "2026-12-15: Scenes and generator now live in spikes/s011-matrix-stress/.",
+        "2026-12-15: Re-blocked against 4 film reference frames (crowd at the crossing, bump OTS, woman in red POV, frozen three-shot); compare in renders/matrix-ref (local). New authoring finding: placement_path beats apply after anchor overrides, so a cut's transform override is silently ignored for a placement that also has a path in that cut.",
+        "2026-12-15: Updated scope: validate the 3-language MCP workflow (S-014) end-to-end once pose JSON (S-013), modular glTF characters (S-015), sockets (T-057), frame report (T-060), and lookAt/aimAt (T-062) land."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "B-020",
+      "type": "bug",
+      "title": "placement_path beats silently override a cut's transform override for the same placement: warn or reject, and document the precedence",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "S-011 AGENT-3SHOT: Morpheus's override position was ignored because his walk path still ran in that cut; fixed by a speed-0 path at the new spot."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "T-055",
+      "type": "task",
+      "title": "Camera follows a placement over a cut (offset and look target), instead of duplicating its motion in the start/end anchors",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "S-011 tracking shots recompute neo_x(t) for both anchors; anchor interpolation is linear, so this only works for straight, constant-speed walks.",
+        "2026-12-15: Priority note: under the photo/cut-first focus, continuous camera-follow beats are lower priority than per-cut framing (F-033), frame reports (T-060), and pose/socket tools."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "T-056",
+      "type": "task",
+      "title": "Placement facing helper: turn a placement (base or cut override) to face a point or another placement",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "S-011: 'Morpheus faces camera' and 'Neo turns to the agent' were hand-computed atan2 yaw values.",
+        "2026-12-15: Theater/Pose boundary: T-056 rotates the whole placement body (rot.y, e.g. parallel to a wall or facing a target), while T-062 independently solves head/neck lookAt and limb aimAt for body-vs-head twist."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "T-057",
+      "type": "task",
+      "title": "Attach a placement to another placement's bone (socket) so props follow hands",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "S-011 gun is a separate box positioned by hand at an estimated hand point; B-018 renders bone-tag markers only, not arbitrary assets.",
+        "2026-12-15: S-011 retro: every Agent body rotation or arm tweak detached PROP-GUN in AGENT-3SHOT; bone socket attachment is one of the highest-ROI fixes."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "T-058",
+      "type": "task",
+      "title": "Bulk cut overrides for a group or selection (one pose or visibility for many placements in a cut)",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "S-011 freeze: 245 walkers x 2 anchors = 490 identical poseOrAnim overrides; hiding the 50-person waiting crowd needed 100 more.",
+        "2026-12-15: Editor/Theater alignment: include moving/repositioning a whole group together across cuts alongside bulk pose and visibility overrides."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "T-059",
+      "type": "task",
+      "title": "Pose authoring aid: per-rig bone-axis preview, or an MCP tool that renders a pose test sheet for one asset",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "S-011: Mixamo and the business-man rig disagree on arm/leg axes and signs; every pose took 2-4 lab renders. Mixamo arm X alone swings arms behind the back.",
+        "2026-12-15: Synergy with S-013 and S-015: once modular characters share one canonical skeleton, bone-axis inspection becomes a one-time rig calibration step on import rather than per-pose guesswork."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "B-021",
+      "type": "bug",
+      "title": "materialOverrides colour multiplies a textured slot instead of replacing it (brown renders purple)",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "S-011: Morpheus's brown clothing came out purple on the citizen's textured slot; red only worked because that texture is light."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "T-060",
+      "type": "task",
+      "title": "Frame report for a cut frame (MCP): which placements are in view, their screen position, size and occlusion",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "S-011: the agent could only learn that Morpheus was hidden behind the gun, or that Neo was on the wrong side, by rendering and looking.",
+        "2026-12-15: S-011 retro: include evaluated world-space key bone positions (head, neck, hand.L, hand.R) alongside screen [u,v], height_pct, and occlusion so the AI can align props and verify perspective heights before rendering."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "T-061",
+      "type": "task",
+      "title": "Share beats across cuts (coverage of the same action without copying every path beat)",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "S-011: BUMP-FRONT and BUMP-OTS covered the same action and each carried the same ~500 beats; crowd continuity across cuts is computed by hand (crowd_beats t0).",
+        "2026-12-15: Priority note: under the photo/cut-first focus, shared path beats across cuts are lower priority than static per-cut pose, lighting, and sprite composition."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "S-013",
+      "type": "spike",
+      "title": "Canonical 3D pose JSON format and rig-independent retargeting (evaluate MMPose/RTMPose/RTMW/RTMPose3D and SMPL for scriptable poses and reference-to-pose extraction)",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "S-011 retro: rig-local Euler degrees break across Mixamo/SUIT/female rigs. Evaluate MMPose / RTMPose (arXiv:2303.07399) / RTMW / RTMPose3D (multi-person, whole-body body+hands+feet+face, 3D keypoints) and SMPL/4D-Humans as a canonical JSON pose language that scripts can read/compute and retarget onto any calibrated glTF rig, plus image-to-3D-pose extraction from reference frames."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "T-062",
+      "type": "task",
+      "title": "Semantic lookAt (head/neck) and aimAt (limb) pose targets in world space, eliminating rig-local Euler guesswork",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "S-011 retro: aiming Agent's right arm at Neo and turning the woman in red's head to Neo's POV took ~10+ render iterations due to rig-specific Euler axes/signs. World-space lookAt/aimAt targeting a point or placement:bone solves direction cleanly."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "T-063",
+      "type": "task",
+      "title": "Procedural seeded pose variation (head yaw/pitch, arm bend, stance shift) for standing/idle crowds",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "S-011 retro: CROSSWALK needed 16 generated pose variants (crowd_wait_poses) so 90 standing characters didn't look identical. A seeded poseJitter/variation parameter on placements or groups avoids boilerplate pose tables."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "T-064",
+      "type": "task",
+      "title": "Debug framing overlay (center crosshair, rule-of-thirds grid, 2D boxes and placement IDs) for AI visual verification",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "S-011 retro: verifying horizontal center (gun muzzle at u=0.5), perspective height ratios, and overlapping placements took extra renders; a lightweight debug overlay speeds up MCP visual feedback."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "T-065",
+      "type": "task",
+      "title": "Persist MCP upsert_pose edits (save_library or scene-local pose overrides) so interactive tuning survives reload",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "S-011 retro: upsert_pose edits currently live only in memory and are not written back to library.json, splitting interactive MCP exploration from checked-in manifests."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "S-014",
+      "type": "spike",
+      "title": "Design Ragatta's 3-language authoring model (Editor, Theater/Blocking, Human Pose) before codifying the MCP API",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "Design the domain vocabulary and JSON contracts for three layered languages first, then expose them cleanly via MCP: (1) Editor language: sessions, scenes, asset library, instantiation/placements, groups, cuts, renders/comparisons; (2) Theater language: camera framing/tracking, illumination, lookAt/aimAt/facing, props & bone sockets, blocking postures, beats; (3) Human pose language: canonical 3D poses (S-013: MMPose/RTMPose3D/SMPL), pose variations, seeded randomness/jitter, procedural & clip-layered poses. Links S-013, T-055..T-065, F-023..F-034.",
+        "2026-12-15: Anchored on photo/storyboard cut composition as the primary focus: moving grouped assets together, re-posing/repositioning characters per cut, changing camera and illumination per cut, and layering 2D FX sprites (T-066)."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "S-015",
+      "type": "spike",
+      "title": "Modular shared-skeleton glTF characters (swappable hair, clothes, face/skin, eyewear and props on one canonical rig; evaluate open-source MPFB2/MakeHuman CC0, VRM 1.0 humanoid spec, and Quaternius/KayKit)",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "S-011 retro: eliminate per-rig pose hacks (FEMALE_POSES, SUIT boneMap signs) and single-texture material limits (SUIT business_suit_man) by standardizing on 1-2 glTF base meshes sharing one canonical skeleton with modular skinned/socketed slots (hair, top, bottom, eyewear, props) and separate material slots (skin, clothing). Favor permissive open-source / CC0 pipelines compatible with Bevy glTF skinning."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
+    },
+    {
+      "id": "T-066",
+      "type": "task",
+      "title": "Textured 2D FX sprites / camera-facing billboards (explosions, muzzle flashes, smoke) as placements or cut overrides",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "Theater language: allow textured alpha-blended 2D billboard quads (explosions, muzzle flashes, smoke, impact cards) to be placed in world space, toggled per cut, or attached to bone sockets (T-057) for photo/cut composition."
+      ],
+      "created": "2026-12-15",
+      "updated": "2026-12-15"
     }
   ]
 }

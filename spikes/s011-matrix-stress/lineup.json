@@ -1,0 +1,37 @@
+{
+  "$comment": "Calibration lineup for the Matrix stress test: every library asset once, to check scale, sourceNode and clips.",
+  "schemaVersion": 1,
+  "id": "matrix_lineup",
+  "name": "Matrix lineup",
+  "fps": 24,
+  "renderWidth": 960,
+  "renderHeight": 540,
+  "renderPass": "pbr",
+  "placements": {
+    "road":   { "id": "road",   "assetId": "CITY-ROAD" },
+    "street": { "id": "street", "assetId": "CITY-STREET", "visible": false },
+    "m":      { "id": "m",      "assetId": "CITIZEN-M",  "poseOrAnim": "walking",  "transform": { "pos": [-3, 0, 2], "rot": [0, 0, 0], "scale": [1, 1, 1] } },
+    "f":      { "id": "f",      "assetId": "CITIZEN-F",  "poseOrAnim": "walking",  "transform": { "pos": [-1.5, 0, 2], "rot": [0, 0, 0], "scale": [1, 1, 1] }, "materialOverrides": { "clothing": "#D0101A" } },
+    "suit":   { "id": "suit",   "assetId": "SUIT",       "poseOrAnim": "Rig|walk", "transform": { "pos": [0, 0, 2], "rot": [0, 0, 0], "scale": [1, 1, 1] } },
+    "bgm":    { "id": "bgm",    "assetId": "BG-MAN10",   "poseOrAnim": "Scene",    "transform": { "pos": [1.5, 0, 2], "rot": [0, 0, 0], "scale": [1, 1, 1] } },
+    "bgw":    { "id": "bgw",    "assetId": "BG-WOMAN10", "poseOrAnim": "Scene",    "transform": { "pos": [3, 0, 2], "rot": [0, 0, 0], "scale": [1, 1, 1] } },
+    "tree":   { "id": "tree",   "assetId": "CITY-TREE",  "transform": { "pos": [-6, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } },
+    "bench":  { "id": "bench",  "assetId": "CITY-BENCH", "transform": { "pos": [5, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } },
+    "lamp":   { "id": "lamp",   "assetId": "CITY-LAMP",  "transform": { "pos": [6.5, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } }
+  },
+  "lights": {
+    "sun": { "id": "sun", "kind": "directional", "colorHex": "#FFF4E0", "intensity": 3.0, "pos": [8, 12, 10], "target": [0, 0, 0], "castShadow": true }
+  },
+  "cuts": [
+    {
+      "id": "LINEUP", "order": 1, "name": "Lineup", "durationFrames": 24, "deterministicSeed": 1,
+      "start": { "camera": { "id": "cam", "name": "cam", "pos": [0, 1.6, 11], "target": [0, 1.0, 1], "rollDeg": 0, "focalLengthMm": 28, "sensorHeightMm": 24 }, "placements": {} },
+      "end":   { "camera": { "id": "cam", "name": "cam", "pos": [0, 1.6, 11], "target": [0, 1.0, 1], "rollDeg": 0, "focalLengthMm": 28, "sensorHeightMm": 24 }, "placements": {} }
+    },
+    {
+      "id": "CITY", "order": 2, "name": "City street pack", "durationFrames": 24, "deterministicSeed": 1,
+      "start": { "camera": { "id": "cam", "name": "cam", "pos": [0, 60, 120], "target": [0, 0, 0], "rollDeg": 0, "focalLengthMm": 24, "sensorHeightMm": 24 }, "placements": { "road": { "visible": false }, "street": { "visible": true } } },
+      "end":   { "camera": { "id": "cam", "name": "cam", "pos": [0, 60, 120], "target": [0, 0, 0], "rollDeg": 0, "focalLengthMm": 24, "sensorHeightMm": 24 }, "placements": { "road": { "visible": false }, "street": { "visible": true } } }
+    }
+  ]
+}
