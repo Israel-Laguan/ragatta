@@ -38,6 +38,19 @@ fn load_scene_sets_active_scene_and_first_cut_camera() {
 }
 
 #[test]
+fn load_scene_selects_the_first_ordered_cut_when_selection_is_missing_or_stale() {
+    let base = loaded();
+    let mut scene = base.active_scene().unwrap().clone();
+    let first = scene.cuts.iter().min_by_key(|cut| cut.order).unwrap().id.clone();
+    for selected in [None, Some("removed".to_owned())] {
+        scene.selected_cut_id = selected;
+        let state = reconcile(&base, Diff::LoadScene { scene: scene.clone() }).unwrap().0;
+        assert_eq!(state.active_cut_id.as_deref(), Some(first.as_str()));
+        assert_eq!(state.active_scene().unwrap().selected_cut_id.as_deref(), Some(first.as_str()));
+    }
+}
+
+#[test]
 fn fov_matches_optics() {
     let cam = CameraDef { focal_length_mm: 50.0, ..Default::default() };
     assert!((cam.vertical_fov_rad().to_degrees() - 26.99).abs() < 0.01);
@@ -47,7 +60,14 @@ fn fov_matches_optics() {
 
 #[test]
 fn switch_cut_applies_camera_and_anchor_overrides() {
-    let s = loaded();
+    let base = loaded();
+    let mut scene = base.active_scene().unwrap().clone();
+    let first = scene.cuts.iter_mut().find(|cut| cut.id == "CUT-01").unwrap();
+    for anchor in [&mut first.start, &mut first.end] {
+        anchor.placements.insert("pl_observer".into(), PlacementOverride { visible: Some(true), transform: None, pose_or_anim: None });
+    }
+    scene.selected_cut_id = Some("CUT-01".into());
+    let s = reconcile(&base, Diff::LoadScene { scene }).unwrap().0;
     let visible = |s: &AppState| s.effective_placements().iter().find(|p| p.id == "pl_observer").unwrap().visible;
     assert!(visible(&s));
     let (s, fx) = reconcile(&s, Diff::SwitchCut { cut_id: "CUT-02".into(), anchor: CutAnchorMode::Start, hard_cut: true }).unwrap();

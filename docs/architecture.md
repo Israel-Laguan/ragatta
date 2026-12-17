@@ -194,7 +194,7 @@ pub struct AppState {
 }
 ```
 
-`SceneDoc.selectedCutId` records the selected cut when a session is saved. Loading restores it when it still exists; otherwise the first cut by `order` is selected.
+`SceneDoc.selected_cut_id` (serialized as `selectedCutId`) records the selected cut when a session is saved. Loading restores it when it still exists; otherwise the first cut by `order` is selected.
 
 ---
 

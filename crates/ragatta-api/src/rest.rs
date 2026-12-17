@@ -94,7 +94,12 @@ pub fn router(svc: Arc<Service>) -> Router {
         )
         .route(
             "/api/v1/assets/inspect",
-            post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r: InspectAssetReq| blocking(s, move |s| s.inspect_asset(r)).await) }),
+            post(|State(s): S, b: Bytes| async move {
+                match raw_body::<InspectAssetReq>(b) {
+                    Ok(r) => blocking(s, move |s| s.inspect_asset(r)).await,
+                    Err(resp) => resp,
+                }
+            }),
         )
         .route(
             "/api/v1/assets/{id}/poses/{pose}",
@@ -112,7 +117,10 @@ pub fn router(svc: Arc<Service>) -> Router {
             patch(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.update_placement(id, r))) })
                 .delete(|State(s): S, Path(id): Path<String>| async move { reply(s.remove_placement(id)) }),
         )
-        .route("/api/v1/placements/{id}/snap-to-ground", post(|State(s): S, Path(id): Path<String>| async move { reply(s.snap_to_ground(SnapToGroundReq { id })) }))
+        .route(
+            "/api/v1/placements/{id}/snap-to-ground",
+            post(|State(s): S, Path(id): Path<String>| async move { blocking(s, move |s| s.snap_to_ground(SnapToGroundReq { id })).await }),
+        )
         .route("/api/v1/scene/export", post(|State(s): S, b: Bytes| async move {
             match raw_body::<ExportSceneReq>(b) {
                 Ok(r) => blocking(s, move |s| s.export_scene(r)).await,

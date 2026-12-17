@@ -309,13 +309,16 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
             scene.lights.values().try_for_each(validate_light)?;
             scene.cuts.iter().try_for_each(validate_cut)?;
             s.render_pass = scene.render_pass;
-            let selected_cut_id = scene.selected_cut_id.as_ref().filter(|id| scene.cuts.iter().any(|cut| &cut.id == *id)).cloned();
+            let selected_cut_id = scene
+                .selected_cut_id
+                .as_ref()
+                .filter(|id| scene.cuts.iter().any(|cut| &cut.id == *id))
+                .cloned()
+                .or_else(|| scene.cuts.iter().min_by_key(|cut| cut.order).map(|cut| cut.id.clone()));
             scene.selected_cut_id = selected_cut_id.clone();
             s.active_cut_id = selected_cut_id.clone();
             s.active_anchor = CutAnchorMode::Start;
-            if let Some(cut) =
-                selected_cut_id.as_ref().and_then(|id| scene.cuts.iter().find(|cut| &cut.id == id)).or_else(|| scene.cuts.iter().min_by_key(|cut| cut.order))
-            {
+            if let Some(cut) = selected_cut_id.as_ref().and_then(|id| scene.cuts.iter().find(|cut| &cut.id == id)) {
                 s.active_camera = cut.start.camera.clone();
             }
             s.active_scene_id = Some(scene.id.clone());

@@ -6,7 +6,11 @@ impl Service {
     pub fn export_scene(&self, r: ExportSceneReq) -> ApiResult {
         let state = self.bus.state();
         let scene = state.active_scene().cloned().ok_or_else(|| ApiError::new(409, "noActiveScene", "load a scene first"))?;
-        let rel = Path::new(r.out_dir.as_deref().unwrap_or("scene-export"));
+        let out_dir = r.out_dir.as_deref().unwrap_or("scene-export");
+        if out_dir.contains('\0') {
+            return Err(ApiError::bad("NUL in output path"));
+        }
+        let rel = Path::new(out_dir);
         let name = rel.file_name().ok_or_else(|| ApiError::bad("out_dir must name a new relative directory"))?;
         let parent_rel = rel.parent().unwrap_or(Path::new(""));
         let parent = self.output_directory(parent_rel)?;
@@ -21,40 +25,50 @@ impl Service {
             Err(e) => return Err(ApiError::new(500, "io", e.to_string())),
         }
 
-        let mut library = Vec::new();
-        let mut unresolved = Vec::new();
-        let ids: std::collections::BTreeSet<_> = scene.placements.values().map(|p| p.asset_id.as_str()).collect();
-        for (index, id) in ids.iter().enumerate() {
-            let Some(asset) = state.library.get(*id) else {
-                unresolved.push(json!({"assetId": id, "reason": "missingAsset"}));
-                continue;
-            };
-            let mut portable = asset.clone();
-            if !asset.source_uri.starts_with("builtin:") {
-                match copy_asset(&destination, index, asset) {
-                    Ok((uri, issues)) => {
-                        if let Some(uri) = uri {
-                            portable.source_uri = uri;
+        let result = (|| {
+            let mut library = Vec::new();
+            let mut unresolved = Vec::new();
+            let ids: std::collections::BTreeSet<_> = scene.placements.values().map(|p| p.asset_id.as_str()).collect();
+            for (index, id) in ids.iter().enumerate() {
+                let Some(asset) = state.library.get(*id) else {
+                    unresolved.push(json!({"assetId": id, "reason": "missingAsset"}));
+                    continue;
+                };
+                let mut portable = asset.clone();
+                if !asset.source_uri.starts_with("builtin:") {
+                    match copy_asset(&destination, index, asset) {
+                        Ok((uri, issues)) => {
+                            if let Some(uri) = uri {
+                                portable.source_uri = uri;
+                            }
+                            unresolved.extend(issues);
                         }
-                        unresolved.extend(issues);
+                        Err(error) => return Err(ApiError::new(500, "io", error)),
                     }
-                    Err(error) => return Err(ApiError::new(500, "io", error)),
                 }
+                library.push(portable);
             }
-            library.push(portable);
-        }
 
-        write_new(&destination.join("scene.json"), &scene)?;
-        write_new(&destination.join("library.json"), &library)?;
-        let attribution = ragatta_core::attribution_notice(&library);
-        write_text_new(&destination.join("ATTRIBUTION.md"), &format!("# Third-party assets\n\n{attribution}"))?;
-        Ok(json!({
-            "directory": destination,
-            "scene": destination.join("scene.json"),
-            "library": destination.join("library.json"),
-            "attribution": destination.join("ATTRIBUTION.md"),
-            "unresolvedDependencies": unresolved
-        }))
+            write_new(&destination.join("scene.json"), &scene)?;
+            write_new(&destination.join("library.json"), &library)?;
+            let attribution = ragatta_core::attribution_notice(&library);
+            write_text_new(&destination.join("ATTRIBUTION.md"), &format!("# Third-party assets\n\n{attribution}"))?;
+            Ok(json!({
+                "directory": destination,
+                "scene": destination.join("scene.json"),
+                "library": destination.join("library.json"),
+                "attribution": destination.join("ATTRIBUTION.md"),
+                "unresolvedDependencies": unresolved
+            }))
+        })();
+        match result {
+            Err(error) => match fs::remove_dir_all(&destination) {
+                Ok(()) => Err(error),
+                Err(cleanup) if cleanup.kind() == std::io::ErrorKind::NotFound => Err(error),
+                Err(cleanup) => Err(ApiError::new(500, "io", format!("{}; export cleanup also failed: {cleanup}", error.body))),
+            },
+            success => success,
+        }
     }
 }
 
@@ -99,7 +113,7 @@ fn copy_asset(destination: &Path, index: usize, asset: &AssetDef) -> Result<(Opt
         Err(error) => unresolved.push(json!({"assetId": asset.id, "reason": "invalidGltfDependencies", "detail": error.to_string()})),
     }
 
-    let uri = asset_dir.join(file_name).to_string_lossy().replace('\\', "/");
+    let uri = format!("{}/{}", asset_dir.to_string_lossy(), file_name.to_string_lossy());
     Ok((Some(uri), unresolved))
 }
 

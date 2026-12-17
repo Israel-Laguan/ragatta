@@ -81,6 +81,8 @@ pub struct AssetNode {
     pub armature_names: Vec<String>,
     #[serde(default)]
     pub bounds: Option<Bounds3>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grounding_bounds: Option<Bounds3>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

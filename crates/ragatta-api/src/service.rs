@@ -404,6 +404,7 @@ impl Service {
     }
 
     pub fn snap_to_ground(&self, r: SnapToGroundReq) -> ApiResult {
+        let _transition = self.transition.lock().unwrap();
         let state = self.bus.state();
         let scene = state.active_scene().ok_or_else(|| ApiError::new(409, "noActiveScene", "load a scene first"))?;
         let placement = scene.placements.get(&r.id).ok_or_else(|| rejected(ReconcileError::UnknownPlacement(r.id.clone())))?;
@@ -416,9 +417,22 @@ impl Service {
                     .nodes
                     .into_iter()
                     .find(|node| node.name == *node_name && node.selectable)
-                    .and_then(|node| node.bounds)
+                    .and_then(|node| node.grounding_bounds.or(node.bounds))
             } else {
-                asset.nodes.iter().find(|node| node.name == *node_name && node.selectable).and_then(|node| node.bounds.clone())
+                let inspected = asset.nodes.iter().find(|node| node.name == *node_name && node.selectable);
+                if let Some(bounds) = inspected.and_then(|node| node.grounding_bounds.clone()) {
+                    Some(bounds)
+                } else if asset.source_uri.starts_with("builtin:") {
+                    inspected.and_then(|node| node.bounds.clone())
+                } else {
+                    let fresh = ingest::inspect_gltf(Path::new(&asset.source_uri)).map_err(|e| ApiError::bad(e.to_string()))?;
+                    fresh
+                        .nodes
+                        .into_iter()
+                        .find(|node| node.name == *node_name && node.selectable)
+                        .and_then(|node| node.grounding_bounds.or(node.bounds))
+                        .or_else(|| inspected.and_then(|node| node.bounds.clone()))
+                }
             };
             node_bounds.as_ref()
         } else if let Some(bounds) = &asset.bounds {
@@ -451,7 +465,7 @@ impl Service {
         let mut grounded = world;
         grounded.pos[1] -= lowest;
         let local = placement.group.as_ref().and_then(|id| scene.groups.get(id)).map_or(grounded.clone(), |group| group.transform.local_of(&grounded));
-        self.dispatch(Diff::UpdateTransform { scene_id: scene.id.clone(), placement_id: r.id.clone(), transform: local.clone() })?;
+        self.dispatch_locked(Diff::UpdateTransform { scene_id: scene.id.clone(), placement_id: r.id.clone(), transform: local.clone() })?;
         Ok(json!({"placementId": r.id, "transform": local, "groundOffsetY": -lowest}))
     }
 

@@ -44,8 +44,12 @@ fn spawn(out_dir: &std::path::Path, mode: &[&str]) -> Server {
 
 /// Minimal HTTP/1.1 client (Connection: close) so tests need no HTTP crate.
 fn http(addr: &str, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
-    let mut s = TcpStream::connect(addr).unwrap();
     let body = body.map(|b| b.to_string()).unwrap_or_default();
+    http_raw(addr, method, path, &body)
+}
+
+fn http_raw(addr: &str, method: &str, path: &str, body: &str) -> (u16, Value) {
+    let mut s = TcpStream::connect(addr).unwrap();
     write!(
         s,
         "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -424,6 +428,9 @@ fn rest_sessions_round_trip_and_startup_flag() {
     let mut srv = spawn(d.path(), &["--rest", "127.0.0.1:0", "--sessions-dir", dir.to_str().unwrap()]);
     let addr = rest_addr(&mut srv);
 
+    let (bad_status, bad_json) = http_raw(&addr, "POST", "/api/v1/assets/inspect", "{");
+    assert_eq!(bad_status, 400);
+    assert_eq!(bad_json["error"], "badRequest");
     assert_eq!(http(&addr, "GET", "/api/v1/sessions", None).1["sessions"], json!([]));
     let (st, v) = http(&addr, "POST", "/api/v1/sessions", Some(json!({ "name": "boot" })));
     assert_eq!((st, v["sceneId"].clone()), (200, json!("boot")), "{v}");

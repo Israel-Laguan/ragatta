@@ -144,7 +144,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Inspect a library asset by asset_id or a server-local glTF by path. Returns selectable nodes, mesh/armature relationships, transformed bounds, height, clip durations, forward-axis availability and attribution."
+        description = "Inspect a library asset by asset_id or a server-local glTF by path. Returns selectable nodes, mesh/armature relationships, transformed bounds and per-node groundingBounds, height, clip durations, forward-axis availability and attribution."
     )]
     async fn inspect_asset(&self, Parameters(r): Parameters<InspectAssetReq>) -> Result<CallToolResult, ErrorData> {
         self.blocking(move |s| s.inspect_asset(r)).await
@@ -183,7 +183,7 @@ impl RagattaMcp {
         description = "Move a placement vertically so the lowest point of its transformed glTF bounds touches y=0. Accounts for source-node bounds, unit scale, pivot, rotation, scale and group transform; one undoable edit."
     )]
     async fn snap_to_ground(&self, Parameters(r): Parameters<SnapToGroundReq>) -> Result<CallToolResult, ErrorData> {
-        out(self.svc.snap_to_ground(r))
+        self.blocking(move |s| s.snap_to_ground(r)).await
     }
 
     #[tool(description = "Remove a placement from the active scene.")]
@@ -242,7 +242,9 @@ impl RagattaMcp {
         out(self.svc.upsert_pose(r.id, r.pose_id, r.pose))
     }
 
-    #[tool(description = "List the saved sessions (scene manifests in the sessions directory): {dir, current, sessions:[name]}.")]
+    #[tool(
+        description = "List the saved sessions (scene manifests in the sessions directory): {dir, current, sessions:[name], revisions:{name: contentHash}}."
+    )]
     async fn list_sessions(&self) -> Result<CallToolResult, ErrorData> {
         self.blocking(|s| s.list_sessions()).await
     }

@@ -86,13 +86,17 @@ impl SessionSync {
 
     /// Writes `scene` now (explicit save or autosave), keeping the outside version if the file changed since we synced.
     pub fn save(&mut self, scene: &SceneDoc) -> Result<Synced, SessionError> {
+        self.save_with_revision(scene, None).map(|(saved, _)| saved)
+    }
+
+    /// Performs an explicit optimistic-concurrency save and returns the revision of the exact bytes written.
+    pub fn save_with_revision(&mut self, scene: &SceneDoc, expected: Option<&str>) -> Result<(Synced, String), SessionError> {
         let path = self.store.path(&self.name)?;
         let current = mtime(&path);
-        let conflict = if current.is_some() && current != self.mtime { Some(self.keep_conflict(&path)?) } else { None };
-        // The mtime comes from the version we wrote, not from stat-ing the path a moment later.
-        let written = self.store.save(&self.name, scene)?;
-        (self.synced, self.mtime, self.polled) = (scene.clone(), Some(written), Some(written));
-        Ok(Synced::Saved { path, conflict })
+        let conflict = if expected.is_none() && current.is_some() && current != self.mtime { Some(self.keep_conflict(&path)?) } else { None };
+        let written = self.store.save_with_revision_snapshot(&self.name, scene, expected)?;
+        (self.synced, self.mtime, self.polled) = (scene.clone(), Some(written.stamp), Some(written.stamp));
+        Ok((Synced::Saved { path, conflict }, written.revision))
     }
 
     /// Writes a pending change now, before the session is switched, detached or the process exits.
@@ -220,7 +224,10 @@ mod tests {
         for t in [2.9, 3.5, 5.0] {
             assert_eq!(s.tick(secs(&f, t), Some(&again)), None, "our own write is not an outside change (t={t})");
         }
-        assert_eq!(std::fs::read_dir(f.store.dir()).unwrap().count(), 1);
+        assert_eq!(
+            std::fs::read_dir(f.store.dir()).unwrap().filter_map(Result::ok).filter(|e| e.path().extension().is_some_and(|ext| ext == "json")).count(),
+            1
+        );
     }
 
     #[test]
@@ -248,7 +255,11 @@ mod tests {
             assert_eq!(s.tick(secs(&f, t), Some(&outside)), None, "t={t}");
         }
         assert_eq!(f.store.load("a").unwrap().render_width, 777);
-        assert_eq!(std::fs::read_dir(f.store.dir()).unwrap().count(), 1, "no conflict copy for a clean reload");
+        assert_eq!(
+            std::fs::read_dir(f.store.dir()).unwrap().filter_map(Result::ok).filter(|e| e.path().extension().is_some_and(|ext| ext == "json")).count(),
+            1,
+            "no conflict copy for a clean reload"
+        );
     }
 
     #[test]
@@ -366,7 +377,11 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         std::fs::create_dir(&path).unwrap(); // opening succeeds on Unix, but copying from a directory fails
         assert!(s.save(&scene("S", 200)).is_err());
-        let entries = std::fs::read_dir(f.store.dir()).unwrap().map(|e| e.unwrap().path()).collect::<Vec<_>>();
+        let entries = std::fs::read_dir(f.store.dir())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|entry| entry.extension().is_some_and(|ext| ext == "json"))
+            .collect::<Vec<_>>();
         assert_eq!(entries, [path]);
     }
 

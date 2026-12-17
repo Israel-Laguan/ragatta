@@ -1313,7 +1313,8 @@
         "Expose selectable glTF nodes, bounds/base height, forward axis when known, clip durations, and attribution. Reject invalid source_node early. Ground placement from transformed bounds; report unsupported or unavailable metadata explicitly.",
         "2026-12-15: S-011 evidence: finding pack nodes took ad-hoc glTF scripts. Background People's named nodes (Man10, Woman10) are empty; the meshes live under Armature.00x siblings. unitScale (citizens 0.55) and pivots came from lineup renders. Inspection should list armatures/meshes per top-level node and suggest unitScale from a human-height bound.",
         "2026-12-17: Implemented glTF node/mesh/armature inspection, transformed bounds and clip metadata, early source-node validation, and undoable ground snap. REST/MCP coverage and cargo test --workspace pass on m6-assets; awaiting review.",
-        "2026-12-17: Scope decision: automatic unitScale suggestion is deferred; inspection reports source height and the existing scale, but deriving a recommendation needs an explicit target real-world height. Track this as follow-up rather than claiming it shipped."
+        "2026-12-17: Scope decision: automatic unitScale suggestion is deferred; inspection reports source height and the existing scale, but deriving a recommendation needs an explicit target real-world height. Track this as follow-up rather than claiming it shipped.",
+        "2026-12-17: The deferred target-height unitScale recommendation is tracked in T-070; S-010's gate and acceptance run include it."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-17"
@@ -1366,7 +1367,8 @@
       "milestone": "M-006",
       "notes": [
         "Follow-up to S-006. Keep blocked until all listed prerequisites are done; the tracker does not auto-unblock. Run the real-agent acceptance procedure in docs/spikes/010-mcp-composition-retest.md and record outcomes per client/transport.",
-        "2026-12-16: F-021 and F-022 merged in #10. Recheck all 13 prerequisites in docs/spikes/010-mcp-composition-retest.md before unblocking. T-046 alone does not establish real-agent coverage."
+        "2026-12-16: F-021 and F-022 merged in #10. Recheck all 13 prerequisites in docs/spikes/010-mcp-composition-retest.md before unblocking. T-046 alone does not establish real-agent coverage.",
+        "2026-12-17: T-070 is an additional prerequisite for this retest; verify target-height unitScale recommendations during the acceptance run."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-17"
@@ -1819,6 +1821,18 @@
         "2026-12-17: Real CC0 Quaternius Cleric/Monk share 32/32 joints with 0.000000 IBM diff; require separate skin/hair/top/bottom material slots."
       ],
       "created": "2026-12-16",
+      "updated": "2026-12-17"
+    },
+    {
+      "id": "T-070",
+      "type": "task",
+      "title": "Suggest unit scale from target real-world height",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "Given an explicit target real-world height, derive and report a unitScale recommendation from inspected source height; do not infer intended stature."
+      ],
+      "created": "2026-12-17",
       "updated": "2026-12-17"
     }
   ]
