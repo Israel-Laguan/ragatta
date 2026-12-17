@@ -49,6 +49,8 @@ to check evaluated frames 0, 12 and 23 without a renderer.
   ```json
   "lights": { "key": { "intensity": 1.0, "colorHex": "#ffd8b0" } }
   ```
+### Proposed contracts for open M6 tasks
+
 - **T-056 (placement `facing`):**
   ```json
   "facing": { "target": "partner", "axis": "+Z", "lockUp": true }

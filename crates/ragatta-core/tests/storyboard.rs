@@ -38,6 +38,11 @@ fn sparse_anchor_lights_interpolate_and_inherit_without_creating_lights() {
     let light = &mid.active_scene().unwrap().lights["key"];
     assert_eq!((light.intensity, light.color_hex.as_str()), (1., "#808080"));
     let mut cut = base.active_scene().unwrap().cuts[0].clone();
+    cut.duration_frames = 1;
+    let single = reconcile(&base, Diff::UpsertCut { cut: cut.clone() }).unwrap().0;
+    let end = state_at_anchor(&single, "wide", CutAnchorMode::End).unwrap();
+    let live = single.active_scene().unwrap().effective_lights(Some(&cut), CutAnchorMode::End);
+    assert_eq!(live, end.active_scene().unwrap().lights);
     cut.end.lights.get_mut("key").unwrap().color_hex = Some("bad".into());
     assert!(reconcile(&base, Diff::UpsertCut { cut }).is_err());
     let no_key = reconcile(&base, Diff::RemoveLight { scene_id: "duet".into(), light_id: "key".into() }).unwrap().0;

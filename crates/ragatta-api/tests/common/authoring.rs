@@ -21,6 +21,9 @@ pub fn run(mut call: impl FnMut(&str, &str, &str, Value, u16) -> Value) {
     assert_eq!(state["scene"]["lights"]["fill"]["intensity"], 2.0);
     let tag = json!({"id":"pin","boneName":"thigh.L","shape":"cube","offset":[0,0,0],"scale":[0.1,0.1,0.1],"colorHex":"#ff0000"});
     let asset = "TEST-RIGGEDFIGURE";
+    let mut invalid = tag.clone();
+    invalid["shape"] = json!("band");
+    call("upsert_bone_tag", "PUT", "assets/bone-tags", json!({"asset_id":asset,"tag":invalid}), 400);
     call("upsert_bone_tag", "PUT", "assets/bone-tags", json!({"asset_id":asset,"tag":tag}), 200);
     call("upsert_pose", "PUT", "assets/TEST-RIGGEDFIGURE/poses/wave", json!({"id":asset,"pose_id":"wave","label":"Wave"}), 200);
     call("set_cut_override", "PUT", "cuts/extra/overrides/actor", json!({"id":"extra","placement_id":"actor","pose_or_anim":"wave"}), 200);
@@ -65,7 +68,9 @@ pub fn mcp(mut rpc: impl FnMut(Value) -> Value) {
     let tools = rpc(json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}));
     let tool = tools["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "capture_photo").unwrap();
     assert!(tool["description"].as_str().unwrap().contains("pbr|cel|depth|mask"));
-    assert!(tool["inputSchema"].to_string().contains(r#""enum":["pbr","cel","depth","mask"]"#), "{tool}");
+    use ragatta_core::RenderPassMode::*;
+    let tags = [PbrLit, CelOutline, Depth, SemanticMask].map(|p| p.tag());
+    assert!(tool["inputSchema"].to_string().contains(&format!(r#""enum":{}"#, json!(tags))), "{tool}");
     let mut id = 2;
     run(|name, _, _, args, status| {
         id += 1;

@@ -47,7 +47,7 @@
 | `list_groups` | `GET /api/v1/groups` | The scene's groups with `transform`, `visible` and `members` (placement ids). |
 | `upsert_group` | `PUT /api/v1/groups/:id` | Create or update a group (`name`, `transform`, `visible`, `members`; a hidden group hides its members). A group is one level deep and holds placements; a member's own `transform` becomes local to the group, so moving the group moves it (cut-anchor overrides and `placement_path` beats are local too). `members` is the full member list; joining or leaving keeps the placement's world transform. Atomic, one undo step. |
 | `remove_group` | `DELETE /api/v1/groups/:id` | Delete a group. Body `{ "delete_members": true }` deletes its placements too; by default they are ungrouped and keep their world transform. |
-| `upsert_bone_tag` | `PUT /api/v1/assets/bone-tags` | Supply `asset_id` and a complete `tag` with `id`, `boneName`, `shape`, `colorHex`, `offset` and `scale`. Replaces the tag with that ID in memory. Returns `tagId`. The renderer supports sphere and cube (alias `box`) markers on placements with that tag active. |
+| `upsert_bone_tag` | `PUT /api/v1/assets/bone-tags` | Supply `asset_id` and a complete `tag` with `id`, `boneName`, `shape`, `colorHex`, `offset` and `scale`. Replaces the tag with that ID in memory. Returns `tagId`. Use `sphere`, `cube` or `box` for markers on placements with that tag active. |
 | `clone_placement` | `POST /api/v1/placements/:id/clone` | Copy the base placement 0.5 m along world X, preserving group membership, pose, tags and materials. MCP supplies `id`. Optional `new_id` defaults to the first available numbered suffix. Returns `placementId`. One undo step. |
 | `upsert_light` | `PUT /api/v1/lights` | Supply a complete `light` object with `id`, `kind` (point or directional), `pos`, `colorHex`, nonnegative `intensity` and optional `target`, `castShadow`. Returns `lightId`. |
 | `remove_light` | `DELETE /api/v1/lights/:id` | Remove the scene light. References in cuts and beats remain dormant until the light returns. MCP supplies `id`. |
@@ -78,6 +78,8 @@ Each anchor has a camera and optional `placements` and `lights` maps. To keep th
 ```
 
 An omitted field inherits the scene light’s value. Remove the entry to clear both overrides. Sequence frames interpolate the anchor intensities and color channels before applying active light beats. In the [storyboard](schemas/storyboard.example.json), the key has intensity 2 in wide, 1 in close and 0.5 during frames 8–15 of close. The base light stays unchanged.
+
+Output paths must be relative to the server output directory. Capture preflight rejects existing symbolic links below this directory. Keep that directory under server control during rendering.
 
 A live photo uses the selected anchor and live camera. Contact sheets and sequences evaluate clip time and beats from a snapshot without switching cuts. Use `render_sequence` with equal `from` and `to` for one specific frame. Captures return file metadata only. Cut patching, cut cloning, inline image previews and cross-process sync testing are separate follow-ups.
 

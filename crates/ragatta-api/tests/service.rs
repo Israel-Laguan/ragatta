@@ -646,7 +646,12 @@ fn sheet_preflights_all_cut_ids_and_bounds_before_rendering() {
     with_scene(&svc);
     assert_eq!(export(json!({})), 400);
     with_moving_cut(&svc, 2);
-    for v in [json!({"out_dir":"../x"}), json!({"pass":"bad"}), json!({"width":16,"height":8192})] {
+    let mut scene = svc.bus.state().active_scene().unwrap().clone();
+    scene.cuts.push(scene.cuts[0].clone());
+    svc.dispatch(Diff::LoadScene { scene }).unwrap();
+    assert_eq!(export(json!({})), 400);
+    svc.undo().unwrap();
+    for v in [json!({"out_dir":"bad\0dir"}), json!({"out_dir":"../x"}), json!({"pass":"bad"}), json!({"width":16,"height":8192})] {
         assert_eq!(export(v), 400);
     }
     let mut cut = svc.bus.state().active_scene().unwrap().cuts[0].clone();
@@ -688,4 +693,22 @@ fn camera_and_pass_undo_as_one_edit() {
     assert_eq!(svc.bus.state().render_pass, ragatta_core::RenderPassMode::Depth);
     svc.undo().unwrap();
     assert_eq!(svc.bus.state(), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn capture_preflight_rejects_symlinked_directories_and_files() {
+    use std::os::unix::fs::symlink;
+    let fake = Fake::default();
+    let (svc, d) = service(fake.clone());
+    with_moving_cut(&svc, 2);
+    let out = d.path().join("out");
+    std::fs::create_dir_all(out.join("contact-sheet")).unwrap();
+    symlink(d.path(), out.join("link")).unwrap();
+    symlink(d.path().join("missing"), out.join("contact-sheet/contact-sheet.html")).unwrap();
+    assert_eq!(svc.capture_photo(photo("link/photo.png")).unwrap_err().status, 400);
+    let req = RenderSequenceReq { out_dir: Some("link/sub".into()), ..sequence("CUT-A") };
+    assert_eq!(svc.render_sequence(req).unwrap_err().status, 400);
+    assert_eq!(svc.export_contact_sheet(Default::default()).unwrap_err().status, 400);
+    assert!(fake.seen.lock().unwrap().is_empty());
 }

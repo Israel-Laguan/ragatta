@@ -61,6 +61,9 @@ impl Service {
     }
 
     pub fn upsert_bone_tag(&self, r: UpsertBoneTagReq) -> ApiResult {
+        if !matches!(r.tag.shape.as_str(), "sphere" | "cube" | "box") {
+            return Err(ApiError::bad("tag shape must be sphere, cube or box"));
+        }
         let id = r.tag.id.clone();
         self.dispatch(Diff::UpsertBoneTag { asset_id: r.asset_id, tag: r.tag })?;
         Ok(json!({"tagId":id}))

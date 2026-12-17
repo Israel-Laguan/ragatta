@@ -44,8 +44,9 @@ impl SceneDoc {
     pub fn effective_lights(&self, cut: Option<&CutDef>, anchor: CutAnchorMode) -> BTreeMap<String, LightDef> {
         let mut lights = self.lights.clone();
         if let Some(cut) = cut {
+            let t = if anchor == CutAnchorMode::End && cut.duration_frames > 1 { 1.0 } else { 0.0 };
             for (id, l) in &mut lights {
-                cut.apply_light(id, l, if anchor == CutAnchorMode::Start { 0.0 } else { 1.0 });
+                cut.apply_light(id, l, t);
             }
         }
         lights
