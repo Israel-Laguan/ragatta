@@ -15,3 +15,5 @@ Use evaluated frame reports in core camera and transform helpers exposed through
 ## Acceptance and limits
 
 Check projected margins, target order, missing eye data, coincident targets and atomic undo. Confirm a cut edit leaves the base and other cuts intact. Defer continuous tracking and independent head aiming.
+
+Use viewport-matched camera framing (`screen_u`, `screen_v`, `torso_height_frac` with a top-of-head clearance guard `headClipped == false`, as proven in `spikes/s013-pose-retarget/closed_loop.py`) for `F-033`, and distinguish camera-relative vs. world-space `facing` for `T-056`.

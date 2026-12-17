@@ -17,3 +17,5 @@ Extend core cut evaluation, placement edits and the API service over the existin
 ## Acceptance and limits
 
 Check old manifests, two cuts sharing placements, independent samples, path conflicts and invalid timestamps. A failed batch must leave every placement unchanged and a successful batch must undo once. Preserve existing precedence. Defer shared paths and camera tracking to m6-motion.
+
+In `B-020`, cover the S-013 spike repro where cut `placement_path` beats overrode a `crowd` group's `+2.2 m` Z offset, and warn in `ragatta-cli photo` when a scene defines cuts but `--cut` is omitted.
