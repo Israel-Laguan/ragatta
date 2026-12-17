@@ -1,8 +1,52 @@
 //! Timeline beats of a cut: list, upsert, remove. Edits are `Diff`s, so they are validated and undoable like everything else.
 
 use super::{ApiError, ApiResult, Service};
-use ragatta_core::{CutBeat, Diff};
+use ragatta_core::{CutAnchorMode, CutBeat, CutDef, Diff, KnownBeat};
 use serde_json::{Value, json};
+
+pub(super) enum PathScope<'a> {
+    Cut,
+    Transform(&'a str, CutAnchorMode),
+    Frame(u32),
+}
+
+/// A path replaces only the interpolated local position. At an endpoint only
+/// its own anchor contributes, and a single-frame cut uses just the start.
+pub(super) fn path_warnings(cut: &CutDef, scope: PathScope<'_>) -> Vec<Value> {
+    let last = cut.duration_frames.max(1) - 1;
+    let mut warnings = vec![];
+    for beat in &cut.beats {
+        let CutBeat::Known(KnownBeat::PlacementPath { id, placement_id, start_frame, end_frame, .. }) = beat else { continue };
+        let (start, end) = (*start_frame, (*end_frame).min(last));
+        if start > end || matches!(scope, PathScope::Frame(f) if !(start..=end).contains(&f)) {
+            continue;
+        }
+        let (first, final_frame) = match scope {
+            PathScope::Frame(f) => (f, f),
+            _ => (start, end),
+        };
+        let mut anchors = vec![];
+        for anchor in [CutAnchorMode::Start, CutAnchorMode::End] {
+            let contributes = match anchor {
+                CutAnchorMode::Start => last == 0 || first < last,
+                CutAnchorMode::End => final_frame > 0,
+            };
+            // During set_cut_override the new transform has not been dispatched yet.
+            let overridden = match scope {
+                PathScope::Transform(pid, at) => pid == placement_id && at == anchor,
+                _ => cut.anchor(anchor).placements.get(placement_id).is_some_and(|o| o.transform.is_some()),
+            };
+            if contributes && overridden {
+                anchors.push(anchor);
+            }
+        }
+        if !anchors.is_empty() {
+            warnings.push(json!({"reason":"placementPathOverridesPosition","cutId":cut.id,"placementId":placement_id,"beatId":id,
+                "anchors":anchors,"startFrame":start,"endFrame":end,"message":"placement_path replaces the interpolated local position before group transforms."}));
+        }
+    }
+    warnings
+}
 
 impl Service {
     pub fn list_beats(&self, cut_id: &str) -> ApiResult {
@@ -11,18 +55,21 @@ impl Service {
             .active_scene()
             .and_then(|s| s.cuts.iter().find(|c| c.id == cut_id))
             .ok_or_else(|| ApiError::new(404, "unknownCut", format!("no cut `{cut_id}` in the active scene")))?;
-        Ok(json!({ "cutId": cut_id, "durationFrames": cut.duration_frames, "seed": cut.deterministic_seed, "beats": cut.beats }))
+        Ok(json!({"cutId":cut_id,"durationFrames":cut.duration_frames,"seed":cut.deterministic_seed,"beats":cut.beats,
+            "warnings":path_warnings(cut, PathScope::Cut)}))
     }
 
     /// `beat` is the beat itself: `{kind, id, startFrame, endFrame, ...}`. The same id replaces the existing beat.
     pub fn upsert_beat(&self, cut_id: String, beat: Value) -> ApiResult {
         let beat: CutBeat = serde_json::from_value(beat).map_err(|e| ApiError::bad(e.to_string()))?;
-        self.dispatch(Diff::UpsertBeat { cut_id: cut_id.clone(), beat })?;
+        let _transition = self.transition.lock().unwrap();
+        self.dispatch_locked(Diff::UpsertBeat { cut_id: cut_id.clone(), beat })?;
         self.list_beats(&cut_id)
     }
 
     pub fn remove_beat(&self, cut_id: String, beat_id: String) -> ApiResult {
-        self.dispatch(Diff::RemoveBeat { cut_id: cut_id.clone(), beat_id })?;
+        let _transition = self.transition.lock().unwrap();
+        self.dispatch_locked(Diff::RemoveBeat { cut_id: cut_id.clone(), beat_id })?;
         self.list_beats(&cut_id)
     }
 }

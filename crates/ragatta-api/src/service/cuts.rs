@@ -1,6 +1,7 @@
 //! Per-cut placement overrides (T-053): set or clear what a placement looks like at one anchor of a cut. One `Diff`, so it is
 //! validated and undoable like every other edit.
 
+use super::beats::{PathScope, path_warnings};
 use super::{ApiError, ApiResult, CutAnchorReq, Service, TransformReq, anchor};
 use ragatta_core::{Diff, PlacementOverride, ReconcileError};
 use schemars::JsonSchema;
@@ -33,10 +34,11 @@ impl Service {
             let state = self.bus.state();
             let cut = state.active_scene().and_then(|s| s.cuts.iter().find(|c| c.id == cut_id));
             if cut.is_some_and(|c| !c.anchor(anchor).placements.contains_key(&placement_id)) {
-                return Ok(json!({ "cutId": cut_id, "anchor": anchor, "placementId": placement_id, "override": null }));
+                return Ok(json!({ "cutId": cut_id, "anchor": anchor, "placementId": placement_id, "override": null, "warnings": [] }));
             }
         }
         let mut result = None;
+        let mut warnings = vec![];
         self.dispatch_with(|state| {
             let cut = state
                 .active_scene()
@@ -45,6 +47,9 @@ impl Service {
                 .iter()
                 .find(|c| c.id == cut_id)
                 .ok_or_else(|| ReconcileError::UnknownCut(cut_id.clone()))?;
+            if r.transform.is_some() && !r.clear {
+                warnings = path_warnings(cut, PathScope::Transform(&placement_id, anchor));
+            }
             let current = cut.anchor(anchor).placements.get(&placement_id);
             let ovr = (!r.clear).then(|| {
                 let old = current.cloned().unwrap_or_default();
@@ -57,6 +62,6 @@ impl Service {
             result = Some(ovr.clone());
             Ok(Diff::SetCutOverride { cut_id: cut_id.clone(), anchor, placement_id: placement_id.clone(), ovr })
         })?;
-        Ok(json!({ "cutId": cut_id, "anchor": anchor, "placementId": placement_id, "override": result.flatten() }))
+        Ok(json!({ "cutId": cut_id, "anchor": anchor, "placementId": placement_id, "override": result.flatten(), "warnings": warnings }))
     }
 }

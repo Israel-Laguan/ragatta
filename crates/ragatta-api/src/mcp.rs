@@ -1,6 +1,7 @@
 //! MCP server (stdio). Tool names and semantics mirror the REST routes (docs/ai-api.md §2).
 
 use crate::service::*;
+use base64::prelude::{BASE64_STANDARD, Engine as _};
 use rmcp::{
     ErrorData, ServerHandler,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -83,6 +84,15 @@ pub struct RemoveBeatReq {
     pub beat_id: String,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CaptureTool<T> {
+    #[serde(flatten)]
+    pub request: T,
+    /// Skip reading the PNG and return only the full-resolution file metadata.
+    #[serde(default)]
+    pub path_only: bool,
+}
+
 fn out(r: ApiResult) -> Result<CallToolResult, ErrorData> {
     Ok(match r {
         Ok(v) => CallToolResult::success(vec![ContentBlock::text(v.to_string())]),
@@ -94,6 +104,22 @@ fn out(r: ApiResult) -> Result<CallToolResult, ErrorData> {
 impl RagattaMcp {
     pub fn new(svc: Arc<Service>) -> Self {
         Self { svc, tool_router: Self::tool_router() }
+    }
+
+    async fn capture(&self, shot: Shot, path_only: bool) -> Result<CallToolResult, ErrorData> {
+        let svc = self.svc.clone();
+        let result =
+            tokio::task::spawn_blocking(move || svc.capture_one(shot, !path_only)).await.map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
+        match result {
+            Ok((metadata, png)) => {
+                let mut content = vec![ContentBlock::text(metadata.to_string())];
+                if let Some(png) = png {
+                    content.push(ContentBlock::image(BASE64_STANDARD.encode(png), "image/png"));
+                }
+                Ok(CallToolResult::success(content))
+            }
+            Err(e) => out(Err(e)),
+        }
     }
 
     async fn blocking(&self, f: impl FnOnce(&Service) -> ApiResult + Send + 'static) -> Result<CallToolResult, ErrorData> {
@@ -132,7 +158,9 @@ impl RagattaMcp {
         out(self.svc.add_placement(r))
     }
 
-    #[tool(description = "Move/rotate/scale a placement, change its pose, toggle visibility, or override material slots.")]
+    #[tool(
+        description = "Edit a base placement transform, pose, visibility or materials. anim_time_sec alone seeks its current clip in seconds modulo duration. Static or frozen poses cannot be sought."
+    )]
     async fn update_placement(&self, Parameters(r): Parameters<UpdatePlacementTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.update_placement(r.id, r.update))
     }
@@ -180,7 +208,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Set or clear how one placement looks at one anchor of a cut (id = cut id, placement_id, anchor = start (default) | end). Give visible, transform {pos,rot,scale} and/or pose_or_anim to set them (fields you omit keep their value; a transform is replaced as a whole, so an omitted rot is [0,0,0] and scale [1,1,1]), or clear=true to delete the placement's override at that anchor. The cut interpolates between its anchors (position, rotation and scale linearly; visibility and pose switch at the midpoint). Undoable."
+        description = "Set or clear how one placement looks at one anchor of a cut (id = cut id, placement_id, anchor = start (default) | end). Give visible, transform {pos,rot,scale} and/or pose_or_anim to set them (fields you omit keep their value; a transform is replaced as a whole, so an omitted rot is [0,0,0] and scale [1,1,1]), or clear=true to delete the placement's override at that anchor. The cut interpolates between its anchors (position, rotation and scale linearly; visibility and pose switch at the midpoint). Check warnings for placement_path beats that replace the local position. Undoable."
     )]
     async fn set_cut_override(&self, Parameters(r): Parameters<SetCutOverrideTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.set_cut_override(r.id, r.placement_id, r.set))
@@ -220,13 +248,15 @@ impl RagattaMcp {
         self.blocking(move |s| s.duplicate_session(r.name, r.to)).await
     }
 
-    #[tool(description = "List a cut's timeline beats. Beats run over startFrame..=endFrame of the cut, on top of the start/end interpolation (id).")]
+    #[tool(
+        description = "List a cut's timeline beats. Beats run over startFrame..=endFrame of the cut, on top of the start/end interpolation (id). Includes path conflict warnings."
+    )]
     async fn list_beats(&self, Parameters(r): Parameters<IdReq>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.list_beats(&r.id))
     }
 
     #[tool(
-        description = "Add or replace (same id) a beat on a cut. beat is one of {kind:'light',id,startFrame,endFrame,lightId,intensity:[from,to]?,colorHex:['#rrggbb','#rrggbb']?}, {kind:'camera_shake',id,startFrame,endFrame,amplitudeM,amplitudeRollDeg?,frequencyHz} (noise is seeded by the cut's deterministicSeed), {kind:'placement_path',id,startFrame,endFrame,placementId,waypoints:[[x,y,z],...],speedMetersPerSec} (holds at the last waypoint), {kind:'particles',id,startFrame,endFrame,origin:[x,y,z],ratePerSec?,lifetimeSec?,speedMetersPerSec?,gravityMps2?,sizeM?,colorHex?} (seeded burst of camera-facing quads in the pbr pass, none outside the frame range; ratePerSec*lifetimeSec at most 5000 per beat, and all beats together show at most 5000 particles per frame, cut in list order, so a later overlapping beat can lose its particles). Other kinds are stored but not rendered. Undoable."
+        description = "Add or replace (same id) a beat on a cut. beat is one of {kind:'light',id,startFrame,endFrame,lightId,intensity:[from,to]?,colorHex:['#rrggbb','#rrggbb']?}, {kind:'camera_shake',id,startFrame,endFrame,amplitudeM,amplitudeRollDeg?,frequencyHz} (noise is seeded by the cut's deterministicSeed), {kind:'placement_path',id,startFrame,endFrame,placementId,waypoints:[[x,y,z],...],speedMetersPerSec} (replaces local position, holds at the last waypoint, warns on anchor conflicts), {kind:'particles',id,startFrame,endFrame,origin:[x,y,z],ratePerSec?,lifetimeSec?,speedMetersPerSec?,gravityMps2?,sizeM?,colorHex?} (seeded burst of camera-facing quads in the pbr pass, none outside the frame range; ratePerSec*lifetimeSec at most 5000 per beat, and all beats together show at most 5000 particles per frame, cut in list order, so a later overlapping beat can lose its particles). Other kinds are stored but not rendered. Undoable."
     )]
     async fn upsert_beat(&self, Parameters(r): Parameters<UpsertBeatReq>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.upsert_beat(r.cut_id, r.beat))
@@ -248,7 +278,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Add or replace a complete cut by id, including both anchors and beats. Each anchor's lights map overrides intensity and/or colorHex by scene light id before beats."
+        description = "Add or replace a complete cut by id, including both anchors and beats. Each anchor's lights map overrides intensity and/or colorHex by scene light id before beats. Returns path conflict warnings."
     )]
     async fn upsert_cut(&self, Parameters(r): Parameters<UpsertCutReq>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.upsert_cut(r))
@@ -292,10 +322,17 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Deterministically render a photo (width, height, pass: pbr|cel|depth|mask, out_path relative .png); returns {path,width,height,sha256}."
+        description = "Render the live camera (width, height, pass: pbr|cel|depth|mask, out_path relative .png). Returns full PNG metadata and a preview up to 512 px unless path_only=true."
     )]
-    async fn capture_photo(&self, Parameters(r): Parameters<CapturePhotoReq>) -> Result<CallToolResult, ErrorData> {
-        self.blocking(move |s| s.capture_photo(r)).await
+    async fn capture_photo(&self, Parameters(r): Parameters<CaptureTool<CapturePhotoReq>>) -> Result<CallToolResult, ErrorData> {
+        self.capture(Shot::Photo(r.request), r.path_only).await
+    }
+
+    #[tool(
+        description = "Evaluate cut_id at anchor (start by default, or end) or frame without switching cuts. Pass: pbr|cel|depth|mask. Returns cutId, frame, PNG metadata, dependency and path warnings and a preview up to 512 px unless path_only=true."
+    )]
+    async fn capture_still(&self, Parameters(r): Parameters<CaptureTool<CaptureStillReq>>) -> Result<CallToolResult, ErrorData> {
+        self.capture(Shot::Still(r.request), r.path_only).await
     }
 
     #[tool(
@@ -317,3 +354,6 @@ impl ServerHandler for RagattaMcp {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
     }
 }
+
+#[cfg(test)]
+mod tests;

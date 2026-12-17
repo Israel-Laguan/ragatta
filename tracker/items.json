@@ -1137,21 +1137,25 @@
       "id": "F-024",
       "type": "feature",
       "title": "Captures returned to the agent as MCP image content (small by default, path-only option) so it can check its own result",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
-      "notes": [],
+      "notes": [
+        "2026-12-17: MCP stdio and HTTP tests decoded photo and still previews, including 640×360 depth → 512×288 and 360×640 mask → 288×512. Small PNG dimensions and full-file hashes matched. path_only succeeded with a renderer that wrote no file."
+      ],
       "created": "2026-11-30",
-      "updated": "2026-11-30"
+      "updated": "2026-12-17"
     },
     {
       "id": "T-046",
       "type": "task",
       "title": "End-to-end: a scripted MCP client edits a session while a second process watches the file and reloads it; state and llvmpipe capture hash checked",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
-      "notes": [],
+      "notes": [
+        "2026-12-17: Ran mcp_session_watcher_cold_runs explicitly on llvmpipe. Two fresh editor/watcher pairs each autosaved and reloaded a visibility edit. Disk and live scenes matched. Both processes and runs produced mask SHA-256 34d6e73af1629757cfe1e76283ffd3b5b9cac672ce2c1b009b92f7f937a516f9. Reproduction in docs/ai-api.md. Local only."
+      ],
       "created": "2026-11-30",
-      "updated": "2026-11-30"
+      "updated": "2026-12-17"
     },
     {
       "id": "F-025",
@@ -1282,13 +1286,14 @@
       "id": "F-031",
       "type": "feature",
       "title": "MCP still capture by cut anchor or frame without switching the active shot",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
-        "Complement F-024 thumbnails and B-012. Reuse sequence evaluation for explicit frames, validate selector/range, preserve live state, and report cut/frame, output path, dimensions and hash. Report unresolved render dependencies rather than silently implying a complete shot."
+        "Complement F-024 thumbnails and B-012. Reuse sequence evaluation for explicit frames, validate selector/range, preserve live state, and report cut/frame, output path, dimensions and hash. Report unresolved render dependencies rather than silently implying a complete shot.",
+        "2026-12-17: REST, stdio and HTTP captured the close cut at frames 0, 12 and 23 while wide/end stayed selected. PNG bytes and SHA-256 matched render_sequence. Tests cover dependency warnings, invalid requests, single-frame cuts, session attachment and undo history."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-17"
     },
     {
       "id": "F-032",
@@ -1333,18 +1338,19 @@
       "id": "B-013",
       "type": "bug",
       "title": "MCP update_placement silently ignores animation time without a clip argument",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
-        "Repro: set a placement to a known clip, then update only anim_time_sec and inspect the returned placement. Seek the existing clip, or return an actionable error if none is selected. Add regression coverage and document time units/wrapping."
+        "Repro: set a placement to a known clip, then update only anim_time_sec and inspect the returned placement. Seek the existing clip, or return an actionable error if none is selected. Add regression coverage and document time units/wrapping.",
+        "2026-12-17: m6-capture. Timestamp-only update_placement seeks the selected base clip or playing pose. REST, MCP stdio and HTTP tests confirm the returned time and undo, plus atomic rejection without a clip. Service tests cover non-finite seconds, frozen and unknown selections, negative offsets and explicit clip selection."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-17"
     },
     {
       "id": "S-010",
       "type": "spike",
-      "title": "Real-agent MCP composition retest: three forest cuts, previews and save/reopen (waiting for F-024, F-029 through F-034, T-046 and B-013)",
+      "title": "Real-agent MCP composition retest: three forest cuts, previews and save/reopen (waiting for F-029, F-030 and F-032 through F-034)",
       "status": "blocked",
       "milestone": "M-006",
       "notes": [
@@ -1541,13 +1547,14 @@
       "id": "B-020",
       "type": "bug",
       "title": "placement_path beats silently override a cut's transform override for the same placement: warn or reject, and document the precedence",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
-        "S-011 AGENT-3SHOT: Morpheus's override position was ignored because his walk path still ran in that cut; fixed by a speed-0 path at the new spot."
+        "S-011 AGENT-3SHOT: Morpheus's override position was ignored because his walk path still ran in that cut; fixed by a speed-0 path at the new spot.",
+        "2026-12-17: m6-capture. REST and both MCP transports verified warnings for path insertion, transform edits, full cut upserts and removal. The AGENT-3SHOT regression covers frame boundaries and confirms that the path sets local X to 3 before the group shifts world X to 4."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-17"
     },
     {
       "id": "T-055",

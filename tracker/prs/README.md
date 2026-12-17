@@ -27,8 +27,8 @@ Estimates include tests, docs and mechanical changes. Each row owns its listed i
 
 | Plan | Branch | Items in order | Dependencies and estimates |
 |---|---|---|---|
-| [Plan](pr-m6-capture.md) | m6-capture | F-024, F-031, T-046 | Planned after m6-ai-api. 20–29 files, 650–900 lines. Bundle if below 25 files. |
-| [Plan](pr-m6-cuts.md) | m6-cuts | F-029, B-013, B-020, F-034 | Planned after m6-ai-api. 19–28 files, 700–950 lines. Bundle if below 25 files. |
+| [Plan](pr-m6-capture.md) | m6-capture | F-024, F-031, T-046, B-013, B-020 | Bundled after #13 with the timestamp and path fixes from m6-cuts. 25 files, 932 changed lines before closeout. |
+| [Plan](pr-m6-cuts.md) | m6-cuts | F-029, F-034 | Planned after m6-ai-api. Recalculate size after moving the two fixes to m6-capture. Bundle if below 25 files. |
 | [Plan](pr-m6-assets.md) | m6-assets | F-032, F-030 | Planned after m6-authoring. 22–31 files, 750–1,000 lines. Bundle if below 25 files. |
 | [Plan](pr-m6-preview.md) | m6-preview | T-060, T-064 | Planned after m6-assets, m6-capture. 15–23 files, 500–750 lines. Bundle before opening. |
 | [Plan](pr-m6-framing.md) | m6-framing | F-033, T-056, T-058 | Planned after m6-cuts, m6-preview. 19–28 files, 650–900 lines. Bundle if below 25 files. |

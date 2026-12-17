@@ -742,3 +742,58 @@ fn clone_uses_selected_entry_even_if_its_embedded_id_is_stale() {
     svc.clone_placement(serde_json::from_value(json!({"id":"p1","new_id":"copy"})).unwrap()).unwrap();
     assert_eq!(svc.bus.state().active_scene().unwrap().placements["copy"].transform.pos[0], 1.5);
 }
+
+#[path = "common/stills.rs"]
+mod stills;
+
+#[test]
+fn seek_inherits_a_playing_pose_and_rejects_invalid_edits_atomically() {
+    let (svc, _d) = service(Fake::default());
+    with_scene(&svc);
+    let asset = serde_json::from_value(json!({"id":"A","name":"a","sourceUri":"fixture.glb","clips":["walk"],"poses":{
+        "moving":{"id":"moving","label":"Moving","sourceClip":"walk"},
+        "frozen":{"id":"frozen","label":"Frozen","sourceClip":"walk","sampleTimeSec":0.5}
+    }}))
+    .unwrap();
+    svc.dispatch(Diff::ImportAsset { asset }).unwrap();
+    svc.add_placement(serde_json::from_value(json!({"id":"p","asset_id":"A","pose_or_anim":"moving"})).unwrap()).unwrap();
+    let seek = |time, name: Option<&str>| {
+        svc.update_placement(
+            "p".into(),
+            UpdatePlacementReq { visible: Some(false), anim_time_sec: Some(time), pose_or_anim: name.map(str::to_owned), ..Default::default() },
+        )
+    };
+    let before = svc.bus.state();
+    assert_eq!(seek(f32::INFINITY, None).unwrap_err().status, 400);
+    assert_eq!(seek(0.5, Some("unknown")).unwrap_err().status, 400);
+    assert_eq!(seek(1.0, Some("frozen")).unwrap_err().status, 400);
+    assert_eq!(svc.bus.state(), before);
+    let v = seek(-0.25, None).unwrap();
+    assert_eq!(v["placement"]["poseOrAnim"], "moving");
+    assert_eq!(v["placement"]["animTimeSec"], -0.25);
+    svc.undo().unwrap();
+    assert_eq!(svc.bus.state(), before);
+    assert_eq!(seek(0.0, Some("walk")).unwrap()["placement"]["animTimeSec"], 0.0);
+}
+
+#[test]
+fn agent_three_shot_path_replaces_local_position_before_group_composition() {
+    let (svc, _d) = service(Fake::default());
+    let mut scene: serde_json::Value = serde_json::from_str(include_str!("../../../docs/schemas/storyboard.example.json")).unwrap();
+    let cut = &mut scene["cuts"][1];
+    cut["id"] = json!("AGENT-3SHOT");
+    cut["beats"] = json!([{"kind":"placement_path","id":"walk","placementId":"actor","startFrame":1,"endFrame":12,
+        "waypoints":[[3,0,0],[4,0,0]],"speedMetersPerSec":1}]);
+    svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
+    let before = svc.bus.state();
+    let at = ragatta_core::state_at(&before, "AGENT-3SHOT", 1).unwrap();
+    assert_eq!(at.active_scene().unwrap().placements["actor"].transform.pos, [3.0, 0.0, 0.0]);
+    assert_eq!(at.effective_placements().iter().find(|p| p.id == "actor").unwrap().transform.pos, [4.0, 0.0, 0.0]);
+    for frame in [0, 1, 12, 13, 23] {
+        let req = serde_json::from_value(json!({"cut_id":"AGENT-3SHOT","frame":frame})).unwrap();
+        let shot = svc.capture_still(req).unwrap();
+        let path = shot["warnings"].as_array().unwrap().iter().find(|w| w["reason"] == "placementPathOverridesPosition");
+        assert_eq!(path.is_some(), (1..=12).contains(&frame));
+    }
+    assert_eq!(svc.bus.state(), before);
+}
