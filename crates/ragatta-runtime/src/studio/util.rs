@@ -139,6 +139,19 @@ mod tests {
     }
 
     #[test]
+    fn box_color_needs_a_hash_prefixed_colour() {
+        let asset: AssetDef = serde_json::from_value(serde_json::json!({ "id": "B", "name": "b", "sourceUri": "builtin:box" })).unwrap();
+        let with = |v: &str| {
+            let mut p: Placement = serde_json::from_value(serde_json::json!({ "id": "p", "assetId": "B" })).unwrap();
+            p.material_overrides.insert("color".into(), v.into());
+            box_color(&asset, &p)
+        };
+        assert!(matches!(with("#FF0000"), Ok(Some(_))));
+        assert!(with("FF0000").is_err(), "a bare hex string is a texture path, not a colour");
+        assert!(matches!(box_color(&asset, &serde_json::from_value(serde_json::json!({ "id": "p", "assetId": "B" })).unwrap()), Ok(None)));
+    }
+
+    #[test]
     fn invalid_colour_is_an_error_not_ignored() {
         let bad = map(&[("Skin", "#nothex")]);
         assert!(slot_values(bad.iter(), |_| Handle::default()).is_err());

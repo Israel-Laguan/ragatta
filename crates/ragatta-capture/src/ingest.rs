@@ -27,6 +27,7 @@ pub fn asset_from_gltf(path: &Path, blobs: &BlobStore) -> Result<AssetDef, Inges
     }
     let bytes = std::fs::read(path).map_err(|e| IngestError::Invalid(format!("cannot read {}: {e}", path.display())))?;
     let doc = gltf::Gltf::from_slice(&bytes).map_err(|e| IngestError::Invalid(format!("not a valid glTF: {e}")))?;
+    let clips = animation_names(&doc)?; // before anything is written: a rejected model leaves no blob behind
     let (hash, source_uri) = if ext == "glb" {
         let (hash, p) = blobs.put_bytes(&bytes, "glb").map_err(|e| IngestError::Io(e.to_string()))?;
         (hash, p.display().to_string())
@@ -63,7 +64,7 @@ pub fn asset_from_gltf(path: &Path, blobs: &BlobStore) -> Result<AssetDef, Inges
         poses: BTreeMap::new(),
         bone_map: BTreeMap::new(),
         reset_to_bind_pose: false,
-        clips: animation_names(&doc)?,
+        clips,
         bone_tags: vec![],
         attribution: None,
         tags: doc.scenes().flat_map(|s| s.nodes().filter_map(|n| n.name().map(str::to_owned)).collect::<Vec<_>>()).collect(),
@@ -74,8 +75,9 @@ pub fn asset_from_gltf(path: &Path, blobs: &BlobStore) -> Result<AssetDef, Inges
 /// Two animations with one name are an error: a clip id could only ever reach the first.
 fn animation_names(doc: &gltf::Gltf) -> Result<Vec<String>, IngestError> {
     let names: Vec<String> = doc.animations().map(|a| a.name().map_or_else(|| format!("clip{}", a.index()), str::to_owned)).collect();
-    match names.iter().enumerate().find(|(i, n)| names[..*i].contains(n)) {
-        Some((_, dup)) => Err(IngestError::Invalid(format!("two glTF animations are named `{dup}`; rename one in the model"))),
+    let mut seen = std::collections::HashSet::new();
+    match names.iter().find(|n| !seen.insert(n.as_str())) {
+        Some(dup) => Err(IngestError::Invalid(format!("two glTF animations are named `{dup}`; rename one in the model"))),
         None => Ok(names),
     }
 }

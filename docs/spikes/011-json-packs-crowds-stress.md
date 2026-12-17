@@ -14,7 +14,7 @@ turning back to find an agent where she stood. Only generic CC-BY assets are use
 | File | What |
 |------|------|
 | `spikes/s011-matrix-stress/library.json` | 17 assets (16 from 6 Sketchfab downloads, plus a `builtin:box` gun proxy) (all CC-BY, attribution per asset). Two packs are used through `sourceNode`: one road tile from a 25-tile pack, tree/bench/lamp from a 167-node city diorama, 7 people from one "Background People" file |
-| `spikes/s011-matrix-stress/gen_scenes.py` | ~470-line stdlib generator (grew over the rounds; the figures below are from round 2): street (14 road tiles), 18 props, city backdrop, a seeded crowd (36 walkers + 10 standing), heroes, cameras, beats |
+| `spikes/s011-matrix-stress/gen_scenes.py` | ~470-line stdlib generator (grew over the rounds; the figures below are from round 2): street (14 road tiles), 18 props, city backdrop, a seeded crowd (36 walkers + 10 standing; round 1), heroes, cameras, beats |
 | `spikes/s011-matrix-stress/out/scene-{1-walk,2-bump,3-red,4-agent}.json` | 4 scenes × 2 cuts each, 78–79 placements and 72–78 beats each, ~50 KB each |
 | `spikes/s011-matrix-stress/lineup.json` | Calibration scene: every asset once (scale, `sourceNode`, clips) |
 

@@ -21,7 +21,7 @@ pub struct UpsertPoseReq {
     /// One of the asset's clips: the pose is that clip's skeleton with the bone overrides on top.
     pub source_clip: Option<String>,
     /// With `source_clip`: freeze the clip at this time. Omitted: a new or replaced pose keeps playing; an edit that changes
-    /// `source_clip` unfreezes it; any other edit keeps the pose's current value.
+    /// `source_clip` to another clip unfreezes it; any other edit keeps the pose's current value.
     pub sample_time_sec: Option<f32>,
     /// true: start from an empty pose instead of the current one (this is how to clear `source_clip`, `sample_time_sec` or `root_offset`).
     #[serde(default)]
@@ -47,7 +47,9 @@ impl Service {
                 label: r.label.clone().or_else(|| stored.map(|p| p.label.clone())).unwrap_or_else(|| pose_id.clone()),
                 source_clip: r.source_clip.clone().or_else(|| old.and_then(|p| p.source_clip.clone())),
                 // A new clip must not inherit the old clip's frozen time.
-                sample_time_sec: r.sample_time_sec.or_else(|| old.filter(|_| r.source_clip.is_none()).and_then(|p| p.sample_time_sec)),
+                sample_time_sec: r
+                    .sample_time_sec
+                    .or_else(|| old.filter(|p| r.source_clip.is_none() || r.source_clip == p.source_clip).and_then(|p| p.sample_time_sec)),
                 bone_overrides: bones,
                 root_offset: r.root_offset.or_else(|| old.map(|p| p.root_offset)).unwrap_or_default(),
             };

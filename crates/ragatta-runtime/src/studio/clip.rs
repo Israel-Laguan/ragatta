@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
-/// The glTF animation index of the clip named `clip` in the file at `path` (read once per file per process).
+/// The glTF animation index of the clip named `clip` in the file at `path` (read again when the file's mtime changes).
 /// A name the file does not have is an error, never another animation: the library's `clips` disagrees with the model.
 pub(super) fn animation_index(path: &str, clip: &str) -> Result<usize, RuntimeError> {
     // Keyed by path; a file rewritten in place (new mtime) is read again.

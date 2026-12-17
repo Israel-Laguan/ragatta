@@ -98,11 +98,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let library = load_libraries(&args.library)?;
     let engine = ragatta_runtime::CaptureEngine::spawn(24);
     let svc = Arc::new(Service::new(engine, args.out_dir, args.blob_dir)?);
-    for asset in library {
-        svc.dispatch(Diff::ImportAsset { asset }).map_err(|e| e.body.to_string())?;
-    }
-    if let Some(p) = args.scene {
-        svc.load_scene(LoadSceneReq { path: Some(p.display().to_string()), scene: None }).map_err(|e| e.body.to_string())?;
+    // A library or scene the core rejects must still join the renderer.
+    let setup = (|| {
+        for asset in library {
+            svc.dispatch(Diff::ImportAsset { asset }).map_err(|e| e.body.to_string())?;
+        }
+        if let Some(p) = args.scene {
+            svc.load_scene(LoadSceneReq { path: Some(p.display().to_string()), scene: None }).map_err(|e| e.body.to_string())?;
+        }
+        Ok::<(), String>(())
+    })();
+    if let Err(e) = setup {
+        svc.shutdown();
+        return Err(e.into());
     }
 
     let mut tasks = tokio::task::JoinSet::new();

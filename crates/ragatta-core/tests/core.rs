@@ -504,7 +504,7 @@ fn set_cut_override_sets_clears_and_undoes() {
 
     // A stale override of a removed placement can still be cleared; setting one cannot.
     let (gone, _) = reconcile(&s1, Diff::RemovePlacement { scene_id: s1.active_scene_id.clone().unwrap(), placement_id: "pl_subject".into() }).unwrap();
-    assert!(reconcile(&gone, set(None, CutAnchorMode::Start, "pl_subject")).is_ok());
+    assert_eq!(at(&reconcile(&gone, set(None, CutAnchorMode::Start, "pl_subject")).unwrap().0, CutAnchorMode::Start), None, "the stale entry is removed");
     assert!(reconcile(&gone, set(Some(PlacementOverride::default()), CutAnchorMode::Start, "pl_subject")).is_err());
 
     let (undone, _) = h.apply(&s2, Diff::Undo).unwrap();
