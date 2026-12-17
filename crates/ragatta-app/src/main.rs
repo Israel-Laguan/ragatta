@@ -60,7 +60,10 @@ fn main() -> Result<(), String> {
     let args = Args::parse();
     let state = load(&args)?;
     let blobs = ragatta_capture::blob::BlobStore::open(&args.blob_dir).map_err(|e| format!("{}: {e}", args.blob_dir.display()))?;
-    let sessions = Sessions::new(ragatta_session::SessionStore::new(&args.sessions_dir), args.session);
+    let mut sessions = Sessions::new(ragatta_session::SessionStore::new(&args.sessions_dir));
+    if let Some(name) = &args.session {
+        sessions.resume(name)?;
+    }
     let shell = Shell { path: args.scene.map(|p| p.display().to_string()).unwrap_or_default(), sessions, ..default() };
     App::new()
         .insert_resource(ClearColor(Color::srgb(0.12, 0.12, 0.13)))
@@ -78,7 +81,7 @@ fn main() -> Result<(), String> {
         .insert_resource(shell)
         .insert_resource(Panels { assets: assets::AssetPanel::new(blobs), scene: default(), cuts: default(), photo: default() })
         .add_systems(Startup, setup)
-        .add_systems(Update, (camera::input, camera::apply, viewport::sync).chain())
+        .add_systems(Update, (camera::input, camera::apply, viewport::sync, shell::session_sync).chain())
         .add_systems(EguiPrimaryContextPass, (hud::compute, dock_ui, fit_camera_to_viewport).chain())
         .run();
     Ok(())

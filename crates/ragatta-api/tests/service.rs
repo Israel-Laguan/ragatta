@@ -344,3 +344,123 @@ fn session_errors_are_structured_4xx() {
     assert_eq!(svc.open_session("bad".into()).unwrap_err().status, 400);
     assert_eq!(active_scene_id(&svc), None, "a failed open changes nothing");
 }
+
+/// F-022: autosave and outside-change reload, driven by `sync_tick` with explicit times.
+mod sync {
+    use super::*;
+    use ragatta_bus::BusEvent;
+    use std::time::{Duration, Instant, SystemTime};
+
+    struct Fx {
+        svc: Service,
+        dir: std::path::PathBuf,
+        rx: tokio::sync::broadcast::Receiver<BusEvent>,
+        t0: Instant,
+        _d: tempfile::TempDir,
+    }
+
+    /// Session "a" (blank scene "a") is open and watched, with the bus subscribed after that load.
+    fn fx() -> Fx {
+        let (svc, d) = sessions_service();
+        svc.new_session("a".into()).unwrap();
+        // Backdated so any later write has a different mtime (file timestamps are coarse).
+        let file = d.path().join("sessions/a.json");
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(SystemTime::now() - Duration::from_secs(100)).unwrap();
+        svc.open_session("a".into()).unwrap(); // starts watching the backdated file
+        let t0 = Instant::now();
+        let rx = svc.bus.subscribe();
+        Fx { dir: d.path().join("sessions"), svc, rx, t0, _d: d }
+    }
+
+    impl Fx {
+        fn at(&self, secs: f64) -> Instant {
+            self.t0 + Duration::from_secs_f64(secs)
+        }
+        fn file(&self) -> String {
+            std::fs::read_to_string(self.dir.join("a.json")).unwrap()
+        }
+        fn edit(&self, intensity: f64) {
+            let light = serde_json::from_value(json!({ "id": "L", "kind": "point", "colorHex": "#ffffff", "intensity": intensity, "pos": [0, 1, 0] })).unwrap();
+            self.svc.dispatch(Diff::UpsertLight { scene_id: "a".into(), light }).unwrap();
+        }
+        fn outside_write(&self, render_width: u32) {
+            let path = self.dir.join("a.json");
+            std::fs::write(&path, json!({ "schemaVersion": 1, "id": "a", "name": "a", "renderWidth": render_width }).to_string()).unwrap();
+            std::fs::File::options().write(true).open(&path).unwrap().set_modified(SystemTime::now() + Duration::from_secs(10)).unwrap();
+        }
+        fn events(&mut self) -> Vec<BusEvent> {
+            std::iter::from_fn(|| self.rx.try_recv().ok()).collect()
+        }
+    }
+
+    #[test]
+    fn autosave_follows_an_applied_diff_after_the_debounce_and_emits_saved_to() {
+        let mut f = fx();
+        f.edit(2.0);
+        f.svc.sync_tick(f.at(0.1));
+        f.svc.sync_tick(f.at(0.8));
+        assert!(!f.file().contains("\"L\""), "inside the debounce nothing is written");
+        f.events();
+        f.svc.sync_tick(f.at(1.5));
+        assert!(f.file().contains("\"L\""));
+        let ev = f.events();
+        assert!(matches!(ev.as_slice(), [BusEvent::SavedTo { path, conflict: None }] if path.ends_with("a.json")), "{ev:?}");
+        f.svc.sync_tick(f.at(3.0));
+        assert!(f.events().is_empty(), "idle afterwards");
+    }
+
+    #[test]
+    fn an_outside_edit_reloads_as_one_undoable_load_scene_and_is_not_saved_back() {
+        let mut f = fx();
+        f.outside_write(777);
+        f.svc.sync_tick(f.at(1.0));
+        let ev = f.events();
+        assert!(matches!(ev.as_slice(), [BusEvent::Applied { op, .. }, BusEvent::SessionReloaded { .. }] if op == "loadScene"), "{ev:?}");
+        assert_eq!(f.svc.get_scene().unwrap()["scene"]["renderWidth"], 777);
+        let on_disk = f.file();
+        for t in [2.0, 3.5, 6.0] {
+            f.svc.sync_tick(f.at(t));
+        }
+        assert!(f.events().is_empty(), "no echo save, no second reload");
+        assert_eq!(f.file(), on_disk);
+        f.svc.dispatch(Diff::Undo).unwrap();
+        assert_ne!(f.svc.get_scene().unwrap()["scene"]["renderWidth"], 777, "the reload was one history step");
+    }
+
+    #[test]
+    fn saving_over_an_outside_edit_keeps_it_as_a_conflict_copy() {
+        let mut f = fx();
+        f.edit(2.0);
+        f.svc.sync_tick(f.at(0.1));
+        f.outside_write(777);
+        f.svc.sync_tick(f.at(1.5));
+        let ev = f.events();
+        let Some(BusEvent::SavedTo { conflict: Some(c), .. }) = ev.last() else { panic!("{ev:?}") };
+        assert!(std::fs::read_to_string(c).unwrap().contains("777"));
+        assert!(f.file().contains("\"L\""), "last writer wins");
+        assert_eq!(f.svc.list_sessions().unwrap()["sessions"], json!(["a"]));
+    }
+
+    #[test]
+    fn explicit_save_emits_saved_to_and_is_not_seen_as_an_outside_change() {
+        let mut f = fx();
+        f.edit(2.0);
+        f.svc.save_session("a".into()).unwrap();
+        assert!(matches!(f.events().last(), Some(BusEvent::SavedTo { .. })));
+        for t in [1.0, 2.0, 4.0] {
+            f.svc.sync_tick(f.at(t));
+        }
+        assert!(f.events().is_empty());
+    }
+
+    #[test]
+    fn loading_a_scene_by_path_or_inline_detaches_the_session() {
+        let f = fx();
+        with_scene(&f.svc); // scene "S"
+        assert_eq!(f.svc.list_sessions().unwrap()["current"], serde_json::Value::Null);
+        let before = f.file();
+        f.svc.sync_tick(f.at(0.1));
+        f.svc.sync_tick(f.at(5.0));
+        assert_eq!(f.file(), before, "autosave must not overwrite the session with an unrelated scene");
+    }
+}

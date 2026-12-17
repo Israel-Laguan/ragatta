@@ -19,6 +19,18 @@ pub struct Shell {
 /// Seconds the loader takes to fade out once the scene is ready.
 const FADE_SECS: f32 = 0.3;
 
+/// Per frame: autosave the current session and reload it when its file changes outside (F-022).
+pub fn session_sync(mut shell: ResMut<Shell>, mut live: ResMut<LiveScene>) {
+    // A scene load in flight settles first; the watcher compares whole scenes.
+    if live.loading {
+        return;
+    }
+    let shell = &mut *shell;
+    if let Some(result) = shell.sessions.tick(&mut live, std::time::Instant::now()) {
+        shell.status = result.unwrap_or_else(|e| format!("Error: {e}"));
+    }
+}
+
 impl Shell {
     fn report(&mut self, ok: &str, result: Result<(), String>) {
         self.status = result.map_or_else(|e| format!("Error: {e}"), |()| ok.to_owned());
@@ -27,6 +39,9 @@ impl Shell {
     fn open(&mut self, live: &mut LiveScene) {
         let path = Path::new(self.path.trim());
         let result = load_scene_file(path).map_err(|e| format!("{}: {e}", path.display())).and_then(|scene| live.dispatch(Diff::LoadScene { scene }));
+        if result.is_ok() {
+            self.sessions.detach();
+        }
         self.report("Opened", result);
     }
 

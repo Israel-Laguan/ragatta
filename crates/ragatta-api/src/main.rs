@@ -123,6 +123,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let mut tasks = tokio::task::JoinSet::new();
+    tasks.spawn(sync_loop(svc.clone()));
     if let Some(addr) = args.rest {
         let listener = bind(&svc, addr).await?;
         eprintln!("ragatta-api REST listening on http://{}", listener.local_addr()?);
@@ -165,6 +166,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     svc.shutdown(); // join the render thread before exit (Vulkan teardown)
     result.map_err(Into::into)
+}
+
+/// Session autosave and outside-change watch (F-022): a ~250 ms timer; a no-op until a session is current.
+async fn sync_loop(svc: Arc<Service>) -> Result<(), String> {
+    let mut timer = tokio::time::interval(std::time::Duration::from_millis(250));
+    loop {
+        timer.tick().await;
+        svc.sync_tick(std::time::Instant::now());
+    }
 }
 
 /// Binds, and joins the render thread first when that fails (Vulkan must not be torn down by process exit).

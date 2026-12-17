@@ -72,6 +72,11 @@ impl LiveScene {
         result.map(|_| ()).map_err(|e| e.to_string())
     }
 
+    /// The bus, for subscribers and for events that are not Diffs (session saves and reloads).
+    pub fn bus(&self) -> &DiffBus {
+        &self.bus
+    }
+
     /// Writes the active scene as a manifest (the format `load_scene_file` reads).
     pub fn save(&self, path: &Path) -> Result<(), String> {
         let scene = self.state.active_scene().ok_or("no scene loaded")?;

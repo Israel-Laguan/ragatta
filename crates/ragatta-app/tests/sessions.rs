@@ -3,15 +3,17 @@
 use bevy_egui::egui;
 use egui_kittest::{Harness, kittest::Queryable};
 use ragatta_app::{sessions::Sessions, shell::Shell, viewport::LiveScene};
+use ragatta_bus::BusEvent;
 use ragatta_core::{AppState, Diff};
 use ragatta_session::SessionStore;
+use std::time::{Duration, Instant, SystemTime};
 
 type World = (Shell, LiveScene);
 
 fn harness(dir: &std::path::Path) -> Harness<'static, World> {
     let mut live = LiveScene::new(AppState::default());
     live.loading = false;
-    let shell = Shell { sessions: Sessions::new(SessionStore::new(dir), None), ..Default::default() };
+    let shell = Shell { sessions: Sessions::new(SessionStore::new(dir)), ..Default::default() };
     let mut h = Harness::builder().with_size(egui::vec2(700.0, 400.0)).build_ui_state(|ui, (shell, live): &mut World| shell.menu_bar(ui, live), (shell, live));
     h.run();
     h
@@ -70,7 +72,7 @@ fn new_save_duplicate_and_open_through_the_menu() {
     open_sessions_menu(&mut h);
     click_action(&mut h, "class_b");
     assert_eq!(scene_id(&h).as_deref(), Some("class_a"), "the copy holds class_a's scene");
-    assert_eq!(h.state().0.sessions.current.as_deref(), Some("class_b"));
+    assert_eq!(h.state().0.sessions.current(), Some("class_b"));
     h.state_mut().1.dispatch(Diff::Undo).unwrap();
     assert_eq!(scene_id(&h).as_deref(), Some("class_c"));
 }
@@ -92,4 +94,86 @@ fn bad_names_and_overwrites_are_reported_not_applied() {
     assert!(shell.sessions.save(live).is_err(), "saving as another existing session is refused");
     assert!(shell.sessions.duplicate().is_err(), "the copy target exists");
     assert_eq!(live.state.active_scene().unwrap().id, "b");
+}
+
+/// F-022 in the app: autosave and outside-change reload, driven by `Sessions::tick` with explicit times.
+mod sync {
+    use super::*;
+
+    fn world(dir: &std::path::Path) -> World {
+        let mut live = LiveScene::new(AppState::default());
+        live.loading = false;
+        (Shell { sessions: Sessions::new(SessionStore::new(dir)), ..Default::default() }, live)
+    }
+
+    fn edit_light(live: &mut LiveScene, intensity: f64) {
+        let light =
+            serde_json::from_value(serde_json::json!({ "id": "L", "kind": "point", "colorHex": "#ffffff", "intensity": intensity, "pos": [0, 1, 0] })).unwrap();
+        live.dispatch(Diff::UpsertLight { scene_id: "a".into(), light }).unwrap();
+    }
+
+    #[test]
+    fn edits_are_autosaved_after_the_debounce_and_outside_edits_reload_once() {
+        let d = tempfile::tempdir().unwrap();
+        let (mut shell, mut live) = world(d.path());
+        shell.sessions.name = "a".into();
+        shell.sessions.create(&mut live).unwrap();
+        let file = d.path().join("a.json");
+        // Backdated and re-opened so the watcher starts from this mtime (file timestamps are coarse, a few ms).
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(SystemTime::now() - Duration::from_secs(100)).unwrap();
+        shell.sessions.open("a", &mut live).unwrap();
+        let mut rx = live.bus().subscribe();
+        let t0 = Instant::now();
+        let at = |s: f64| t0 + Duration::from_secs_f64(s);
+
+        edit_light(&mut live, 2.0);
+        assert!(shell.sessions.tick(&mut live, at(0.1)).is_none());
+        assert!(shell.sessions.tick(&mut live, at(0.8)).is_none());
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("\"L\""), "inside the debounce nothing is written");
+        assert!(shell.sessions.tick(&mut live, at(1.5)).is_some_and(|r| r.is_ok()));
+        assert!(std::fs::read_to_string(&file).unwrap().contains("\"L\""));
+        let mut events = std::iter::from_fn(|| rx.try_recv().ok()).collect::<Vec<_>>();
+        assert!(events.iter().any(|e| matches!(e, BusEvent::SavedTo { path, conflict: None } if path.ends_with("a.json"))), "{events:?}");
+
+        // Another process rewrites the file: one undoable LoadScene, announced, and not saved back.
+        std::fs::write(&file, serde_json::json!({ "schemaVersion": 1, "id": "a", "name": "a", "renderWidth": 777 }).to_string()).unwrap();
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(SystemTime::now() + Duration::from_secs(10)).unwrap();
+        assert!(shell.sessions.tick(&mut live, at(3.0)).is_some_and(|r| r.is_ok()));
+        assert_eq!(live.state.active_scene().unwrap().render_width, 777);
+        events = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert!(matches!(events.as_slice(), [BusEvent::Applied { op, .. }, BusEvent::SessionReloaded { .. }] if op == "loadScene"), "{events:?}");
+        for t in [4.0, 5.5, 8.0] {
+            assert!(shell.sessions.tick(&mut live, at(t)).is_none(), "no echo save, no second reload (t={t})");
+        }
+        assert!(std::fs::read_to_string(&file).unwrap().contains("777"));
+        live.dispatch(Diff::Undo).unwrap();
+        assert_ne!(live.state.active_scene().unwrap().render_width, 777, "the reload was one history step");
+    }
+
+    #[test]
+    fn opening_a_scene_by_path_stops_autosave_to_the_session() {
+        let d = tempfile::tempdir().unwrap();
+        let (mut shell, mut live) = world(d.path());
+        shell.sessions.name = "a".into();
+        shell.sessions.create(&mut live).unwrap();
+        live.loading = false;
+        let scene = serde_json::json!({ "schemaVersion": 1, "id": "other", "name": "other" });
+        std::fs::write(d.path().join("other.scene"), scene.to_string()).unwrap();
+        shell.path = d.path().join("other.scene").display().to_string();
+        let before = std::fs::read_to_string(d.path().join("a.json")).unwrap();
+        // `Shell::open` is private to the toolbar; the Open button is what the user clicks.
+        let mut h =
+            Harness::builder().with_size(egui::vec2(700.0, 400.0)).build_ui_state(|ui, (shell, live): &mut World| shell.menu_bar(ui, live), (shell, live));
+        h.run();
+        h.get_by_label("Open").click();
+        h.step();
+        let (shell, live) = h.state_mut();
+        live.loading = false;
+        assert_eq!(live.state.active_scene().unwrap().id, "other");
+        assert_eq!(shell.sessions.current(), None);
+        let t0 = Instant::now();
+        assert!(shell.sessions.tick(live, t0 + Duration::from_secs(1)).is_none());
+        assert!(shell.sessions.tick(live, t0 + Duration::from_secs(5)).is_none());
+        assert_eq!(std::fs::read_to_string(d.path().join("a.json")).unwrap(), before);
+    }
 }

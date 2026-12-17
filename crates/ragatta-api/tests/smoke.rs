@@ -486,3 +486,34 @@ fn mcp_session_tools() {
     let (err, v) = call("list_sessions", json!({}));
     assert!(!err && v["sessions"] == json!(["a", "b"]) && v["current"] == "b", "{v}");
 }
+
+/// Polls `f` for up to 5 s (autosave waits ~1 s, the watcher polls at 2 Hz).
+fn eventually(what: &str, mut f: impl FnMut() -> bool) {
+    for _ in 0..50 {
+        if f() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    panic!("timed out waiting for {what}");
+}
+
+/// F-022 in the real binary: a REST edit is autosaved, and an outside edit of the file reloads into the live scene.
+#[test]
+fn rest_session_autosaves_and_reloads_outside_edits() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join("sessions");
+    let file = dir.join("live.json");
+    let mut srv = spawn(d.path(), &["--rest", "127.0.0.1:0", "--sessions-dir", dir.to_str().unwrap()]);
+    let addr = rest_addr(&mut srv);
+    assert_eq!(http(&addr, "POST", "/api/v1/sessions", Some(json!({ "name": "live" }))).0, 200);
+
+    assert_eq!(http(&addr, "PUT", "/api/v1/groups/G1", Some(json!({ "name": "autosaved" }))).0, 200);
+    eventually("autosave", || std::fs::read_to_string(&file).unwrap().contains("autosaved"));
+
+    // Another process edits the file (a later mtime, so the test does not depend on timestamp granularity).
+    std::fs::write(&file, json!({ "schemaVersion": 1, "id": "live", "name": "live", "renderWidth": 777 }).to_string()).unwrap();
+    std::fs::File::options().write(true).open(&file).unwrap().set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(10)).unwrap();
+    eventually("outside reload", || http(&addr, "GET", "/api/v1/scene", None).1["scene"]["renderWidth"] == 777);
+    assert!(std::fs::read_to_string(&file).unwrap().contains("777"), "the reload is not saved back over the outside edit");
+}

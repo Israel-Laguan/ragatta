@@ -1,6 +1,8 @@
 //! Sessions (F-021): a session is a scene manifest (`<name>.json`) in a sessions directory. It is not a new kind of state:
 //! `AppState` stays the only truth, and opening a session is one `Diff::LoadScene` through the bus (done by the callers).
 
+pub mod watch;
+
 use ragatta_core::{LoadError, SceneDoc, load_scene_file};
 use std::path::{Path, PathBuf};
 

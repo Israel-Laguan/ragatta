@@ -4,6 +4,7 @@
 use ragatta_bus::{DiffBus, DispatchError};
 use ragatta_capture::{CaptureRequest, Capturer, RuntimeError, blob::BlobStore, ingest};
 use ragatta_core::*;
+use ragatta_session::watch::SessionSync;
 use ragatta_sysmon::Monitor;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -197,8 +198,8 @@ pub struct Service {
     blobs: BlobStore,
     out_dir: PathBuf,
     sessions: ragatta_session::SessionStore,
-    /// The session last opened, created or saved.
-    session: Mutex<Option<String>>,
+    /// Autosave and outside-change watch of the session last opened, created or saved; `None` after a scene is loaded by path.
+    sync: Mutex<Option<SessionSync>>,
 }
 
 impl Service {
@@ -210,7 +211,7 @@ impl Service {
             blobs: BlobStore::open(blob_dir)?,
             out_dir,
             sessions: ragatta_session::SessionStore::new(ragatta_session::DEFAULT_DIR),
-            session: Mutex::new(None),
+            sync: Mutex::new(None),
         })
     }
 
@@ -291,7 +292,10 @@ impl Service {
             (None, Some(v)) => serde_json::from_value(v).map_err(|e| ApiError::bad(format!("invalid scene: {e}")))?,
             _ => return Err(ApiError::bad("pass exactly one of `path` or `scene`")),
         };
-        self.load_scene_doc(scene)
+        let loaded = self.load_scene_doc(scene)?;
+        // An unrelated scene must never be autosaved over the session it replaced.
+        *self.sync.lock().unwrap() = None;
+        Ok(loaded)
     }
 
     fn load_scene_doc(&self, scene: SceneDoc) -> ApiResult {

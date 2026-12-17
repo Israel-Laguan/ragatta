@@ -267,9 +267,22 @@ ragatta/
     ├── ragatta-core/             # Pure Rust: AppState, Diff, reconcile, Undo, ResourcePolicy
     ├── ragatta-bus/              # Sync DiffBus + Async EventBus + RingBufferLogger
     ├── ragatta-sysmon/           # Linux /proc/meminfo, PSI, Vulkan/DRM VRAM, Watchdog thread
+    ├── ragatta-session/          # Named sessions (scene manifests in a sessions dir): store, autosave and outside-change watch
     ├── ragatta-capture/          # Bevy-free capture contract: CaptureRequest/Result, RuntimeError, BlobStore, Capturer trait
     ├── ragatta-runtime/          # Bevy ECS projection, glTF/Three.js loader, Photo-Mode shaders & capture
     ├── ragatta-api/              # MCP Server (stdio/SSE) + Local REST API (axum)
     ├── ragatta-app/              # Native Linux desktop GUI (bevy_egui + egui_dock)
     └── ragatta-cli/              # Native headless Vulkan/Lavapipe CLI photo & contact-sheet exporter
 ```
+
+## 6. Sessions (`ragatta-session`)
+
+A session is a scene manifest (`<name>.json`) in the sessions directory, shared by the app and `ragatta-api`. It is not a new kind of state: `AppState` stays the only truth, and everything a session does to it is a Diff.
+
+- **Open / new** = one `Diff::LoadScene` through `DiffBus` (resource policy, history, log, undo).
+- **Autosave:** the current session is dirty when the active scene differs from what its file last held; it is written (atomically, `write_atomic`) 1 s after the last change. Comparing content, not counting Diffs, means an undone edit never writes and a scene just reloaded is never saved back.
+- **Outside edits:** while clean, the file's mtime is polled at 2 Hz (`std::fs`, no watcher dependency). A change is reloaded as **one** `LoadScene` Diff, so it is undoable like any edit. A file that does not parse is reported once and never overwritten.
+- **Last writer wins:** if the app saves over a file that changed outside since it last synced, the outside version is kept as `<name>.conflict-<unix ms>.json` (not listed as a session). No locks, no merging.
+- **Events:** `BusEvent::SavedTo { path, conflict }` and `BusEvent::SessionReloaded { path }`, next to `Applied`/`Rejected` (which are unchanged). The reload's `LoadScene` also produces its own `Applied`.
+- **Detach:** loading a scene by path (`load_scene`, the app's path Open) stops syncing, so an unrelated scene is never autosaved over the session it replaced.
+- **Limit:** an outside write inside the same mtime tick as our own write is not seen (file timestamps are coarse, and the atomic rename makes it unlikely, not impossible).
