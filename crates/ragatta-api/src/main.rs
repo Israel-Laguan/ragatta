@@ -43,6 +43,12 @@ struct Args {
     /// Optional scene manifest to load at startup.
     #[arg(long)]
     scene: Option<PathBuf>,
+    /// Open this saved session (a scene manifest in --sessions-dir) at startup. Not with --scene.
+    #[arg(long, conflicts_with = "scene")]
+    session: Option<String>,
+    /// Directory holding the named sessions.
+    #[arg(long, default_value = ragatta_session::DEFAULT_DIR)]
+    sessions_dir: PathBuf,
     /// Directory that capture out_paths are confined to.
     #[arg(long, default_value = "renders")]
     out_dir: PathBuf,
@@ -97,7 +103,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Before the renderer starts: a bad library must not leave it running.
     let library = load_libraries(&args.library)?;
     let engine = ragatta_runtime::CaptureEngine::spawn(24);
-    let svc = Arc::new(Service::new(engine, args.out_dir, args.blob_dir)?);
+    let svc = Arc::new(Service::new(engine, args.out_dir, args.blob_dir)?.with_sessions_dir(args.sessions_dir));
     // A library or scene the core rejects must still join the renderer.
     let setup = (|| {
         for asset in library {
@@ -105,6 +111,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         if let Some(p) = args.scene {
             svc.load_scene(LoadSceneReq { path: Some(p.display().to_string()), scene: None }).map_err(|e| e.body.to_string())?;
+        }
+        if let Some(name) = args.session {
+            svc.open_session(name).map_err(|e| e.body.to_string())?;
         }
         Ok::<(), String>(())
     })();

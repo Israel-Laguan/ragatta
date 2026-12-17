@@ -281,3 +281,66 @@ fn upsert_group_without_a_scene_is_409_and_removed_ids_are_deduplicated() {
     let r = svc.remove_placements(RemovePlacementsReq { ids: vec!["p1".into(), "p1".into()] }).unwrap();
     assert_eq!(r["removed"], json!(["p1"]));
 }
+
+/// F-021: sessions are scene manifests in a directory; every one of them goes through the bus.
+fn sessions_service() -> (Service, tempfile::TempDir) {
+    let d = tempfile::tempdir().unwrap();
+    let svc = Service::new(Fake::default(), d.path().join("out"), d.path().join("blobs")).unwrap().with_sessions_dir(d.path().join("sessions"));
+    (svc, d)
+}
+
+fn active_scene_id(svc: &Service) -> Option<String> {
+    svc.get_scene().unwrap()["scene"]["id"].as_str().map(str::to_owned)
+}
+
+#[test]
+fn new_session_writes_a_blank_manifest_and_makes_it_active() {
+    let (svc, d) = sessions_service();
+    assert_eq!(svc.list_sessions().unwrap()["sessions"], json!([]));
+    svc.new_session("class_a".into()).unwrap();
+    assert!(d.path().join("sessions/class_a.json").is_file());
+    assert_eq!(active_scene_id(&svc).as_deref(), Some("class_a"));
+    let l = svc.list_sessions().unwrap();
+    assert_eq!((l["sessions"].clone(), l["current"].clone()), (json!(["class_a"]), json!("class_a")));
+    assert_eq!(svc.new_session("class_a".into()).unwrap_err().status, 409, "never replaces");
+}
+
+#[test]
+fn save_then_open_round_trips_and_open_is_one_undoable_diff() {
+    let (svc, _d) = sessions_service();
+    with_scene(&svc); // scene "S", 640x360
+    svc.save_session("s1".into()).unwrap();
+    svc.new_session("other".into()).unwrap();
+    assert_eq!(active_scene_id(&svc).as_deref(), Some("other"));
+    svc.open_session("s1".into()).unwrap();
+    assert_eq!(svc.get_scene().unwrap()["scene"]["renderWidth"], 640);
+    assert_eq!(svc.list_sessions().unwrap()["current"], "s1");
+    svc.dispatch(Diff::Undo).unwrap();
+    assert_eq!(active_scene_id(&svc).as_deref(), Some("other"), "the open went through History");
+}
+
+#[test]
+fn duplicate_session_copies_without_opening() {
+    let (svc, _d) = sessions_service();
+    with_scene(&svc);
+    svc.save_session("a".into()).unwrap();
+    svc.duplicate_session("a".into(), "b".into()).unwrap();
+    assert_eq!(svc.list_sessions().unwrap()["sessions"], json!(["a", "b"]));
+    assert_eq!(svc.list_sessions().unwrap()["current"], "a");
+    assert_eq!(svc.duplicate_session("a".into(), "b".into()).unwrap_err().status, 409);
+    assert_eq!(svc.duplicate_session("zzz".into(), "c".into()).unwrap_err().status, 404);
+}
+
+#[test]
+fn session_errors_are_structured_4xx() {
+    let (svc, d) = sessions_service();
+    assert_eq!(svc.open_session("nope".into()).unwrap_err().status, 404);
+    assert_eq!(svc.save_session("x".into()).unwrap_err().status, 409, "no scene to save");
+    for bad in ["../x", "a/b", ".h", ""] {
+        assert_eq!(svc.new_session(bad.into()).unwrap_err().status, 400, "{bad:?}");
+    }
+    std::fs::create_dir_all(d.path().join("sessions")).unwrap();
+    std::fs::write(d.path().join("sessions/bad.json"), "{").unwrap();
+    assert_eq!(svc.open_session("bad".into()).unwrap_err().status, 400);
+    assert_eq!(active_scene_id(&svc), None, "a failed open changes nothing");
+}

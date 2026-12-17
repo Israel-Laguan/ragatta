@@ -1,6 +1,6 @@
 //! Local REST API (`axum`), routes per docs/ai-api.md §2.
 
-use crate::service::{ApiResult, Service};
+use crate::service::{ApiResult, Service, SessionReq};
 use axum::{
     Json, Router,
     extract::{Path, State},
@@ -12,6 +12,11 @@ use serde_json::Value;
 use std::sync::Arc;
 
 type S = State<Arc<Service>>;
+
+#[derive(serde::Deserialize)]
+struct DuplicateTo {
+    to: String,
+}
 
 fn reply(r: ApiResult) -> Response {
     match r {
@@ -36,6 +41,13 @@ fn body<T: serde::de::DeserializeOwned>(v: Option<Json<Value>>) -> Result<T, Res
 }
 
 macro_rules! with_body {
+    // For a handler that reads fields off the body itself, where the type cannot be inferred from a service method.
+    ($v:expr, |$r:ident: $t:ty| $call:expr) => {
+        match body::<$t>($v) {
+            Ok($r) => $call,
+            Err(resp) => resp,
+        }
+    };
     ($v:expr, |$r:ident| $call:expr) => {
         match body($v) {
             Ok($r) => $call,
@@ -72,6 +84,19 @@ pub fn router(svc: Arc<Service>) -> Router {
             "/api/v1/groups/{id}",
             put(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.upsert_group(id, r))) })
                 .delete(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.remove_group(id, r))) }),
+        )
+        .route(
+            "/api/v1/sessions",
+            get(|State(s): S| async move { reply(s.list_sessions()) })
+                .post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r: SessionReq| reply(s.new_session(r.name))) }),
+        )
+        .route("/api/v1/sessions/{name}", put(|State(s): S, Path(name): Path<String>| async move { reply(s.save_session(name)) }))
+        .route("/api/v1/sessions/{name}/open", post(|State(s): S, Path(name): Path<String>| async move { reply(s.open_session(name)) }))
+        .route(
+            "/api/v1/sessions/{name}/duplicate",
+            post(|State(s): S, Path(name): Path<String>, b: Option<Json<Value>>| async move {
+                with_body!(b, |r: DuplicateTo| reply(s.duplicate_session(name, r.to)))
+            }),
         )
         .route("/api/v1/camera", put(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.set_camera(r))) }))
         .route(

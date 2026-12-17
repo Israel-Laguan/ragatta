@@ -12,6 +12,7 @@ use camera::SceneCamera;
 use clap::Parser;
 use dock::{Dock, Viewer, ViewportRect};
 use egui_dock::DockArea;
+use ragatta_app::sessions::Sessions;
 use ragatta_app::{Panels, assets, camera, dock, hud, shell, viewport};
 use ragatta_core::{AppState, Diff, load_libraries, load_scene_file, reconcile};
 use shell::Shell;
@@ -27,6 +28,12 @@ struct Args {
     /// Scene manifest to open.
     #[arg(long)]
     scene: Option<PathBuf>,
+    /// Open this saved session (a scene manifest in --sessions-dir). Not with --scene.
+    #[arg(long, conflicts_with = "scene")]
+    session: Option<String>,
+    /// Directory holding the named sessions (the API's default too).
+    #[arg(long, default_value = ragatta_session::DEFAULT_DIR)]
+    sessions_dir: PathBuf,
     /// Content-addressed store for imported GLBs (the API's default too).
     #[arg(long, default_value = ".ragatta/blobs")]
     blob_dir: PathBuf,
@@ -42,6 +49,10 @@ fn load(args: &Args) -> Result<AppState, String> {
         let scene = load_scene_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
         state = reconcile(&state, Diff::LoadScene { scene }).map_err(|e| e.to_string())?.0;
     }
+    if let Some(name) = &args.session {
+        let scene = ragatta_session::SessionStore::new(&args.sessions_dir).load(name).map_err(|e| e.to_string())?;
+        state = reconcile(&state, Diff::LoadScene { scene }).map_err(|e| e.to_string())?.0;
+    }
     Ok(state)
 }
 
@@ -49,7 +60,8 @@ fn main() -> Result<(), String> {
     let args = Args::parse();
     let state = load(&args)?;
     let blobs = ragatta_capture::blob::BlobStore::open(&args.blob_dir).map_err(|e| format!("{}: {e}", args.blob_dir.display()))?;
-    let shell = Shell { path: args.scene.map(|p| p.display().to_string()).unwrap_or_default(), ..default() };
+    let sessions = Sessions::new(ragatta_session::SessionStore::new(&args.sessions_dir), args.session);
+    let shell = Shell { path: args.scene.map(|p| p.display().to_string()).unwrap_or_default(), sessions, ..default() };
     App::new()
         .insert_resource(ClearColor(Color::srgb(0.12, 0.12, 0.13)))
         .add_plugins(

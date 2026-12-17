@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
 
 #[derive(Debug)]
 pub struct ApiError {
@@ -61,9 +62,11 @@ mod beats;
 mod cuts;
 mod groups;
 mod poses;
+mod sessions;
 pub use cuts::SetCutOverrideReq;
 pub use groups::{RemoveGroupReq, RemovePlacementsReq, UpsertGroupReq};
 pub use poses::UpsertPoseReq;
+pub use sessions::{DuplicateSessionReq, SessionReq};
 
 pub type ApiResult = Result<Value, ApiError>;
 
@@ -193,6 +196,9 @@ pub struct Service {
     monitor: Monitor,
     blobs: BlobStore,
     out_dir: PathBuf,
+    sessions: ragatta_session::SessionStore,
+    /// The session last opened, created or saved.
+    session: Mutex<Option<String>>,
 }
 
 impl Service {
@@ -203,7 +209,14 @@ impl Service {
             monitor: Monitor::spawn_default(),
             blobs: BlobStore::open(blob_dir)?,
             out_dir,
+            sessions: ragatta_session::SessionStore::new(ragatta_session::DEFAULT_DIR),
+            session: Mutex::new(None),
         })
+    }
+
+    pub fn with_sessions_dir(mut self, dir: PathBuf) -> Self {
+        self.sessions = ragatta_session::SessionStore::new(dir);
+        self
     }
 
     pub fn shutdown(&self) {
@@ -278,6 +291,10 @@ impl Service {
             (None, Some(v)) => serde_json::from_value(v).map_err(|e| ApiError::bad(format!("invalid scene: {e}")))?,
             _ => return Err(ApiError::bad("pass exactly one of `path` or `scene`")),
         };
+        self.load_scene_doc(scene)
+    }
+
+    fn load_scene_doc(&self, scene: SceneDoc) -> ApiResult {
         let id = scene.id.clone();
         let missing: Vec<String> = {
             let lib = self.bus.state().library;

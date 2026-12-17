@@ -1,6 +1,6 @@
-//! Menu bar: open/save a scene manifest by path, undo/redo, and the last status or error. Ctrl+Z, Ctrl+Shift+Z, Ctrl+S.
+//! Menu bar: File > Sessions, open/save a scene manifest by path, undo/redo, and the last status or error. Ctrl+Z, Ctrl+Shift+Z, Ctrl+S.
 
-use crate::viewport::LiveScene;
+use crate::{sessions::Sessions, viewport::LiveScene};
 use bevy::prelude::*;
 use bevy_egui::egui;
 use ragatta_core::{Diff, load_scene_file};
@@ -13,6 +13,7 @@ pub struct Shell {
     pub status: String,
     /// Loader overlay opacity: 1 while a scene loads, then fades to 0.
     pub fade: f32,
+    pub sessions: Sessions,
 }
 
 /// Seconds the loader takes to fade out once the scene is ready.
@@ -66,6 +67,16 @@ impl Shell {
 
     pub fn menu_bar(&mut self, ui: &mut egui::Ui, live: &mut LiveScene) {
         ui.horizontal(|ui| {
+            ui.add_enabled_ui(!live.loading, |ui| {
+                ui.menu_button("File", |ui| {
+                    ui.menu_button("Sessions", |ui| {
+                        if let Some(result) = self.sessions.menu(ui, live) {
+                            self.status = result.unwrap_or_else(|e| format!("Error: {e}"));
+                            ui.close();
+                        }
+                    });
+                });
+            });
             ui.label("Scene");
             ui.add(egui::TextEdit::singleline(&mut self.path).hint_text("path/to/scene.json").desired_width(360.0));
             // Blocked while a scene loads; unblocked once the projection reports it finished.

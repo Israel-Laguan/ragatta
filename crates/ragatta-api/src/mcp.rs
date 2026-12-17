@@ -193,6 +193,33 @@ impl RagattaMcp {
         out(self.svc.upsert_pose(r.id, r.pose_id, r.pose))
     }
 
+    #[tool(description = "List the saved sessions (scene manifests in the sessions directory): {dir, current, sessions:[name]}.")]
+    async fn list_sessions(&self) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.list_sessions())
+    }
+
+    #[tool(description = "Open a saved session (name) as the active scene. One undoable LoadScene; returns {session, sceneId, missingAssets}.")]
+    async fn open_session(&self, Parameters(r): Parameters<SessionReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.open_session(r.name))
+    }
+
+    #[tool(
+        description = "Create a blank session (name: 1-64 of A-Z a-z 0-9 _ -; must not exist), write it to the sessions directory and make it the active scene. Undoable."
+    )]
+    async fn new_session(&self, Parameters(r): Parameters<SessionReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.new_session(r.name))
+    }
+
+    #[tool(description = "Save the active scene as session `name` (atomic write; replaces that session if it exists).")]
+    async fn save_session(&self, Parameters(r): Parameters<SessionReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.save_session(r.name))
+    }
+
+    #[tool(description = "Copy session `name` to a new session `to` (must not exist). Does not open it.")]
+    async fn duplicate_session(&self, Parameters(r): Parameters<DuplicateSessionReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.duplicate_session(r.name, r.to))
+    }
+
     #[tool(description = "List a cut's timeline beats. Beats run over startFrame..=endFrame of the cut, on top of the start/end interpolation (id).")]
     async fn list_beats(&self, Parameters(r): Parameters<IdReq>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.list_beats(&r.id))
