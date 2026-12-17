@@ -18,6 +18,8 @@ thiserror.workspace = true
 tokio.workspace = true
 axum.workspace = true
 gltf.workspace = true
+image.workspace = true
+base64 = "0.23"
 clap = { workspace = true, optional = true }
 rmcp = { version = "3", features = ["server", "transport-io", "transport-streamable-http-server", "macros"] }
 schemars.workspace = true
@@ -48,4 +50,3 @@ required-features = ["engine"]
 
 [dev-dependencies]
 tempfile.workspace = true
-image.workspace = true

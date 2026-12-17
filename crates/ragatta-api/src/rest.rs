@@ -148,6 +148,10 @@ pub fn router(svc: Arc<Service>) -> Router {
             post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| blocking(s, move |s| s.capture_photo(r)).await) }),
         )
         .route(
+            "/api/v1/capture/still",
+            post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| blocking(s, move |s| s.capture_still(r)).await) }),
+        )
+        .route(
             "/api/v1/capture/sequence",
             post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| blocking(s, move |s| s.render_sequence(r)).await) }),
         )

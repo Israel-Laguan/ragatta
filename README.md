@@ -41,6 +41,8 @@ All cuts in one process (warm renderer): `ragatta-cli cuts --scene <manifest> --
 
 Frame sequences: `ragatta-cli sequence --scene <manifest> --cut CUT-01 --pass cel --out-dir renders/seq --software` renders every frame of a cut, linearly interpolated between its start and end anchors (frame 0 is the start anchor, the last frame the end anchor), as `<CUT>-<frame, 5 digits>-<pass>.png`; `--from`/`--to` pick a range. The same is available as `render_sequence` over REST and MCP.
 
+For a single evaluated frame without switching cuts, call [`capture_still`](docs/ai-api.md#single-image-captures) over REST or MCP with `cut_id` and optional `frame` or `anchor`. Omit both selectors to capture the start frame. MCP includes a PNG preview up to 512 pixels across the longest edge for this tool and `capture_photo`. Set `path_only` to `true` for metadata alone.
+
 ## Documentation Index
 [Storyboard authoring and pose research](docs/spikes/014-authoring.md)
 

@@ -533,23 +533,23 @@ fn rest_authoring() {
         for field in ["id", "pose_id", "placement_id"] {
             args.as_object_mut().unwrap().remove(field);
         }
-        let (status, v) = http(&addr, method, &format!("/api/v1/{path}"), matches!(method, "PUT" | "POST").then_some(args));
+        if name == "upsert_beat" {
+            args = args["beat"].take();
+        }
+        let (status, v) = http(&addr, method, &format!("/api/v1/{path}"), matches!(method, "PUT" | "POST" | "PATCH").then_some(args));
         assert_eq!(status, expected, "{name}: {v}");
         v
     });
 }
 
+#[path = "common/stdio.rs"]
+mod stdio;
+#[path = "common/watcher.rs"]
+mod watcher;
+
 #[test]
 fn stdio_authoring() {
     let d = tempfile::tempdir().unwrap();
-    let mut srv = spawn(d.path(), &["--mcp-stdio", "--library", "assets/test/test-library.json"]);
-    let mut stdin = srv.0.stdin.take().unwrap();
-    let mut lines = BufReader::new(srv.0.stdout.take().unwrap()).lines();
-    writeln!(stdin,"{}",json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}})).unwrap();
-    assert!(lines.next().unwrap().unwrap().contains("serverInfo"));
-    writeln!(stdin, "{}", json!({"jsonrpc":"2.0","method":"notifications/initialized"})).unwrap();
-    authoring::mcp(|req| {
-        writeln!(stdin, "{req}").unwrap();
-        lines.by_ref().map(|s| serde_json::from_str::<Value>(&s.unwrap()).unwrap()).find(|v| v["id"] == req["id"]).unwrap()
-    });
+    let mut client = stdio::Client::new(d.path(), &d.path().join("sessions"));
+    authoring::mcp(|req| client.rpc(req));
 }

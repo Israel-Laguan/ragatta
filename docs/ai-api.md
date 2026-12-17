@@ -51,18 +51,19 @@
 | `clone_placement` | `POST /api/v1/placements/:id/clone` | Copy the base placement 0.5 m along world X, preserving group membership, pose, tags and materials. MCP supplies `id`. Optional `new_id` defaults to the first available numbered suffix. Returns `placementId`. One undo step. |
 | `upsert_light` | `PUT /api/v1/lights` | Supply a complete `light` object with `id`, `kind` (point or directional), `pos`, `colorHex`, nonnegative `intensity` and optional `target`, `castShadow`. Returns `lightId`. |
 | `remove_light` | `DELETE /api/v1/lights/:id` | Remove the scene light. References in cuts and beats remain dormant until the light returns. MCP supplies `id`. |
-| `upsert_cut` | `PUT /api/v1/cuts` | Supply a complete `cut` object with `id`, `name`, `order`, `durationFrames`, `deterministicSeed`, `start`, `end` and optional `beats`. Replaces both anchors and all beats. Returns `cutId`. |
+| `upsert_cut` | `PUT /api/v1/cuts` | Supply a complete `cut` object with `id`, `name`, `order`, `durationFrames`, `deterministicSeed`, `start`, `end` and optional `beats`. Replaces both anchors and all beats. Returns `cutId` and `warnings`. |
 | `remove_cut` | `DELETE /api/v1/cuts/:id` | Remove a cut with its anchors and beats. Clears the selection if active. MCP supplies `id`. |
 | `undo` / `redo` | `POST /api/v1/undo` or `POST /api/v1/redo` | Step through shared edit history. Returns `changed`, false when the stack is empty. Undoing a session load detaches sync. |
 | `set_render_pass` | `PUT /api/v1/render-pass` | Set `pass` to `pbr`, `cel`, `depth` or `mask` without moving the camera. Returns `renderPass`. |
 | `set_camera` | `PUT /api/v1/camera` | Move the Photo-Mode camera (`pos`, `target`, `focal_length_mm`, `roll_deg`, `render_pass`). |
 | `switch_cut` | `POST /api/v1/cuts/:id/activate` | Select a cut’s `start` or `end` anchor, including static placement and light overrides. |
 | `save_camera_to_cut` | `POST /api/v1/cuts/:id/save-camera` | Persist the current Photo-Mode camera into a Cut's `start` or `end` anchor. |
-| `set_cut_override` | `PUT /api/v1/cuts/:id/overrides/:placement` | Set or clear how one placement looks at one anchor of a cut (`anchor`: `start` (default) \| `end`). Give `visible`, `transform` `{pos,rot,scale}` and/or `pose_or_anim` to set them (omitted fields keep their value; a `transform` is replaced as a whole, so an omitted `rot` is `[0,0,0]` and `scale` `[1,1,1]`), or `clear: true` to delete the override at that anchor. MCP: the cut id is `id`, plus `placement_id`. Undoable. Returns `{ cutId, anchor, placementId, override }` (`override` is null after a clear). |
+| `set_cut_override` | `PUT /api/v1/cuts/:id/overrides/:placement` | Set or clear how one placement looks at one anchor of a cut (`anchor`: `start` (default) \| `end`). Give `visible`, `transform` `{pos,rot,scale}` and/or `pose_or_anim` to set them (omitted fields keep their value; a `transform` is replaced as a whole, so an omitted `rot` is `[0,0,0]` and `scale` `[1,1,1]`), or `clear: true` to delete the override at that anchor. MCP: the cut id is `id`, plus `placement_id`. Undoable. Returns `{ cutId, anchor, placementId, override, warnings }` (`override` is null after a clear). |
 | `list_beats` | `GET /api/v1/cuts/:id/beats` | A cut's timeline beats, its seed and length. A beat runs over `startFrame..=endFrame` of the cut on top of the start/end interpolation; outside that range it does nothing, so those frames match the cut without beats. |
 | `upsert_beat` | `POST /api/v1/cuts/:id/beats` | Add or replace (same `id`) a beat, validated and undoable. Kinds: `light` (`lightId`, `intensity: [from,to]` and/or `colorHex: ["#rrggbb","#rrggbb"]`, ramped across the range), `camera_shake` (`amplitudeM`, `amplitudeRollDeg`, `frequencyHz`; smooth noise seeded by the cut's `deterministicSeed`, no wall clock), `placement_path` (`placementId`, `waypoints`, `speedMetersPerSec`; holds at the last waypoint). `particles` (`origin`, optional `ratePerSec` 30, `lifetimeSec` 1, `speedMetersPerSec` 1, `gravityMps2` 0, `sizeM` 0.05, `colorHex`; CPU-seeded camera-facing quads in the pbr pass and the pbr layer of cel (not mask or depth), none outside the frame range; example in `docs/schemas/particles-beat.example.json`). Any other kind is stored and written back untouched but not rendered. |
 | `remove_beat` | `DELETE /api/v1/cuts/:id/beats/:beat` | Remove a beat by id. |
-| `capture_photo` | `POST /api/v1/capture/photo` | Deterministically render and save a photo (`width`, `height`, `pass`: `pbr` \| `cel` \| `depth` \| `mask`, `out_path`); returns `{ path, width, height, sha256 }`. `depth` writes a 16-bit grey PNG: value = 1 - distance/30 m (near white, far black, linear, distance along the view ray). `cel` is composed on the CPU from the pbr, depth and mask renders of the same frame: shadow pixels (luma < 0.30) are darkened to 60 %, and silhouettes and depth discontinuities get a dark outline. |
+| `capture_photo` | `POST /api/v1/capture/photo` | Render the live camera using optional `width`, `height`, `pass` and `out_path`. Returns `{ path, width, height, pass, sha256 }` and an [MCP preview](#single-image-captures). `depth` writes a 16-bit grey PNG: value = 1 - distance/30 m (near white, far black, linear, distance along the view ray). `cel` is composed on the CPU from the pbr, depth and mask renders of the same frame: shadow pixels (luma < 0.30) are darkened to 60 %, and silhouettes and depth discontinuities get a dark outline. |
+| `capture_still` | `POST /api/v1/capture/still` | Evaluate a named `cut_id` at an `anchor` or zero-based `frame`. Accepts the same output settings as `capture_photo`. Returns the photo metadata plus `cutId`, `frame`, `warnings` and an [MCP preview](#single-image-captures). |
 | `export_contact_sheet` | `POST /api/v1/capture/contact-sheet` | Render each cut’s first and last evaluated frames in scene order. Optional `width`, `height` and `pass` default to scene dimensions and active pass. Relative `out_dir` defaults to `contact-sheet`. Returns `html`, `png` and `cutIds`. Keep the anchor PNGs alongside the HTML. Use unique filename-safe cut IDs, up to 300 cuts and a 256 MiB combined RGBA canvas. |
 | `render_sequence` | `POST /api/v1/capture/sequence` | Render the frames of a cut, linearly interpolated between its start and end anchors (`cut_id`, `passes`, `from`/`to`, `width`, `height`, `out_dir`). Frame 0 is the start anchor, the last frame the end anchor; visibility and pose switch at the midpoint. At most 600 images per call; per-frame progress is written to the log. Returns `{ cutId, frames: [{ path, width, height, sha256 }] }`. CLI: `ragatta-cli sequence`. A placement whose `pose_or_anim` names one of its asset's baked clips (`clips` in the library: the clip id is the glTF animation's name, an unnamed animation is `clip<N>`; the list may be partial or reordered, and a name the file does not have is a capture error) shows that clip at `anim_time_sec`. The clip is sought, never played, so the pose depends only on the time; time wraps modulo the clip duration, and in a sequence the clip time is `anim_time_sec + frame / fps`. |
 | `get_resource_status` | `GET /api/v1/system/resources` | Return live Linux telemetry (`ram_used_mb`, `ram_available_mb`, `psi_memory_avg10`, `psi_available`, `vram_used_mb`, `pressure_level`). `psi_available: false` means the PSI stall values are a constant 0, not "no pressure"; the ladder then runs on the RAM and VRAM ratios (see architecture.md section 5). `vram_source` is `drm`, `vulkan` or `null`. |
@@ -81,7 +82,47 @@ An omitted field inherits the scene light’s value. Remove the entry to clear b
 
 Output paths must be relative to the server output directory. Capture preflight rejects existing symbolic links below this directory. Keep that directory under server control during rendering.
 
-A live photo uses the selected anchor and live camera. Contact sheets and sequences evaluate clip time and beats from a snapshot without switching cuts. Use `render_sequence` with equal `from` and `to` for one specific frame. Captures return file metadata only. Cut patching, cut cloning, inline image previews and cross-process sync testing are separate follow-ups.
+### Seeking a placement and checking motion
+
+To seek the base placement's current clip, send `{"id":"actor","anim_time_sec":0.25}` to `update_placement`, or PATCH `/api/v1/placements/actor` with `{"anim_time_sec":0.25}`. The selection stays unchanged. To switch clips and seek in one edit, also supply `pose_or_anim`. The stored value is a finite offset in seconds. Rendering wraps it modulo the clip duration, including negative offsets. An evaluated frame adds `frame / fps` before wrapping.
+
+A named pose with a playing source clip also supports seeking. A frozen pose uses its own `sampleTimeSec`. A timestamp on a frozen, static, unknown or absent selection fails the entire patch. Choose a playable clip or change the frozen sample with `upsert_pose`. A cut's pose override still takes precedence over the base selection.
+
+When evaluating a cut, Ragatta interpolates the anchor transforms, applies active beats in list order, then composes the group transform. During its inclusive frame range a `placement_path` replaces the local position, even at zero speed. Rotation and scale still interpolate. The last active path for the same placement wins. Edit the waypoints to change the route. Shorten or remove the beat to restore the interpolated position.
+
+`upsert_cut`, `list_beats`, `upsert_beat` and `remove_beat` report the cut's current conflicts in `warnings`. A transform edit through `set_cut_override` reports conflicts for that anchor. A `capture_still` warning applies to the requested frame. Look for `reason: "placementPathOverridesPosition"` with `cutId`, `placementId`, `beatId`, affected `anchors` and the path's `startFrame` and `endFrame` within the cut. These warnings leave the authored transforms and paths intact.
+
+### Single-image captures
+
+Use `capture_photo` for the live Photo-Mode camera and selected anchor. Use `capture_still` to evaluate a cut from a snapshot with the same camera interpolation, placement overrides, clip time and beats as `render_sequence`. Neither action changes the selected cut, camera, session or undo history.
+
+Both tools default to the scene dimensions and active render pass. Choose `pbr`, `cel`, `depth` or `mask` to override the pass for this image. The response uses the corresponding engine name (`PbrLit`, `CelOutline`, `Depth` or `SemanticMask`). The path, dimensions and SHA-256 always describe the full PNG saved under `--out-dir`.
+
+On MCP stdio and Streamable HTTP, `content[0]` is JSON text. By default `content[1]` is a base64 `image/png` preview scaled proportionally to at most 512 pixels on its longest edge. Smaller images keep their dimensions. Use `path_only: true` on MCP to skip PNG readback and receive the metadata alone. REST always returns metadata alone. Sequences and contact sheets keep their existing file-based responses.
+
+For `capture_still`, use a unique, filename-safe cut ID. Omit both selectors for the start frame. The `end` anchor resolves to the last frame, which is also frame 0 for a single-frame cut. Supplying both selectors, an invalid anchor or a frame outside the cut fails before rendering.
+
+These MCP arguments work with the [storyboard fixture](schemas/storyboard.example.json) and `assets/test/test-library.json`. For REST, send the arguments object to `POST /api/v1/capture/still` and omit `path_only`.
+
+```json
+{"tool":"capture_still","arguments":{"cut_id":"close","frame":12,"width":960,"height":540,"pass":"pbr","out_path":"review/dim.png"}}
+```
+
+```json
+{"tool":"capture_still","arguments":{"cut_id":"close","anchor":"end","path_only":true}}
+```
+
+Check `warnings` before treating a still as complete. Each dependency warning identifies the visible `placementId`, its `assetId`, the `reason` and the unresolved `value`. A missing library entry can appear as a placeholder and an unknown pose or clip can leave the figure in its default pose. Missing model files can prevent rendering. In that case the capture error carries the dependency warnings and MCP returns no image. Dependency checks exclude hidden placements, including members of hidden groups.
+
+### Local session synchronization check
+
+Run the opt-in test from the repository root with Mesa llvmpipe available.
+
+```bash
+WGPU_ADAPTER_NAME=llvmpipe cargo test -p ragatta-api --test smoke mcp_session_watcher_cold_runs -- --ignored --nocapture
+```
+
+Each run starts two fresh API processes with a shared temporary session directory and separate output and blob directories. A scripted MCP client hides an actor. Within 15 seconds the watcher must reload the autosave. The test checks the saved scene, both live states and independently hashed mask PNGs, then repeats with a fresh pair of processes. This covers scripted synchronization. Real-agent composition is tracked in [S-010](spikes/010-mcp-composition-retest.md).
 
 ## 3. Example AI Photo-Mode Loop (JSON)
 
@@ -115,7 +156,7 @@ A live photo uses the selected anchor and live camera. Contact sheets and sequen
   "arguments": {
     "width": 1672,
     "height": 941,
-    "out_path": "./renders/cut04-photo.png"
+    "out_path": "cut04-photo.png"
   }
 }
 ```

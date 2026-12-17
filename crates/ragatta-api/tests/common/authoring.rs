@@ -1,6 +1,11 @@
 //! One script for REST, stdio and Streamable HTTP. Only tracked fixtures are required.
 use serde_json::{Value, json};
 
+#[path = "capture.rs"]
+mod capture;
+#[path = "timeline.rs"]
+mod timeline;
+
 pub fn run(mut call: impl FnMut(&str, &str, &str, Value, u16) -> Value) {
     let scene: Value = serde_json::from_str(include_str!("../../../../docs/schemas/storyboard.example.json")).unwrap();
     call("load_scene", "POST", "scene/load", json!({"scene":scene}), 200);
@@ -35,6 +40,7 @@ pub fn run(mut call: impl FnMut(&str, &str, &str, Value, u16) -> Value) {
     assert_eq!(call("get_scene", "GET", "scene", json!({}), 200)["scene"]["placements"]["copy"]["group"], "stage");
     call("remove_cut", "DELETE", "cuts/extra", json!({"id":"extra"}), 200);
     call("remove_light", "DELETE", "lights/fill", json!({"id":"fill"}), 200);
+    call("switch_cut", "POST", "cuts/wide/activate", json!({"id":"wide","anchor":"end"}), 200);
     call("set_camera", "PUT", "camera", json!({"pos":[0,1,4],"target":[0,1,0],"render_pass":"cel"}), 200);
     let pass = call("set_render_pass", "PUT", "render-pass", json!({"pass":"mask"}), 200);
     assert_eq!(pass["renderPass"], "SemanticMask");
@@ -45,6 +51,7 @@ pub fn run(mut call: impl FnMut(&str, &str, &str, Value, u16) -> Value) {
         assert_eq!(photo["sha256"].as_str().unwrap().len(), 64);
         assert_eq!(image::image_dimensions(photo["path"].as_str().unwrap()).unwrap(), (64, 48));
     }
+    capture::stills(&mut call);
     let before = call("get_scene", "GET", "scene", json!({}), 200);
     let sheet = call("export_contact_sheet", "POST", "capture/contact-sheet", json!({"width":64,"height":48}), 200);
     assert_eq!(sheet["cutIds"], json!(["wide", "close"]));
@@ -62,21 +69,35 @@ pub fn run(mut call: impl FnMut(&str, &str, &str, Value, u16) -> Value) {
         }
     }
     assert_eq!(call("get_scene", "GET", "scene", json!({}), 200), before);
+    timeline::run(call);
 }
 
 pub fn mcp(mut rpc: impl FnMut(Value) -> Value) {
     let tools = rpc(json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}));
-    let tool = tools["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "capture_photo").unwrap();
-    assert!(tool["description"].as_str().unwrap().contains("pbr|cel|depth|mask"));
     use ragatta_core::RenderPassMode::*;
     let tags = [PbrLit, CelOutline, Depth, SemanticMask].map(|p| p.tag());
-    assert!(tool["inputSchema"].to_string().contains(&format!(r#""enum":{}"#, json!(tags))), "{tool}");
+    for name in ["capture_photo", "capture_still"] {
+        let tool = tools["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == name).unwrap();
+        assert!(tool["description"].as_str().unwrap().contains("pbr|cel|depth|mask"));
+        let schema = &tool["inputSchema"];
+        assert!(schema.to_string().contains(&format!(r#""enum":{}"#, json!(tags))), "{tool}");
+        assert_eq!(schema["properties"]["path_only"]["default"], false);
+        if name == "capture_still" {
+            assert_eq!(schema["required"], json!(["cut_id"]));
+            assert!(schema["properties"]["frame"].is_object() && schema["properties"]["anchor"].is_object());
+        }
+    }
     let mut id = 2;
-    run(|name, _, _, args, status| {
+    let mut call = |name: &str, args: Value| {
         id += 1;
-        let response = rpc(json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":name,"arguments":args}}));
-        let result = &response["result"];
-        assert_eq!(result["isError"], status != 200, "{name}: {response}");
-        serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+        let mut response = rpc(json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":name,"arguments":args}}));
+        assert!(response["result"].is_object(), "{response}");
+        response["result"].take()
+    };
+    run(|name, _, _, args, status| {
+        let result = call(name, args);
+        assert_eq!(result["isError"], status != 200, "{name}: {result}");
+        capture::check_content(&result, status == 200 && matches!(name, "capture_photo" | "capture_still"))
     });
+    capture::preview_options(call);
 }

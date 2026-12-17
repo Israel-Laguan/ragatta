@@ -60,12 +60,15 @@ impl From<RuntimeError> for ApiError {
 
 mod authoring;
 mod beats;
+mod capture;
 mod cuts;
 mod groups;
 mod poses;
 mod sessions;
 mod sheet;
 pub use authoring::*;
+pub use capture::CaptureStillReq;
+pub(crate) use capture::Shot;
 pub use cuts::SetCutOverrideReq;
 pub use groups::{RemoveGroupReq, RemovePlacementsReq, UpsertGroupReq};
 pub use poses::UpsertPoseReq;
@@ -130,6 +133,7 @@ pub struct AddPlacementReq {
 pub struct UpdatePlacementReq {
     pub transform: Option<TransformReq>,
     pub pose_or_anim: Option<String>,
+    /// Finite seconds, wrapped at clip duration. Omit pose_or_anim to seek the current base clip.
     pub anim_time_sec: Option<f32>,
     pub visible: Option<bool>,
     #[serde(default)]
@@ -216,7 +220,7 @@ pub struct Service {
     sync: Mutex<Option<sessions::Attached>>,
     /// Serializes scene mutations with session flushes, switches and reloads.
     transition: Mutex<()>,
-    /// Hold across sheet assembly so a concurrent photo cannot replace an anchor while it is being read.
+    /// Protect writes through preview readback and contact sheet assembly.
     capture_write: Mutex<()>,
 }
 
@@ -365,15 +369,30 @@ impl Service {
         let state = self.bus.state();
         let scene = state.active_scene().ok_or(DispatchError::Rejected(ReconcileError::NoActiveScene))?;
         let scene_id = &scene.id;
-        if !scene.placements.contains_key(&id) {
-            return Err(ApiError::from(DispatchError::Rejected(ReconcileError::UnknownPlacement(id))));
-        }
+        let placement = scene.placements.get(&id).ok_or_else(|| rejected(ReconcileError::UnknownPlacement(id.clone())))?;
         let mut diffs = vec![];
         let (sid, pid) = (scene_id.clone(), id.clone());
         if let Some(t) = r.transform {
             diffs.push(Diff::UpdateTransform { scene_id: sid.clone(), placement_id: pid.clone(), transform: t.into() });
         }
-        if let Some(pose_or_anim) = r.pose_or_anim {
+        let mut selection = r.pose_or_anim;
+        if let Some(seconds) = r.anim_time_sec {
+            if !seconds.is_finite() {
+                return Err(ApiError::bad("anim_time_sec must be finite seconds"));
+            }
+            let asset = state.library.get(&placement.asset_id).ok_or_else(|| rejected(ReconcileError::UnknownAsset(placement.asset_id.clone())))?;
+            selection = selection.or_else(|| placement.pose_or_anim.clone());
+            let playable = selection.as_ref().is_some_and(|name| match asset.poses.get(name) {
+                Some(pose) => pose.source_clip.is_some() && pose.sample_time_sec.is_none(),
+                None => asset.clips.contains(name),
+            });
+            if !playable {
+                return Err(ApiError::bad(format!(
+                    "anim_time_sec requires a playing clip on placement `{id}`. Set pose_or_anim to a clip or an unfrozen clip pose."
+                )));
+            }
+        }
+        if let Some(pose_or_anim) = selection {
             diffs.push(Diff::SetPose { scene_id: sid.clone(), placement_id: pid.clone(), pose_or_anim, anim_time_sec: r.anim_time_sec });
         }
         if let Some(visible) = r.visible {
@@ -439,23 +458,6 @@ impl Service {
         let dest = dir.join(file);
         Self::check_destination(&dest)?;
         Ok(dest)
-    }
-
-    /// Blocking: waits for `seek_and_settle()` and the PNG readback.
-    pub fn capture_photo(&self, r: CapturePhotoReq) -> ApiResult {
-        let state = self.bus.state();
-        let scene = state.active_scene().ok_or_else(|| ApiError::new(409, "noActiveScene", "load a scene first"))?;
-        let pass = r.pass.as_deref().map(|p| parse_enum("pass", p)).transpose()?.unwrap_or(state.render_pass);
-        let req = CaptureRequest {
-            width: r.width.unwrap_or(scene.render_width),
-            height: r.height.unwrap_or(scene.render_height),
-            pass,
-            out_path: self.resolve_out(r.out_path)?,
-        };
-        let _guard = self.capture_write.lock().unwrap();
-        let result = self.engine.capture(state, req)?;
-        self.bus.log.push("info", "photo captured", json!({ "path": result.path, "sha256": result.sha256 }));
-        Ok(serde_json::to_value(result).expect("serializable"))
     }
 
     // Inspect each existing component below the operator-selected root, including dangling links.
