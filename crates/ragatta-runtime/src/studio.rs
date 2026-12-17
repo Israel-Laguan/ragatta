@@ -375,7 +375,7 @@ fn clear_projected(world: &mut World) {
 fn spawn_content(world: &mut World, resident: &mut Resident, state: &AppState, scene: &SceneDoc, pass: RenderPassMode) -> Result<(), RuntimeError> {
     let mask = matches!(pass, RenderPassMode::SemanticMask | RenderPassMode::Depth);
     if !mask {
-        for l in scene.lights.values() {
+        for l in scene.effective_lights(state.active_cut(), state.active_anchor).values() {
             let color = hex_color(&l.color_hex).unwrap_or(Color::WHITE);
             let tf = Transform::from_translation(Vec3::from(l.pos)).looking_at(Vec3::from(l.target), Vec3::Y);
             if l.kind == "point" {

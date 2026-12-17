@@ -38,7 +38,7 @@
 | `new_session` | `POST /api/v1/sessions` | Body `{ "name": ... }`. Create a blank scene (id and name = the session name), write it to the sessions directory and make it active (undoable). Names are 1-64 characters from `A-Z a-z 0-9 _ -` (400 otherwise); an existing name is 409. |
 | `save_session` | `PUT /api/v1/sessions/:name` | Save the active scene as the session (atomic write, replaces an existing session of that name; 409 with no scene). |
 | `duplicate_session` | `POST /api/v1/sessions/:name/duplicate` | Body `{ "to": ... }`. Copy a session to a new name (409 if `to` exists); does not open it. MCP: `name` and `to`. |
-| `get_scene` | `GET /api/v1/scene` | Return current `SceneDoc` (`placements`, `lights`, `cuts`, `active_camera`, `render_pass`). |
+| `get_scene` | `GET /api/v1/scene` | Return `scene` (the base manifest), `activeCutId`, `activeAnchor`, `activeCamera`, `renderPass`, `effectivePlacements` and `effectiveLights` for the selected anchor. |
 | `load_scene` | `POST /api/v1/scene/load` | Load a `scene.json` manifest into the compositor. |
 | `add_placement` | `POST /api/v1/placements` | Instantiate a library asset into the scene (`asset_id`, `transform`, `pose_or_anim`, `material_overrides`). |
 | `update_placement` | `PATCH /api/v1/placements/:id` | Move/rotate/scale a placement, change its pose/clip timestamp, toggle visibility, or override material slots. All fields in one request apply together or not at all, as one undo step. |
@@ -47,19 +47,41 @@
 | `list_groups` | `GET /api/v1/groups` | The scene's groups with `transform`, `visible` and `members` (placement ids). |
 | `upsert_group` | `PUT /api/v1/groups/:id` | Create or update a group (`name`, `transform`, `visible`, `members`; a hidden group hides its members). A group is one level deep and holds placements; a member's own `transform` becomes local to the group, so moving the group moves it (cut-anchor overrides and `placement_path` beats are local too). `members` is the full member list; joining or leaving keeps the placement's world transform. Atomic, one undo step. |
 | `remove_group` | `DELETE /api/v1/groups/:id` | Delete a group. Body `{ "delete_members": true }` deletes its placements too; by default they are ungrouped and keep their world transform. |
+| `upsert_bone_tag` | `PUT /api/v1/assets/bone-tags` | Supply `asset_id` and a complete `tag` with `id`, `boneName`, `shape`, `colorHex`, `offset` and `scale`. Replaces the tag with that ID in memory. Returns `tagId`. Use `sphere`, `cube` or `box` for markers on placements with that tag active. |
+| `clone_placement` | `POST /api/v1/placements/:id/clone` | Copy the base placement 0.5 m along world X, preserving group membership, pose, tags and materials. MCP supplies `id`. Optional `new_id` defaults to the first available numbered suffix. Returns `placementId`. One undo step. |
+| `upsert_light` | `PUT /api/v1/lights` | Supply a complete `light` object with `id`, `kind` (point or directional), `pos`, `colorHex`, nonnegative `intensity` and optional `target`, `castShadow`. Returns `lightId`. |
+| `remove_light` | `DELETE /api/v1/lights/:id` | Remove the scene light. References in cuts and beats remain dormant until the light returns. MCP supplies `id`. |
+| `upsert_cut` | `PUT /api/v1/cuts` | Supply a complete `cut` object with `id`, `name`, `order`, `durationFrames`, `deterministicSeed`, `start`, `end` and optional `beats`. Replaces both anchors and all beats. Returns `cutId`. |
+| `remove_cut` | `DELETE /api/v1/cuts/:id` | Remove a cut with its anchors and beats. Clears the selection if active. MCP supplies `id`. |
+| `undo` / `redo` | `POST /api/v1/undo` or `POST /api/v1/redo` | Step through shared edit history. Returns `changed`, false when the stack is empty. Undoing a session load detaches sync. |
+| `set_render_pass` | `PUT /api/v1/render-pass` | Set `pass` to `pbr`, `cel`, `depth` or `mask` without moving the camera. Returns `renderPass`. |
 | `set_camera` | `PUT /api/v1/camera` | Move the Photo-Mode camera (`pos`, `target`, `focal_length_mm`, `roll_deg`, `render_pass`). |
-| `switch_cut` | `POST /api/v1/cuts/:id/activate` | Jump to a Cut's `start` or `end` anchor (or scrub to a specific frame). |
+| `switch_cut` | `POST /api/v1/cuts/:id/activate` | Select a cut’s `start` or `end` anchor, including static placement and light overrides. |
 | `save_camera_to_cut` | `POST /api/v1/cuts/:id/save-camera` | Persist the current Photo-Mode camera into a Cut's `start` or `end` anchor. |
 | `set_cut_override` | `PUT /api/v1/cuts/:id/overrides/:placement` | Set or clear how one placement looks at one anchor of a cut (`anchor`: `start` (default) \| `end`). Give `visible`, `transform` `{pos,rot,scale}` and/or `pose_or_anim` to set them (omitted fields keep their value; a `transform` is replaced as a whole, so an omitted `rot` is `[0,0,0]` and `scale` `[1,1,1]`), or `clear: true` to delete the override at that anchor. MCP: the cut id is `id`, plus `placement_id`. Undoable. Returns `{ cutId, anchor, placementId, override }` (`override` is null after a clear). |
 | `list_beats` | `GET /api/v1/cuts/:id/beats` | A cut's timeline beats, its seed and length. A beat runs over `startFrame..=endFrame` of the cut on top of the start/end interpolation; outside that range it does nothing, so those frames match the cut without beats. |
 | `upsert_beat` | `POST /api/v1/cuts/:id/beats` | Add or replace (same `id`) a beat, validated and undoable. Kinds: `light` (`lightId`, `intensity: [from,to]` and/or `colorHex: ["#rrggbb","#rrggbb"]`, ramped across the range), `camera_shake` (`amplitudeM`, `amplitudeRollDeg`, `frequencyHz`; smooth noise seeded by the cut's `deterministicSeed`, no wall clock), `placement_path` (`placementId`, `waypoints`, `speedMetersPerSec`; holds at the last waypoint). `particles` (`origin`, optional `ratePerSec` 30, `lifetimeSec` 1, `speedMetersPerSec` 1, `gravityMps2` 0, `sizeM` 0.05, `colorHex`; CPU-seeded camera-facing quads in the pbr pass and the pbr layer of cel (not mask or depth), none outside the frame range; example in `docs/schemas/particles-beat.example.json`). Any other kind is stored and written back untouched but not rendered. |
 | `remove_beat` | `DELETE /api/v1/cuts/:id/beats/:beat` | Remove a beat by id. |
 | `capture_photo` | `POST /api/v1/capture/photo` | Deterministically render and save a photo (`width`, `height`, `pass`: `pbr` \| `cel` \| `depth` \| `mask`, `out_path`); returns `{ path, width, height, sha256 }`. `depth` writes a 16-bit grey PNG: value = 1 - distance/30 m (near white, far black, linear, distance along the view ray). `cel` is composed on the CPU from the pbr, depth and mask renders of the same frame: shadow pixels (luma < 0.30) are darkened to 60 %, and silhouettes and depth discontinuities get a dark outline. |
-| `export_contact_sheet` | `POST /api/v1/capture/contact-sheet` | Batch-render all Cuts (`start` & `end`) in the active scene into an HTML + PNG contact sheet. |
+| `export_contact_sheet` | `POST /api/v1/capture/contact-sheet` | Render each cut’s first and last evaluated frames in scene order. Optional `width`, `height` and `pass` default to scene dimensions and active pass. Relative `out_dir` defaults to `contact-sheet`. Returns `html`, `png` and `cutIds`. Keep the anchor PNGs alongside the HTML. Use unique filename-safe cut IDs, up to 300 cuts and a 256 MiB combined RGBA canvas. |
 | `render_sequence` | `POST /api/v1/capture/sequence` | Render the frames of a cut, linearly interpolated between its start and end anchors (`cut_id`, `passes`, `from`/`to`, `width`, `height`, `out_dir`). Frame 0 is the start anchor, the last frame the end anchor; visibility and pose switch at the midpoint. At most 600 images per call; per-frame progress is written to the log. Returns `{ cutId, frames: [{ path, width, height, sha256 }] }`. CLI: `ragatta-cli sequence`. A placement whose `pose_or_anim` names one of its asset's baked clips (`clips` in the library: the clip id is the glTF animation's name, an unnamed animation is `clip<N>`; the list may be partial or reordered, and a name the file does not have is a capture error) shows that clip at `anim_time_sec`. The clip is sought, never played, so the pose depends only on the time; time wraps modulo the clip duration, and in a sequence the clip time is `anim_time_sec + frame / fps`. |
 | `get_resource_status` | `GET /api/v1/system/resources` | Return live Linux telemetry (`ram_used_mb`, `ram_available_mb`, `psi_memory_avg10`, `psi_available`, `vram_used_mb`, `pressure_level`). `psi_available: false` means the PSI stall values are a constant 0, not "no pressure"; the ladder then runs on the RAM and VRAM ratios (see architecture.md section 5). `vram_source` is `drm`, `vulkan` or `null`. |
 
 ---
+
+### Lighting and capture
+
+Each anchor has a camera and optional `placements` and `lights` maps. To keep the key light warm throughout one shot, put the following field on both anchors of the cut sent to `upsert_cut`.
+
+```json
+{"lights": {"key": {"intensity": 1.0, "colorHex": "#ffd8b0"}}}
+```
+
+An omitted field inherits the scene light’s value. Remove the entry to clear both overrides. Sequence frames interpolate the anchor intensities and color channels before applying active light beats. In the [storyboard](schemas/storyboard.example.json), the key has intensity 2 in wide, 1 in close and 0.5 during frames 8–15 of close. The base light stays unchanged.
+
+Output paths must be relative to the server output directory. Capture preflight rejects existing symbolic links below this directory. Keep that directory under server control during rendering.
+
+A live photo uses the selected anchor and live camera. Contact sheets and sequences evaluate clip time and beats from a snapshot without switching cuts. Use `render_sequence` with equal `from` and `to` for one specific frame. Captures return file metadata only. Cut patching, cut cloning, inline image previews and cross-process sync testing are separate follow-ups.
 
 ## 3. Example AI Photo-Mode Loop (JSON)
 

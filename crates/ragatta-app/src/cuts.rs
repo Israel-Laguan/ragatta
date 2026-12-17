@@ -50,7 +50,7 @@ impl CutsPanel {
             ui.horizontal(|ui| {
                 if ui.button("Add cut").clicked() {
                     let n = (1..).find(|n| !scene.cuts.iter().any(|c| c.id == format!("CUT-{n:02}"))).expect("unbounded");
-                    let anchor = CutAnchor { camera: live.state.active_camera.clone(), placements: Default::default() };
+                    let anchor = CutAnchor { camera: live.state.active_camera.clone(), placements: Default::default(), lights: Default::default() };
                     let order = scene.cuts.iter().map(|c| c.order).max().unwrap_or(0) + 1;
                     let cut = CutDef {
                         id: format!("CUT-{n:02}"),

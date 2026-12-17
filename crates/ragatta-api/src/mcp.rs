@@ -117,7 +117,7 @@ impl RagattaMcp {
         self.blocking(move |s| s.import_asset(r)).await
     }
 
-    #[tool(description = "Return the active SceneDoc, active cut, Photo-Mode camera, render pass and effective placements.")]
+    #[tool(description = "Return the active SceneDoc, active cut, Photo-Mode camera, render pass and effective placements and lights.")]
     async fn get_scene(&self) -> Result<CallToolResult, ErrorData> {
         out(self.svc.get_scene())
     }
@@ -169,7 +169,7 @@ impl RagattaMcp {
         out(self.svc.set_camera(r))
     }
 
-    #[tool(description = "Jump to a Cut's start or end anchor (camera + placement overrides).")]
+    #[tool(description = "Jump to a Cut's start or end anchor (camera, placement and light overrides).")]
     async fn switch_cut(&self, Parameters(r): Parameters<CutTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.switch_cut(r.id, CutAnchorReq { anchor: r.anchor }))
     }
@@ -237,7 +237,63 @@ impl RagattaMcp {
         out(self.svc.remove_beat(r.cut_id, r.beat_id))
     }
 
-    #[tool(description = "Deterministically render a photo (width, height, pass: pbr|mask, out_path relative .png); returns {path,width,height,sha256}.")]
+    #[tool(description = "Add or replace a complete scene light by id (directional or point).")]
+    async fn upsert_light(&self, Parameters(r): Parameters<UpsertLightReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.upsert_light(r))
+    }
+
+    #[tool(description = "Remove a scene light by id. References in cuts become inactive.")]
+    async fn remove_light(&self, Parameters(r): Parameters<IdReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.remove_light(r.id))
+    }
+
+    #[tool(
+        description = "Add or replace a complete cut by id, including both anchors and beats. Each anchor's lights map overrides intensity and/or colorHex by scene light id before beats."
+    )]
+    async fn upsert_cut(&self, Parameters(r): Parameters<UpsertCutReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.upsert_cut(r))
+    }
+
+    #[tool(description = "Remove a cut by id, including its anchors and beats.")]
+    async fn remove_cut(&self, Parameters(r): Parameters<IdReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.remove_cut(r.id))
+    }
+
+    #[tool(description = "Add or replace a bone tag by id on a library asset (asset_id, tag). In memory only. Use sphere or cube for rendered markers.")]
+    async fn upsert_bone_tag(&self, Parameters(r): Parameters<UpsertBoneTagReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.upsert_bone_tag(r))
+    }
+
+    #[tool(description = "Copy a base placement (id, optional new_id) 0.5 m along world X, keeping its group. One undo step.")]
+    async fn clone_placement(&self, Parameters(r): Parameters<ClonePlacementReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.clone_placement(r))
+    }
+
+    #[tool(description = "Change the active render pass (pbr|cel|depth|mask) without moving the camera.")]
+    async fn set_render_pass(&self, Parameters(r): Parameters<SetRenderPassReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.set_render_pass(r))
+    }
+
+    #[tool(description = "Undo one edit. Returns changed=false for empty history.")]
+    async fn undo(&self) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.undo())
+    }
+
+    #[tool(description = "Redo one undone edit. Returns changed=false for empty history.")]
+    async fn redo(&self) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.redo())
+    }
+
+    #[tool(
+        description = "Render every cut's evaluated start and end into a contact sheet (width, height, pass, out_dir). Returns html and png paths and cutIds."
+    )]
+    async fn export_contact_sheet(&self, Parameters(r): Parameters<ContactSheetReq>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.export_contact_sheet(r)).await
+    }
+
+    #[tool(
+        description = "Deterministically render a photo (width, height, pass: pbr|cel|depth|mask, out_path relative .png); returns {path,width,height,sha256}."
+    )]
     async fn capture_photo(&self, Parameters(r): Parameters<CapturePhotoReq>) -> Result<CallToolResult, ErrorData> {
         self.blocking(move |s| s.capture_photo(r)).await
     }

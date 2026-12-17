@@ -7,6 +7,19 @@ use std::path::Path;
 const THUMB_W: u32 = 480;
 const GAP: u32 = 8;
 
+/// Bound the combined RGBA sheet to 256 MiB, even for tall, narrow frames.
+pub fn check_size(width: u32, height: u32, rows: usize) -> Result<(), String> {
+    if !(16..=8192).contains(&width) || !(16..=8192).contains(&height) {
+        return Err("anchor dimensions must be in 16..=8192".into());
+    }
+    let row_height = (height * THUMB_W / width).max(1) + GAP;
+    let max_height = (256 * 1024 * 1024) / (4 * (2 * THUMB_W + 3 * GAP));
+    if rows > ((max_height - GAP) / row_height) as usize {
+        return Err("contact sheet too large, reduce the number of cuts or the frame aspect ratio (height/width)".into());
+    }
+    Ok(())
+}
+
 fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }

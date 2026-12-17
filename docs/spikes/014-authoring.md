@@ -19,24 +19,23 @@ to check evaluated frames 0, 12 and 23 without a renderer.
 | Editor, session | Open a working copy and save it | open_session, duplicate_session, save_session. Use load_scene for a file outside session sync |
 | Editor, scene | Choose performers and place each once | list_assets, add_placement, update_placement, get_scene |
 | Editor, group | Move stage with both members | upsert_group with the full member list. Joining preserves world position, then moving the group moves both |
-| Editor, cut | Create wide and close | Predeclare both in JSON. Cut creation awaits F-023, cloning F-029 |
+| Editor, cut | Create wide and close | upsert_cut with complete anchors. Cloning remains F-029 |
 | Theater, camera | Frame the close shot | set_camera then save_camera_to_cut at both anchors. Automatic framing F-033, tracking T-055 |
-| Theater, light | Dim only close | Predeclare key in scene. upsert_beat with dim for frames 0–23. F-023 for light CRUD and static cut overrides |
+| Theater, light | Dim only close | upsert_light with key, then upsert_cut with overrides on both anchors. The dim beat further reduces intensity on frames 8–15 |
 | Theater, posture | Seat only actor | set_cut_override on both anchors with pose_or_anim seated. Clear both to inherit clip0 |
 | Theater, blocking | Turn, direct gaze, attach a hand prop | Manual update_placement affects the base. Facing T-056, lookAt/aimAt T-062, sockets T-057 |
 | Theater, effects | Layer a flash over close | Textured billboards T-066. Particle beats only approximate sparks |
 | Human Pose, asset | Author seated once | upsert_pose edits a shared library entry in memory. Use a fresh pose ID for independent edits. Persistence T-065 |
-| Editor, review | Compare the shots | render_sequence for evaluated frames. Contact sheets via MCP F-023, direct still by frame F-031 |
+| Editor, review | Compare the shots | render_sequence for evaluated frames. export_contact_sheet via MCP, direct still by frame F-031 |
 
 ## Boundaries for implementation
 
 - Scene fields use camelCase, tool parameters follow the [MCP API](../ai-api.md).
   A group member's anchor transform is group-local. A placement_path beat
   runs after interpolation and can mask that transform (B-020).
-- Evaluate static cut lighting over scene defaults before timeline beats in
-  F-023. Today CutAnchor accepts camera and placements only. A full-length
-  beat changes intensity or color during frame evaluation. Switching an
-  anchor alone is insufficient to demonstrate the beat.
+- CutAnchor.lights overrides intensity and colorHex by scene light ID.
+  Both anchors inherit omitted fields from the scene. Frame evaluation
+  interpolates them before beats. Switching an anchor shows static lighting.
 - Leave body facing on the placement. Resolve world targets against evaluated
   joints, then attach props. Bulk cut selection belongs to T-058.
 - Apply [calibrated poses](013-pose.md) to [modular actors](015-characters.md).
@@ -44,12 +43,14 @@ to check evaluated frames 0, 12 and 23 without a renderer.
   a crowd cannot reshuffle it. Keep authored overrides above procedural defaults.
 
 
-## Proposed JSON contracts for open M6 gaps
+## M6 JSON contracts
 
-- **F-023 (static cut light override on `CutAnchor.lights`):**
+- **F-023 (implemented static cut light override on `CutAnchor.lights`):**
   ```json
   "lights": { "key": { "intensity": 1.0, "colorHex": "#ffd8b0" } }
   ```
+### Proposed contracts for open M6 tasks
+
 - **T-056 (placement `facing`):**
   ```json
   "facing": { "target": "partner", "axis": "+Z", "lockUp": true }

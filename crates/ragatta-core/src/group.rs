@@ -70,13 +70,29 @@ impl Transform3D {
 }
 
 impl SceneDoc {
+    /// Copy a placement half a metre along world X, retaining its group and local rotation/scale.
+    pub fn placement_copy(&self, source: &crate::Placement, id: String) -> crate::Placement {
+        let mut copy = source.clone();
+        copy.id = id;
+        let mut world = self.placement_world_transform(source);
+        world.pos[0] += 0.5;
+        copy.transform.pos = match source.group.as_ref().and_then(|g| self.groups.get(g)) {
+            Some(g) => g.transform.local_of(&world).pos,
+            None => world.pos,
+        };
+        copy
+    }
+
     /// The placement's transform in world space (its own when it is ungrouped or its group is missing).
     pub fn world_transform(&self, placement_id: &str) -> Option<Transform3D> {
-        let p = self.placements.get(placement_id)?;
-        Some(match p.group.as_ref().and_then(|g| self.groups.get(g)) {
+        self.placements.get(placement_id).map(|p| self.placement_world_transform(p))
+    }
+
+    fn placement_world_transform(&self, p: &crate::Placement) -> Transform3D {
+        match p.group.as_ref().and_then(|g| self.groups.get(g)) {
             Some(g) => g.transform.compose(&p.transform),
             None => p.transform.clone(),
-        })
+        }
     }
 }
 

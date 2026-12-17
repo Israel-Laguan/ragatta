@@ -216,13 +216,20 @@ fn validate_light(l: &LightDef) -> Result<(), ReconcileError> {
         return bad("intensity must be >= 0 and positions finite");
     }
     // Lights have no textures: only `#` + 3/4/6/8 hex digits (the runtime would silently fall back to white otherwise).
-    let hex = l.color_hex.strip_prefix('#').is_some_and(|h| matches!(h.len(), 3 | 4 | 6 | 8) && h.bytes().all(|b| b.is_ascii_hexdigit()));
-    if hex { Ok(()) } else { bad(&format!("invalid colour `{}`", l.color_hex)) }
+    if crate::lighting::rgba(&l.color_hex).is_some() { Ok(()) } else { bad(&format!("invalid colour `{}`", l.color_hex)) }
 }
 
 fn validate_cut(c: &CutDef) -> Result<(), ReconcileError> {
     validate_camera(&c.start.camera)?;
     validate_camera(&c.end.camera)?;
+    for (id, o) in c.start.lights.iter().chain(&c.end.lights) {
+        if o.intensity.is_none() && o.color_hex.is_none()
+            || o.intensity.is_some_and(|v| !v.is_finite() || v < 0.0)
+            || o.color_hex.as_deref().is_some_and(|s| crate::lighting::rgba(s).is_none())
+        {
+            return Err(ReconcileError::Invalid(format!("cut `{}`: invalid light override for `{id}`", c.id)));
+        }
+    }
     // effective_placements applies these to the projection.
     c.start.placements.values().chain(c.end.placements.values()).filter_map(|o| o.transform.as_ref()).try_for_each(validate_transform)?;
     crate::beat::validate_all(&c.beats).map_err(ReconcileError::Invalid)
@@ -281,6 +288,13 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
         }
         Diff::UpsertBoneTag { asset_id, tag } => {
             let a = s.library.get_mut(&asset_id).ok_or(ReconcileError::UnknownAsset(asset_id))?;
+            if tag.id.trim().is_empty()
+                || tag.bone_name.trim().is_empty()
+                || crate::lighting::rgba(&tag.color_hex).is_none()
+                || !tag.scale.iter().chain(&tag.offset).all(|v| v.is_finite())
+            {
+                return Err(ReconcileError::Invalid(format!("invalid bone tag `{}`", tag.id)));
+            }
             a.bone_tags.retain(|t| t.id != tag.id);
             a.bone_tags.push(tag);
             vec![SideEffect::RebuildProjection]

@@ -16,6 +16,7 @@ ragatta-runtime = { path = "crates/ragatta-runtime" }
 ragatta-session = { path = "crates/ragatta-session" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+schemars = "1"
 thiserror = "2"
 sha2 = "0.11"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "net", "io-std", "io-util", "process", "time", "signal"] }

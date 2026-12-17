@@ -3,7 +3,7 @@
 //!
 //! A cut of `durationFrames` = N has frames `0..N`. Frame 0 is the start anchor and frame N-1 is the end anchor
 //! (`t = frame / (N - 1)`; a one-frame cut is just the start anchor). Interpolation is linear: camera position, target, roll,
-//! focal length and sensor height, and each placement's position, scale and Euler rotation. Visibility and pose switch from
+//! focal length and sensor height, light intensity and color channels, and each placement's position, scale and Euler rotation. Visibility and pose switch from
 //! the start value to the end value at `t = 0.5`. A placement showing one of its asset's baked clips plays it: its `animTimeSec`
 //! becomes the requested time plus `frame / fps` of the scene.
 //! Timeline beats (`beat.rs`) are applied last, so they act on the interpolated frame.
@@ -90,6 +90,9 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
         if is_clip {
             p.anim_time_sec = Some(p.anim_time_sec.unwrap_or(0.0) + frame as f32 / fps);
         }
+    }
+    for (id, light) in &mut scene.lights {
+        cut.apply_light(id, light, t);
     }
     // Beats last, in list order, so they act on the interpolated frame. Outside their frame range they do nothing.
     let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::NoActiveScene)?;

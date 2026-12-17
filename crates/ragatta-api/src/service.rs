@@ -58,15 +58,19 @@ impl From<RuntimeError> for ApiError {
     }
 }
 
+mod authoring;
 mod beats;
 mod cuts;
 mod groups;
 mod poses;
 mod sessions;
+mod sheet;
+pub use authoring::*;
 pub use cuts::SetCutOverrideReq;
 pub use groups::{RemoveGroupReq, RemovePlacementsReq, UpsertGroupReq};
 pub use poses::UpsertPoseReq;
 pub use sessions::{DuplicateSessionReq, SessionReq};
+pub use sheet::ContactSheetReq;
 
 pub type ApiResult = Result<Value, ApiError>;
 
@@ -149,11 +153,22 @@ pub struct CutAnchorReq {
     pub anchor: Option<String>,
 }
 
+#[derive(JsonSchema)]
+#[schemars(rename_all = "lowercase")]
+#[allow(dead_code, reason = "schema for the documented short pass names, legacy aliases still parse")]
+enum PhotoPass {
+    Pbr,
+    Cel,
+    Depth,
+    Mask,
+}
+
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct CapturePhotoReq {
     pub width: Option<u32>,
     pub height: Option<u32>,
     /// pbr | cel | depth | mask (default: the active render pass)
+    #[schemars(with = "Option<PhotoPass>")]
     pub pass: Option<String>,
     /// Relative .png path inside the server's output directory.
     pub out_path: Option<String>,
@@ -201,6 +216,8 @@ pub struct Service {
     sync: Mutex<Option<sessions::Attached>>,
     /// Serializes scene mutations with session flushes, switches and reloads.
     transition: Mutex<()>,
+    /// Hold across sheet assembly so a concurrent photo cannot replace an anchor while it is being read.
+    capture_write: Mutex<()>,
 }
 
 impl Service {
@@ -214,6 +231,7 @@ impl Service {
             sessions: ragatta_session::SessionStore::new(ragatta_session::DEFAULT_DIR),
             sync: Mutex::new(None),
             transition: Mutex::new(()),
+            capture_write: Mutex::new(()),
         })
     }
 
@@ -293,6 +311,7 @@ impl Service {
             "activeCamera": s.active_camera,
             "renderPass": s.render_pass,
             "effectivePlacements": s.effective_placements(),
+            "effectiveLights": s.active_scene().map(|scene| scene.effective_lights(s.active_cut(), s.active_anchor)),
         }))
     }
 
@@ -388,10 +407,11 @@ impl Service {
         camera.focal_length_mm = r.focal_length_mm.unwrap_or(camera.focal_length_mm);
         camera.roll_deg = r.roll_deg.unwrap_or(camera.roll_deg);
         camera.sensor_height_mm = r.sensor_height_mm.unwrap_or(camera.sensor_height_mm);
-        self.dispatch_locked(Diff::SetActiveCamera { camera: camera.clone() })?;
-        if let Some(pass) = pass {
-            self.dispatch_locked(Diff::SetRenderPass { pass })?;
-        }
+        let move_camera = Diff::SetActiveCamera { camera: camera.clone() };
+        self.dispatch_locked(match pass {
+            Some(pass) => Diff::Batch { diffs: vec![move_camera, Diff::SetRenderPass { pass }] },
+            None => move_camera,
+        })?;
         Ok(json!({ "camera": camera, "verticalFovDeg": camera.vertical_fov_rad().to_degrees(), "renderPass": self.bus.state().render_pass }))
     }
 
@@ -410,11 +430,15 @@ impl Service {
     fn resolve_out(&self, rel: Option<String>) -> Result<PathBuf, ApiError> {
         let rel = rel.unwrap_or_else(|| format!("capture-{}.png", self.bus.log.snapshot().last().map_or(0, |e| e.seq)));
         let p = Path::new(&rel);
-        let safe = p.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
-        if !safe || p.extension().and_then(|e| e.to_str()) != Some("png") {
+        if !rel.ends_with(".png") || rel.contains('\0') || p.extension().and_then(|e| e.to_str()) != Some("png") {
             return Err(ApiError::bad("out_path must be a relative .png path without `..`"));
         }
-        Ok(self.out_dir.join(p))
+        let parent = p.parent().unwrap_or(Path::new(""));
+        let file = p.file_name().ok_or_else(|| ApiError::bad("missing file name"))?;
+        let dir = self.output_directory(parent)?;
+        let dest = dir.join(file);
+        Self::check_destination(&dest)?;
+        Ok(dest)
     }
 
     /// Blocking: waits for `seek_and_settle()` and the PNG readback.
@@ -428,16 +452,51 @@ impl Service {
             pass,
             out_path: self.resolve_out(r.out_path)?,
         };
+        let _guard = self.capture_write.lock().unwrap();
         let result = self.engine.capture(state, req)?;
         self.bus.log.push("info", "photo captured", json!({ "path": result.path, "sha256": result.sha256 }));
         Ok(serde_json::to_value(result).expect("serializable"))
+    }
+
+    // Inspect each existing component below the operator-selected root, including dangling links.
+    fn output_directory(&self, rel: &Path) -> Result<PathBuf, ApiError> {
+        if rel.as_os_str().as_encoded_bytes().contains(&0) {
+            return Err(ApiError::bad("NUL in output path"));
+        }
+        let mut path = self.out_dir.clone();
+        for c in rel.components() {
+            match c {
+                Component::CurDir => continue,
+                Component::Normal(name) => path.push(name),
+                _ => return Err(ApiError::bad("output path must be relative without `..`")),
+            }
+            Self::check_path_kind(&path, std::fs::Metadata::is_dir, "expected an output directory")?;
+        }
+        Ok(path)
+    }
+
+    fn check_destination(path: &Path) -> Result<(), ApiError> {
+        Self::check_path_kind(path, std::fs::Metadata::is_file, "expected a regular output file")
+    }
+
+    fn check_path_kind(path: &Path, allowed: fn(&std::fs::Metadata) -> bool, message: &str) -> Result<(), ApiError> {
+        match path.symlink_metadata() {
+            Ok(m) if !allowed(&m) => Err(ApiError::bad(message)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotADirectory => Err(ApiError::bad("invalid parent directory")),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(ApiError::new(500, "capture", e.to_string())),
+            _ => Ok(()),
+        }
+    }
+
+    fn valid_cut_filename(id: &str) -> bool {
+        Path::new(id).file_name() == Some(id.as_ref()) && !id.contains(['\\', '\0'])
     }
 
     /// Blocking: renders every requested frame in order through the warm engine and logs per-frame progress.
     pub fn render_sequence(&self, r: RenderSequenceReq) -> ApiResult {
         let state = self.bus.state();
         let scene = state.active_scene().ok_or_else(|| ApiError::new(409, "noActiveScene", "load a scene first"))?;
-        if !matches!(Path::new(&r.cut_id).components().collect::<Vec<_>>()[..], [Component::Normal(_)]) {
+        if !Self::valid_cut_filename(&r.cut_id) {
             return Err(ApiError::bad("cut_id must be a single file name component"));
         }
         let frames = scene
@@ -467,16 +526,20 @@ impl Service {
             return Err(ApiError::bad(format!("{images} images in one request; the limit is {MAX_SEQUENCE_IMAGES}, split the range with from/to")));
         }
         let rel = r.out_dir.clone().unwrap_or_else(|| format!("sequence-{}", r.cut_id));
-        if !Path::new(&rel).components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir)) {
-            return Err(ApiError::bad("out_dir must be a relative directory without `..`"));
+        let dir = self.output_directory(Path::new(&rel))?;
+        let filename = |frame: u32, pass: RenderPassMode| dir.join(format!("{}-{frame:05}-{}.png", r.cut_id, pass.tag()));
+        for frame in first..=last {
+            for &pass in &passes {
+                Self::check_destination(&filename(frame, pass))?;
+            }
         }
-        let dir = self.out_dir.join(&rel);
         let (w, h) = (r.width.unwrap_or(scene.render_width), r.height.unwrap_or(scene.render_height));
         let mut results = Vec::new();
         for frame in first..=last {
             let at = state_at(&state, &r.cut_id, frame).map_err(rejected)?;
             for &pass in &passes {
-                let out_path = dir.join(format!("{}-{frame:05}-{}.png", r.cut_id, pass.tag()));
+                let out_path = filename(frame, pass);
+                let _guard = self.capture_write.lock().unwrap();
                 let res = self.engine.capture(at.clone(), CaptureRequest { width: w, height: h, pass, out_path })?;
                 self.bus.log.push("info", "sequence frame", json!({ "cutId": r.cut_id, "frame": frame, "last": last, "path": res.path, "sha256": res.sha256 }));
                 results.push(res);
