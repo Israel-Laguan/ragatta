@@ -2,7 +2,7 @@
 
 Close M-007: surface resource pressure in the app (`F-027`) and add the recovery path — Soft restart, Reload session, Restore checkpoint — with the `ragatta-sysmon` watchdog wired to a UI overlay when the app stalls (`F-028`). This PR closes milestone `M-007` when both items land.
 
-Branch: off `main` after `m7-reactive` lands. `F-027` uses the `OperationStatus`/pure `can_*` gates from `F-025`; `F-028` uses the event-driven UI and per-`SideEffect` projection from `F-026`, and the session reload path from `m6-sessions`. PR #8 must be merged first.
+Branch from main after M-006 closes and m7-reactive merges. Use F-025 gates, F-026 projection and the session store shipped in #10.
 
 `tracker/items.json` is the source of truth for item status; edit it only with `tracker/tracker.py`. This plan file and `tracker/prs/README.md` are hand-maintained.
 
@@ -48,12 +48,12 @@ This PR has the most headroom under 1000 lines. If it lands below 25 files, fold
 - A stale overlay can hide real UI. It needs a dismiss action and must not block recovery commands.
 - Restore checkpoint can diverge from the current session file. The menu must state that no disk write occurs until a normal autosave/save runs.
 - Pressure levels can change between the UI check and dispatch. The bus still rejects blocked Diffs; the tooltip is advisory, not a security boundary.
-- `app/src/hud.rs` (125 lines) and `app/src/shell.rs` (97 lines) stay small; new code goes into `app/src/recovery.rs` and tests. The 500-line-per-file guideline is the owner's working rule, not a CI rule.
+- `app/src/hud.rs` (125 lines) and `app/src/shell.rs` stay small; new code goes into `app/src/recovery.rs` and tests. The 500-line-per-file guideline is the owner's working rule, not a CI rule.
 - `sysmon/src/watchdog.rs` (122 lines) already has thread tests; new tests must not slow `cargo test --workspace`.
 
 ## Out of scope
 
-- OperationStatus definitions and bus subscribers (`m7-reactive`); visual polish/UX/renderer spikes (`m6-visual`); sessions/YAML (`m6-sessions`); AI API coverage (`m6-ai-api`); `T-027`.
+- OperationStatus definitions and bus subscribers (`m7-reactive`); visual polish/UX/renderer spikes (`m6-visual`); JSON sessions (#10); AI API coverage (`m6-ai-api`); `T-027`.
 - A Full Reset / clean-slate recovery tier, even though `docs/architecture.md` mentions one in the degradation ladder.
 - New checkpoint formats, automatic checkpoint restore without user action, or automatic reloading of a session file after a failed restore.
 
