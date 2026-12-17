@@ -19,15 +19,15 @@ impl Service {
         let width = r.width.unwrap_or(scene.render_width);
         let height = r.height.unwrap_or(scene.render_height);
         let pass = r.pass.as_deref().map(|p| parse_enum("pass", p)).transpose()?.unwrap_or(state.render_pass);
-        let _guard = self.sheet_lock.lock().unwrap();
-        let dir = self.output_path(&r.out_dir.unwrap_or_else(|| "contact-sheet".into()))?;
+        let _guard = self.capture_write.lock().unwrap();
+        let dir = self.output_directory(Path::new(r.out_dir.as_deref().unwrap_or("contact-sheet")))?;
         let ids: Vec<_> = scene.cuts.iter().map(|c| c.id.clone()).collect();
         if ids.is_empty() || ids.len() > MAX_SEQUENCE_IMAGES as usize / 2 {
             return Err(ApiError::bad(format!("a contact sheet requires 1..={} cuts", MAX_SEQUENCE_IMAGES / 2)));
         }
         let mut seen = std::collections::HashSet::new();
         for id in &ids {
-            if Path::new(id).file_name() != Some(id.as_ref()) || id.contains(['\\', '\0']) || !seen.insert(id) {
+            if !Self::valid_cut_filename(id) || !seen.insert(id) {
                 return Err(ApiError::bad("cut ids must be unique single file names"));
             }
         }

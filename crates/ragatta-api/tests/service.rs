@@ -712,3 +712,33 @@ fn capture_preflight_rejects_symlinked_directories_and_files() {
     assert_eq!(svc.export_contact_sheet(Default::default()).unwrap_err().status, 400);
     assert!(fake.seen.lock().unwrap().is_empty());
 }
+
+#[test]
+fn capture_rejects_non_directory_parents_and_non_file_outputs() {
+    let fake = Fake::default();
+    let (svc, d) = service(fake.clone());
+    with_moving_cut(&svc, 2);
+    let out = d.path().join("out");
+    std::fs::create_dir_all(out.join("folder.png")).unwrap();
+    std::fs::write(out.join("file"), "keep").unwrap();
+    for path in ["folder.png", "file/sub.png", "folder.png/", "bad\0.png"] {
+        assert_eq!(svc.capture_photo(photo(path)).unwrap_err().status, 400);
+    }
+    let req = RenderSequenceReq { out_dir: Some("file".into()), ..sequence("CUT-A") };
+    assert_eq!(svc.render_sequence(req).unwrap_err().status, 400);
+    std::fs::create_dir_all(out.join("contact-sheet/contact-sheet.png")).unwrap();
+    assert_eq!(svc.export_contact_sheet(Default::default()).unwrap_err().status, 400);
+    assert!(fake.seen.lock().unwrap().is_empty());
+}
+
+#[test]
+fn clone_uses_selected_entry_even_if_its_embedded_id_is_stale() {
+    let (svc, _d) = service(Fake::default());
+    two_placements(&svc);
+    let mut scene = svc.bus.state().active_scene().unwrap().clone();
+    scene.placements.get_mut("p1").unwrap().id = "p2".into();
+    scene.placements.get_mut("p2").unwrap().transform.pos[0] = 8.;
+    svc.dispatch(Diff::LoadScene { scene }).unwrap();
+    svc.clone_placement(serde_json::from_value(json!({"id":"p1","new_id":"copy"})).unwrap()).unwrap();
+    assert_eq!(svc.bus.state().active_scene().unwrap().placements["copy"].transform.pos[0], 1.5);
+}
