@@ -9,7 +9,7 @@ Sessions for both frontends: a scene manifest stored as a named session under `.
 | `69437bf` | F-021 | 20 | 737 |
 | `0ec1368` | F-022 | 16 | 771 |
 | mechanical (tracker sync for #9 `2d4cbf7` cherry-picked from `m6-tracker-sync`, F-021/F-022 done, README, this file) | | 7 | ~190 |
-| **Total against `main`** (shared files counted once, incl. the review fixes) | | **30** | **2103** |
+| **Total against `main`** (shared files counted once, incl. the review fixes) | | **31** | **2447** |
 
 **2026-12-15:** `S-009` was closed as JSON-only (see `docs/spikes/009-yaml-scene-definitions.md`) and removed from this PR, along with its YAML dependency gate. Sessions are JSON manifests. The estimates below still include the removed item; re-estimate before building.
 
