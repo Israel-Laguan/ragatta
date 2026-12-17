@@ -23,6 +23,8 @@ async fn missing_preview_preserves_metadata_and_path_only_skips_readback() {
         let photo = serde_json::from_value(json!({"path_only":path_only})).unwrap();
         let still = serde_json::from_value(json!({"cut_id":"wide","path_only":path_only})).unwrap();
         let photo = mcp.capture_photo(Parameters(photo)).await.unwrap();
+        assert_eq!(photo.is_error, Some(false));
+        assert_eq!(photo.content.len(), 1);
         let data: serde_json::Value = serde_json::from_str(&photo.content[0].as_text().unwrap().text).unwrap();
         assert_eq!(data["sha256"], "fake");
         assert!(data["path"].as_str().unwrap().ends_with(".png"));
@@ -32,6 +34,8 @@ async fn missing_preview_preserves_metadata_and_path_only_skips_readback() {
         assert_eq!(mcp.svc.bus.state(), before);
 
         let still = mcp.capture_still(Parameters(still)).await.unwrap();
+        assert_eq!(still.is_error, Some(false));
+        assert_eq!(still.content.len(), 1);
         let data: serde_json::Value = serde_json::from_str(&still.content[0].as_text().unwrap().text).unwrap();
         assert_eq!(data["sha256"], "fake");
         assert!(data["path"].as_str().unwrap().ends_with(".png"));

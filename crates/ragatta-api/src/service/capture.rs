@@ -114,7 +114,7 @@ impl Service {
         self.bus.log.push("info", "photo captured", json!({"path":result.path,"sha256":result.sha256}));
         let mut metadata = serde_json::to_value(&result).expect("serializable");
         // Preview readback is optional. A saved PNG remains a successful capture.
-        let png = preview.then(|| preview_png(&result.path)).and_then(|image| match image {
+        let png = preview.then(|| preview_png(&result.path, &result.sha256)).and_then(|image| match image {
             Ok(bytes) => Some(bytes),
             Err(error) => {
                 warnings.push(json!({"reason":"previewUnavailable","message":error.to_string()}));
@@ -132,11 +132,33 @@ impl Service {
     }
 }
 
-fn preview_png(path: &Path) -> image::ImageResult<Vec<u8>> {
+fn preview_png(path: &Path, expected_sha256: &str) -> Result<Vec<u8>, String> {
     const LIMIT: u32 = 512;
-    let image = image::open(path)?;
+    let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
+    let actual_sha256 = ragatta_capture::blob::sha256_hex(&bytes);
+    if actual_sha256 != expected_sha256 {
+        return Err(format!("capture changed before preview readback (expected {expected_sha256}, found {actual_sha256})"));
+    }
+    let image = image::load_from_memory(&bytes).map_err(|error| error.to_string())?;
     let small = if image.width().max(image.height()) > LIMIT { image.thumbnail(LIMIT, LIMIT) } else { image };
     let mut png = std::io::Cursor::new(Vec::new());
-    small.write_to(&mut png, image::ImageFormat::Png)?;
+    small.write_to(&mut png, image::ImageFormat::Png).map_err(|error| error.to_string())?;
     Ok(png.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_readback_requires_the_captured_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("capture.png");
+        image::RgbaImage::new(8, 8).save(&path).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let digest = ragatta_capture::blob::sha256_hex(&bytes);
+
+        assert!(preview_png(&path, &digest).is_ok());
+        assert!(preview_png(&path, "different-capture").is_err());
+    }
 }
