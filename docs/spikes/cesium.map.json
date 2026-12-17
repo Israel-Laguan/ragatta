@@ -1,4 +1,22 @@
 {
   "assetId": "TEST-CESIUMMAN",
-  "nodes": {"shoulder.R":"Skeleton_arm_joint_R", "elbow.R":"Skeleton_arm_joint_R__2_", "wrist.R":"Skeleton_arm_joint_R__3_"}
+  "boneMap": {
+    "pelvis": "Skeleton_torso_joint_1",
+    "spine": "Skeleton_torso_joint_2",
+    "chest": "torso_joint_3",
+    "neck": "Skeleton_neck_joint_1",
+    "head": "Skeleton_neck_joint_2",
+    "upper_arm.L": "Skeleton_arm_joint_L__4_",
+    "forearm.L": "Skeleton_arm_joint_L__3_",
+    "hand.L": "Skeleton_arm_joint_L__2_",
+    "upper_arm.R": { "node": "Skeleton_arm_joint_R", "sign": [-1, 1, 1], "axes": [0, 1, 2] },
+    "forearm.R": { "node": "Skeleton_arm_joint_R__2_", "sign": [-1, 1, 1], "axes": [0, 1, 2] },
+    "hand.R": "Skeleton_arm_joint_R__3_",
+    "thigh.L": { "node": "leg_joint_L_1", "sign": [-1, 1, 1], "axes": [0, 1, 2] },
+    "shin.L": { "node": "leg_joint_L_2", "sign": [-1, 1, 1], "axes": [0, 1, 2] },
+    "foot.L": "leg_joint_L_3",
+    "thigh.R": { "node": "leg_joint_R_1", "sign": [-1, 1, 1], "axes": [0, 1, 2] },
+    "shin.R": { "node": "leg_joint_R_2", "sign": [-1, 1, 1], "axes": [0, 1, 2] },
+    "foot.R": "leg_joint_R_3"
+  }
 }
