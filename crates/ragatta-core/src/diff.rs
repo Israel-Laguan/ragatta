@@ -299,7 +299,7 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
             a.bone_tags.push(tag);
             vec![SideEffect::RebuildProjection]
         }
-        Diff::LoadScene { scene } => {
+        Diff::LoadScene { mut scene } => {
             for p in scene.placements.values() {
                 validate_transform(&p.transform)?;
                 p.material_overrides.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
@@ -309,10 +309,14 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
             scene.lights.values().try_for_each(validate_light)?;
             scene.cuts.iter().try_for_each(validate_cut)?;
             s.render_pass = scene.render_pass;
-            s.active_cut_id = None;
+            let selected_cut_id = scene.selected_cut_id.as_ref().filter(|id| scene.cuts.iter().any(|cut| &cut.id == *id)).cloned();
+            scene.selected_cut_id = selected_cut_id.clone();
+            s.active_cut_id = selected_cut_id.clone();
             s.active_anchor = CutAnchorMode::Start;
-            if let Some(first) = scene.cuts.iter().min_by_key(|c| c.order) {
-                s.active_camera = first.start.camera.clone();
+            if let Some(cut) =
+                selected_cut_id.as_ref().and_then(|id| scene.cuts.iter().find(|cut| &cut.id == id)).or_else(|| scene.cuts.iter().min_by_key(|cut| cut.order))
+            {
+                s.active_camera = cut.start.camera.clone();
             }
             s.active_scene_id = Some(scene.id.clone());
             s.scenes.insert(scene.id.clone(), scene);
@@ -394,6 +398,9 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
         Diff::SwitchCut { cut_id, anchor, hard_cut: _ } => {
             let camera = active_cut_mut(&mut s, &cut_id)?.anchor(anchor).camera.clone();
             s.active_cut_id = Some(cut_id);
+            if let Some(scene) = s.active_scene_id.as_ref().and_then(|id| s.scenes.get_mut(id)) {
+                scene.selected_cut_id = s.active_cut_id.clone();
+            }
             s.active_anchor = anchor;
             s.active_camera = camera;
             vec![SideEffect::SyncCamera, SideEffect::RebuildProjection]
@@ -470,6 +477,9 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
             }
             if s.active_cut_id.as_deref() == Some(cut_id.as_str()) {
                 s.active_cut_id = None;
+                if let Some(scene) = s.scenes.get_mut(&scene_id) {
+                    scene.selected_cut_id = None;
+                }
             }
             vec![SideEffect::RebuildProjection]
         }

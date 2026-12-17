@@ -1,8 +1,9 @@
 //! Local REST API (`axum`), routes per docs/ai-api.md §2.
 
-use crate::service::{ApiResult, Service, SessionReq};
+use crate::service::{ApiResult, ExportSceneReq, InspectAssetReq, Service, SessionReq, SnapToGroundReq};
 use axum::{
     Json, Router,
+    body::Bytes,
     extract::{Path, State},
     http::StatusCode,
     response::{IntoResponse, Response},
@@ -21,6 +22,17 @@ struct CloneTo {
 #[derive(serde::Deserialize)]
 struct DuplicateTo {
     to: String,
+}
+
+#[derive(Default, serde::Deserialize)]
+struct StrictOpen {
+    #[serde(default)]
+    strict: bool,
+}
+
+#[derive(Default, serde::Deserialize)]
+struct SaveRevision {
+    revision: Option<String>,
 }
 
 fn reply(r: ApiResult) -> Response {
@@ -42,6 +54,18 @@ async fn blocking(svc: Arc<Service>, f: impl FnOnce(&Service) -> ApiResult + Sen
 /// Deserializes the body ourselves so bad JSON returns our structured 400 shape.
 fn body<T: serde::de::DeserializeOwned>(v: Option<Json<Value>>) -> Result<T, Response> {
     serde_json::from_value(v.map(|Json(v)| v).unwrap_or(Value::Object(Default::default())))
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": "badRequest", "detail": e.to_string() }))).into_response())
+}
+
+#[allow(clippy::result_large_err, reason = "error path only; boxing buys nothing here")]
+fn raw_body<T: serde::de::DeserializeOwned>(bytes: Bytes) -> Result<T, Response> {
+    let value = if bytes.is_empty() {
+        Value::Object(Default::default())
+    } else {
+        serde_json::from_slice(&bytes)
+            .map_err(|e| (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": "badRequest", "detail": e.to_string() }))).into_response())?
+    };
+    serde_json::from_value(value)
         .map_err(|e| (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": "badRequest", "detail": e.to_string() }))).into_response())
 }
 
@@ -69,6 +93,10 @@ pub fn router(svc: Arc<Service>) -> Router {
             post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| blocking(s, move |s| s.import_asset(r)).await) }),
         )
         .route(
+            "/api/v1/assets/inspect",
+            post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r: InspectAssetReq| blocking(s, move |s| s.inspect_asset(r)).await) }),
+        )
+        .route(
             "/api/v1/assets/{id}/poses/{pose}",
             put(|State(s): S, Path((id, pose)): Path<(String, String)>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.upsert_pose(id, pose, r))) }),
         )
@@ -84,6 +112,13 @@ pub fn router(svc: Arc<Service>) -> Router {
             patch(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.update_placement(id, r))) })
                 .delete(|State(s): S, Path(id): Path<String>| async move { reply(s.remove_placement(id)) }),
         )
+        .route("/api/v1/placements/{id}/snap-to-ground", post(|State(s): S, Path(id): Path<String>| async move { reply(s.snap_to_ground(SnapToGroundReq { id })) }))
+        .route("/api/v1/scene/export", post(|State(s): S, b: Bytes| async move {
+            match raw_body::<ExportSceneReq>(b) {
+                Ok(r) => blocking(s, move |s| s.export_scene(r)).await,
+                Err(resp) => resp,
+            }
+        }))
         .route("/api/v1/groups", get(|State(s): S| async move { reply(s.list_groups()) }))
         .route(
             "/api/v1/groups/{id}",
@@ -96,8 +131,18 @@ pub fn router(svc: Arc<Service>) -> Router {
             get(|State(s): S| async move { blocking(s, |s| s.list_sessions()).await })
                 .post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r: SessionReq| blocking(s, move |s| s.new_session(r.name)).await) }),
         )
-        .route("/api/v1/sessions/{name}", put(|State(s): S, Path(name): Path<String>| async move { blocking(s, move |s| s.save_session(name)).await }))
-        .route("/api/v1/sessions/{name}/open", post(|State(s): S, Path(name): Path<String>| async move { blocking(s, move |s| s.open_session(name)).await }))
+        .route("/api/v1/sessions/{name}", put(|State(s): S, Path(name): Path<String>, b: Bytes| async move {
+            match raw_body::<SaveRevision>(b) {
+                Ok(r) => blocking(s, move |s| s.save_session_with_revision(name, r.revision)).await,
+                Err(resp) => resp,
+            }
+        }))
+        .route("/api/v1/sessions/{name}/open", post(|State(s): S, Path(name): Path<String>, b: Bytes| async move {
+            match raw_body::<StrictOpen>(b) {
+                Ok(r) => blocking(s, move |s| s.open_session_with_options(name, r.strict)).await,
+                Err(resp) => resp,
+            }
+        }))
         .route(
             "/api/v1/sessions/{name}/duplicate",
             post(|State(s): S, Path(name): Path<String>, b: Option<Json<Value>>| async move {

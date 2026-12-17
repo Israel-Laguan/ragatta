@@ -4,6 +4,7 @@
 pub mod watch;
 
 use ragatta_core::{LoadError, SceneDoc, load_scene_file};
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 /// Where sessions live unless `--sessions-dir` says otherwise.
@@ -18,6 +19,8 @@ pub enum SessionError {
     NotFound(String),
     #[error("a session named `{0}` already exists")]
     Exists(String),
+    #[error("stale revision for session `{name}`: expected {expected}, found {actual}", actual = .actual.as_deref().unwrap_or("missing"))]
+    RevisionConflict { name: String, expected: String, actual: Option<String> },
     #[error("{0}")]
     Load(#[from] LoadError),
     #[error("{path}: {source}")]
@@ -97,6 +100,32 @@ impl SessionStore {
         ragatta_sysmon::checkpoint::write_atomic_stamped(&path, (json + "\n").as_bytes()).map_err(|e| io(&path, e))
     }
 
+    /// Content hash used for optimistic concurrency on explicit saves.
+    pub fn revision(&self, name: &str) -> Result<Option<String>, SessionError> {
+        let path = self.path(name)?;
+        match std::fs::read(&path) {
+            Ok(bytes) => Ok(Some(Self::hash_revision(&bytes))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(source) => Err(SessionError::Io { path: path.display().to_string(), source }),
+        }
+    }
+
+    pub fn check_revision(&self, name: &str, expected: Option<&str>) -> Result<(), SessionError> {
+        if let Some(expected) = expected {
+            let actual = self.revision(name)?;
+            if actual.as_deref() != Some(expected) {
+                return Err(SessionError::RevisionConflict { name: name.into(), expected: expected.into(), actual });
+            }
+        }
+        Ok(())
+    }
+
+    /// Atomically replaces a session only if its current content still has the supplied revision.
+    pub fn save_with_revision(&self, name: &str, scene: &SceneDoc, expected: Option<&str>) -> Result<std::time::SystemTime, SessionError> {
+        self.check_revision(name, expected)?;
+        self.save(name, scene)
+    }
+
     /// Like `save`, but never replaces an existing session, even when two callers race: the name is claimed with an
     /// exclusive create first (it exists, empty, until the atomic write replaces it a moment later).
     pub fn create(&self, name: &str, scene: &SceneDoc) -> Result<std::time::SystemTime, SessionError> {
@@ -111,6 +140,10 @@ impl SessionStore {
         self.save(name, scene).inspect_err(|_| {
             let _ = std::fs::remove_file(&path); // never leave the empty claim behind
         })
+    }
+
+    fn hash_revision(bytes: &[u8]) -> String {
+        Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
     }
 
     pub fn duplicate(&self, from: &str, to: &str) -> Result<(), SessionError> {
@@ -149,6 +182,19 @@ mod tests {
         s.save("one", &scene("S2")).unwrap(); // save replaces
         assert_eq!(s.load("one").unwrap(), scene("S2"), "every field survives, not just the id");
         assert_eq!(std::fs::read_dir(s.dir()).unwrap().count(), 1, "only one.json");
+    }
+
+    #[test]
+    fn explicit_save_rejects_a_stale_revision_without_replacing_the_file() {
+        let (s, _d) = store();
+        s.save("one", &scene("S1")).unwrap();
+        let old = s.revision("one").unwrap().unwrap();
+        s.save("one", &scene("S2")).unwrap();
+        let current = s.revision("one").unwrap().unwrap();
+        assert_ne!(old, current);
+        assert!(matches!(s.save_with_revision("one", &scene("S3"), Some(&old)), Err(SessionError::RevisionConflict { .. })));
+        assert_eq!(s.load("one").unwrap(), scene("S2"));
+        assert!(s.save_with_revision("one", &scene("S3"), Some(&current)).is_ok());
     }
 
     #[test]

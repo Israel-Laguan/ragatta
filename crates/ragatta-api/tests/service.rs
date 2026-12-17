@@ -1,7 +1,8 @@
 //! `Service` against a fake `Capturer`: no Bevy, no GPU, no glTF assets.
 
 use ragatta_api::service::{
-    AddPlacementReq, CapturePhotoReq, LoadSceneReq, RemoveGroupReq, RemovePlacementsReq, RenderSequenceReq, Service, UpdatePlacementReq, UpsertGroupReq,
+    AddPlacementReq, CapturePhotoReq, CutAnchorReq, ExportSceneReq, ImportAssetReq, InspectAssetReq, LoadSceneReq, RemoveGroupReq, RemovePlacementsReq,
+    RenderSequenceReq, Service, SnapToGroundReq, UpdatePlacementReq, UpsertGroupReq,
 };
 use ragatta_capture::{CaptureRequest, CaptureResult, Capturer, RuntimeError};
 use ragatta_core::{AppState, Diff};
@@ -51,6 +52,121 @@ fn with_scene(svc: &Service) {
 
 fn photo(out_path: &str) -> CapturePhotoReq {
     CapturePhotoReq { out_path: Some(out_path.into()), ..Default::default() }
+}
+
+fn bounded_gltf(dir: &std::path::Path) -> std::path::PathBuf {
+    let path = dir.join("hierarchy.gltf");
+    std::fs::write(
+        &path,
+        r#"{
+          "asset":{"version":"2.0"},
+          "scene":0,
+          "scenes":[{"nodes":[0]}],
+          "buffers":[{"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAA","byteLength":12}],
+          "bufferViews":[{"buffer":0,"byteLength":12}],
+          "accessors":[{"bufferView":0,"componentType":5126,"count":1,"type":"VEC3","min":[-1,0,-1],"max":[1,2,1]}],
+          "meshes":[{"name":"body","primitives":[{"attributes":{"POSITION":0}}]}],
+          "nodes":[
+            {"name":"Avatar","translation":[0,2,0],"children":[1,2]},
+            {"name":"MeshNode","translation":[0,1,0],"scale":[2,3,4],"mesh":0,"skin":0},
+            {"name":"Armature"}
+          ],
+          "skins":[{"joints":[2],"skeleton":2}]
+        }"#,
+    )
+    .unwrap();
+    path
+}
+
+#[test]
+fn asset_inspection_and_ground_snap_use_selected_hierarchy_and_transformed_pivot_bounds() {
+    let (svc, d) = service(Fake::default());
+    with_scene(&svc);
+    let path = bounded_gltf(d.path());
+    let inspected = svc.inspect_asset(InspectAssetReq { asset_id: None, path: Some(path.display().to_string()) }).unwrap();
+    assert_eq!(inspected["selectableNodes"], json!(["Avatar", "MeshNode", "Armature"]));
+    assert_eq!(inspected["nodes"][0]["bounds"]["min"], json!([-2.0, 3.0, -4.0]));
+    assert_eq!(inspected["height"], 6.0);
+    assert_eq!(inspected["forwardAxisKnown"], false);
+    let no_bounds = d.path().join("no-bounds.gltf");
+    std::fs::write(&no_bounds, r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"Empty"}]}"#).unwrap();
+    let unknown = svc.inspect_asset(InspectAssetReq { asset_id: None, path: Some(no_bounds.display().to_string()) }).unwrap();
+    assert_eq!(unknown["bounds"], serde_json::Value::Null);
+    assert_eq!(unknown["height"], serde_json::Value::Null);
+    assert_eq!(unknown["boundsStatus"], "positionBoundsUnavailable");
+
+    let req: ImportAssetReq = serde_json::from_value(json!({
+        "path": path,
+        "id": "A",
+        "source_node": "Avatar",
+        "unit_scale": 0.5,
+        "attribution": {"author":"Ada","license":"CC-BY","sourceUrl":"https://example.test/model"}
+    }))
+    .unwrap();
+    let mut asset: ragatta_core::AssetDef = serde_json::from_value(svc.import_asset(req).unwrap()["asset"].clone()).unwrap();
+    asset.pivot = [0.0, 1.0, 0.0];
+    svc.dispatch(Diff::ImportAsset { asset }).unwrap();
+    svc.add_placement(
+        serde_json::from_value(json!({
+            "id":"p","asset_id":"A","transform":{"pos":[0,3,0],"rot":[0,0,1.5707964],"scale":[1,2,1]}
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let snapped = svc.snap_to_ground(SnapToGroundReq { id: "p".into() }).unwrap();
+    assert!((snapped["groundOffsetY"].as_f64().unwrap() + 2.0).abs() < 1e-5, "{snapped}");
+    assert!((snapped["transform"]["pos"][1].as_f64().unwrap() - 1.0).abs() < 1e-5, "{snapped}");
+    let imported = svc.inspect_asset(InspectAssetReq { asset_id: Some("A".into()), path: None }).unwrap();
+    assert_eq!(imported["attribution"]["author"], "Ada");
+    assert_eq!(imported["heightMeters"], 3.0);
+}
+
+#[test]
+fn invalid_source_node_does_not_import_an_asset() {
+    let (svc, d) = service(Fake::default());
+    let path = bounded_gltf(d.path());
+    let req: ImportAssetReq = serde_json::from_value(json!({"path":path,"id":"bad","source_node":"missing"})).unwrap();
+    assert_eq!(svc.import_asset(req).unwrap_err().status, 400);
+    assert_eq!(svc.list_assets().unwrap()["assets"], json!([]));
+}
+
+#[test]
+fn portable_export_reopens_with_copied_glb_and_attribution_without_saving_the_session() {
+    let (svc, d) = sessions_service();
+    svc.new_session("keep".into()).unwrap();
+    let req: ImportAssetReq = serde_json::from_value(json!({
+        "path": concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/test/CesiumMan.glb"),
+        "id":"CESIUM","attribution":{"author":"Ada","license":"CC-BY","sourceUrl":"https://example.test/cesium"}
+    }))
+    .unwrap();
+    svc.import_asset(req).unwrap();
+    svc.add_placement(serde_json::from_value(json!({"id":"actor","asset_id":"CESIUM"})).unwrap()).unwrap();
+
+    let exported = svc.export_scene(ExportSceneReq { out_dir: Some("bundles/shot".into()) }).unwrap();
+    let directory = std::path::PathBuf::from(exported["directory"].as_str().unwrap());
+    assert_eq!(exported["unresolvedDependencies"], json!([]));
+    let library_path = directory.join("library.json");
+    let assets = ragatta_core::load_library_file(&library_path).unwrap();
+    assert_eq!(assets.len(), 1);
+    assert!(std::path::Path::new(&assets[0].source_uri).is_file(), "the exported library reopens with its copied glTF");
+    assert_eq!(assets[0].attribution.as_ref().unwrap().author, "Ada");
+    assert!(std::fs::read_to_string(directory.join("ATTRIBUTION.md")).unwrap().contains("https://example.test/cesium"));
+    let reopened = ragatta_core::load_scene_file(&directory.join("scene.json")).unwrap();
+    assert!(reopened.placements.contains_key("actor"));
+    assert!(ragatta_core::load_libraries(&[library_path]).is_ok());
+
+    let session = ragatta_core::load_scene_file(&d.path().join("sessions/keep.json")).unwrap();
+    assert!(session.placements.is_empty(), "export must not save or replace the active session");
+    assert_eq!(svc.list_sessions().unwrap()["current"], "keep");
+    assert_eq!(svc.export_scene(ExportSceneReq { out_dir: Some("../escape".into()) }).unwrap_err().status, 400);
+
+    let side_path = d.path().join("missing-side.gltf");
+    std::fs::write(&side_path, r#"{"asset":{"version":"2.0"},"buffers":[{"uri":"missing.bin","byteLength":4}]}"#).unwrap();
+    let side_asset: ragatta_core::AssetDef = serde_json::from_value(json!({"id":"SIDE","name":"side","sourceUri":side_path})).unwrap();
+    svc.dispatch(Diff::ImportAsset { asset: side_asset }).unwrap();
+    svc.add_placement(serde_json::from_value(json!({"id":"side","asset_id":"SIDE"})).unwrap()).unwrap();
+    let incomplete = svc.export_scene(ExportSceneReq { out_dir: Some("bundles/incomplete".into()) }).unwrap();
+    assert!(incomplete["unresolvedDependencies"].as_array().unwrap().iter().any(|d| d["reason"] == "missingGltfDependency"), "{incomplete}");
 }
 
 #[test]
@@ -335,6 +451,83 @@ fn duplicate_session_copies_without_opening() {
     assert_eq!(svc.list_sessions().unwrap()["current"], "a");
     assert_eq!(svc.duplicate_session("a".into(), "b".into()).unwrap_err().status, 409);
     assert_eq!(svc.duplicate_session("zzz".into(), "c".into()).unwrap_err().status, 404);
+}
+
+#[test]
+fn strict_session_open_rejects_missing_dependencies_before_replacing_the_active_session() {
+    let (svc, d) = sessions_service();
+    svc.new_session("current".into()).unwrap();
+    let asset: ragatta_core::AssetDef = serde_json::from_value(json!({"id":"BROKEN","name":"broken","sourceUri":d.path().join("missing.glb")})).unwrap();
+    svc.dispatch(Diff::ImportAsset { asset }).unwrap();
+    let side_path = d.path().join("side-file.gltf");
+    std::fs::write(&side_path, r#"{"asset":{"version":"2.0"},"buffers":[{"uri":"missing.bin","byteLength":4}]}"#).unwrap();
+    let side_asset: ragatta_core::AssetDef = serde_json::from_value(json!({"id":"SIDE","name":"side","sourceUri":side_path})).unwrap();
+    svc.dispatch(Diff::ImportAsset { asset: side_asset }).unwrap();
+    let broken = json!({
+        "schemaVersion":1,"id":"broken","name":"broken",
+        "placements":{
+            "unknown":{"id":"unknown","assetId":"MISSING"},
+            "missingFile":{"id":"missingFile","assetId":"BROKEN"},
+            "missingSideFile":{"id":"missingSideFile","assetId":"SIDE"}
+        }
+    });
+    std::fs::write(d.path().join("sessions/broken.json"), broken.to_string()).unwrap();
+
+    let error = svc.open_session_with_options("broken".into(), true).unwrap_err();
+    assert_eq!(error.status, 409);
+    let dependencies = &error.body["detail"]["unresolvedDependencies"];
+    assert!(dependencies.as_array().unwrap().iter().any(|d| d["reason"] == "missingAsset"));
+    assert!(dependencies.as_array().unwrap().iter().any(|d| d["reason"] == "missingModelFile"));
+    assert!(dependencies.as_array().unwrap().iter().any(|d| d["reason"] == "missingGltfDependency"));
+    assert_eq!(active_scene_id(&svc).as_deref(), Some("current"));
+    assert_eq!(svc.list_sessions().unwrap()["current"], "current");
+
+    let opened = svc.open_session_with_options("broken".into(), false).unwrap();
+    assert_eq!(opened["unresolvedDependencies"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn session_revisions_reject_stale_explicit_saves() {
+    let (svc, d) = sessions_service();
+    with_scene(&svc);
+    let first = svc.save_session("shot".into()).unwrap()["revision"].as_str().unwrap().to_owned();
+    let store = ragatta_session::SessionStore::new(d.path().join("sessions"));
+    let mut outside = store.load("shot").unwrap();
+    outside.render_width = 777;
+    store.save("shot", &outside).unwrap();
+    let before = std::fs::read_to_string(d.path().join("sessions/shot.json")).unwrap();
+    let error = svc.save_session_with_revision("shot".into(), Some(first)).unwrap_err();
+    assert_eq!(error.status, 409);
+    assert_eq!(error.body["error"], "staleRevision");
+    assert_eq!(std::fs::read_to_string(d.path().join("sessions/shot.json")).unwrap(), before);
+}
+
+#[test]
+fn session_round_trip_restores_selected_cut_and_falls_back_to_first_when_stale() {
+    let (svc, d) = sessions_service();
+    let camera = json!({"pos":[0,1,4],"target":[0,1,0],"focalLengthMm":35});
+    let cut = |id: &str, order| {
+        json!({
+            "id":id,"name":id,"order":order,"durationFrames":2,"deterministicSeed":1,
+            "start":{"camera":camera},"end":{"camera":camera}
+        })
+    };
+    svc.load_scene(LoadSceneReq { path: None, scene: Some(json!({"schemaVersion":1,"id":"S","name":"scene","cuts":[cut("first",1),cut("second",2)]})) })
+        .unwrap();
+    svc.switch_cut("second".into(), CutAnchorReq::default()).unwrap();
+    svc.save_session("shot".into()).unwrap();
+    svc.new_session("other".into()).unwrap();
+    svc.open_session("shot".into()).unwrap();
+    assert_eq!(svc.get_scene().unwrap()["activeCutId"], "second");
+    assert_eq!(svc.get_scene().unwrap()["scene"]["selectedCutId"], "second");
+
+    let store = ragatta_session::SessionStore::new(d.path().join("sessions"));
+    let mut stale_selection = store.load("shot").unwrap();
+    stale_selection.selected_cut_id = Some("removed".into());
+    store.save("shot", &stale_selection).unwrap();
+    let opened = svc.open_session_with_options("shot".into(), false).unwrap();
+    assert_eq!(opened["selectedCutId"], "first");
+    assert_eq!(svc.get_scene().unwrap()["activeCutId"], "first");
 }
 
 #[test]

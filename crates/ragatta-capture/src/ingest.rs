@@ -2,7 +2,8 @@
 //! Shared by the API's `import_asset` and the desktop app's Asset Studio, so both produce identical entries.
 
 use crate::blob::BlobStore;
-use ragatta_core::{AssetDef, InstancingMode, MemoryEstimate};
+use ragatta_core::{AssetDef, AssetNode, Bounds3, InstancingMode, MemoryEstimate};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -17,10 +18,25 @@ pub enum IngestError {
     Io(String),
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GltfInspection {
+    pub nodes: Vec<AssetNode>,
+    pub bounds: Option<Bounds3>,
+    pub clips: Vec<String>,
+    pub clip_durations_sec: BTreeMap<String, f32>,
+    pub forward_axis: Option<[f32; 3]>,
+}
+
 /// An `AssetDef` for the file at `path` with default id (`ASSET-<hash12>`), name (file stem), kind and unit scale;
 /// callers override those. A `.glb` is copied into `blobs` (self-contained); a `.gltf` keeps its canonical path,
 /// because its external buffers and images resolve relative to it.
 pub fn asset_from_gltf(path: &Path, blobs: &BlobStore) -> Result<AssetDef, IngestError> {
+    asset_from_gltf_selecting(path, blobs, None)
+}
+
+/// As `asset_from_gltf`, validating an optional named source node before copying the source into the blob store.
+pub fn asset_from_gltf_selecting(path: &Path, blobs: &BlobStore, source_node: Option<&str>) -> Result<AssetDef, IngestError> {
     let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
     if ext != "glb" && ext != "gltf" {
         return Err(IngestError::Invalid("only .glb / .gltf files can be imported".into()));
@@ -28,6 +44,12 @@ pub fn asset_from_gltf(path: &Path, blobs: &BlobStore) -> Result<AssetDef, Inges
     let bytes = std::fs::read(path).map_err(|e| IngestError::Invalid(format!("cannot read {}: {e}", path.display())))?;
     let doc = gltf::Gltf::from_slice(&bytes).map_err(|e| IngestError::Invalid(format!("not a valid glTF: {e}")))?;
     let clips = animation_names(&doc)?; // before anything is written: a rejected model leaves no blob behind
+    let inspection = inspect_document(&doc, &clips);
+    if let Some(name) = source_node
+        && !inspection.nodes.iter().any(|node| node.name == name && node.selectable)
+    {
+        return Err(IngestError::Invalid(format!("source_node `{name}` is not a unique named node in the glTF")));
+    }
     let (hash, source_uri) = if ext == "glb" {
         let (hash, p) = blobs.put_bytes(&bytes, "glb").map_err(|e| IngestError::Io(e.to_string()))?;
         (hash, p.display().to_string())
@@ -60,6 +82,10 @@ pub fn asset_from_gltf(path: &Path, blobs: &BlobStore) -> Result<AssetDef, Inges
             texture_bytes: images,
             skinning_bytes: joints * 64,
         },
+        bounds: inspection.bounds,
+        nodes: inspection.nodes,
+        clip_durations_sec: inspection.clip_durations_sec,
+        forward_axis: inspection.forward_axis,
         material_slots: doc.materials().filter_map(|m| Some((m.name()?.to_string(), hex(m.pbr_metallic_roughness().base_color_factor())))).collect(),
         poses: BTreeMap::new(),
         bone_map: BTreeMap::new(),
@@ -69,6 +95,204 @@ pub fn asset_from_gltf(path: &Path, blobs: &BlobStore) -> Result<AssetDef, Inges
         attribution: None,
         tags: doc.scenes().flat_map(|s| s.nodes().filter_map(|n| n.name().map(str::to_owned)).collect::<Vec<_>>()).collect(),
     })
+}
+
+/// Reads geometry bounds and hierarchy metadata using glTF accessor bounds; absent accessor bounds stay explicitly unknown.
+pub fn inspect_gltf(path: &Path) -> Result<GltfInspection, IngestError> {
+    let bytes = std::fs::read(path).map_err(|e| IngestError::Invalid(format!("cannot read {}: {e}", path.display())))?;
+    let doc = gltf::Gltf::from_slice(&bytes).map_err(|e| IngestError::Invalid(format!("not a valid glTF: {e}")))?;
+    let clips = animation_names(&doc)?;
+    Ok(inspect_document(&doc, &clips))
+}
+
+/// External files referenced by a glTF. Rejects URI paths that could escape the model directory.
+pub fn gltf_dependency_paths(path: &Path) -> Result<Vec<std::path::PathBuf>, IngestError> {
+    let bytes = std::fs::read(path).map_err(|e| IngestError::Invalid(format!("cannot read {}: {e}", path.display())))?;
+    let doc = gltf::Gltf::from_slice(&bytes).map_err(|e| IngestError::Invalid(format!("not a valid glTF: {e}")))?;
+    let base = path.parent().unwrap_or(Path::new("."));
+    let uris = doc
+        .buffers()
+        .filter_map(|b| match b.source() {
+            gltf::buffer::Source::Uri(uri) => Some(uri),
+            gltf::buffer::Source::Bin => None,
+        })
+        .chain(doc.images().filter_map(|i| match i.source() {
+            gltf::image::Source::Uri { uri, .. } => Some(uri),
+            gltf::image::Source::View { .. } => None,
+        }));
+    let mut paths = Vec::new();
+    for uri in uris.filter(|uri| !uri.starts_with("data:")) {
+        let decoded = percent_encoding::percent_decode_str(uri)
+            .decode_utf8()
+            .map_err(|_| IngestError::Invalid(format!("glTF dependency URI is not valid UTF-8: `{uri}`")))?;
+        let relative = Path::new(decoded.as_ref());
+        if relative.as_os_str().as_encoded_bytes().contains(&0)
+            || relative.is_absolute()
+            || relative.components().any(|c| !matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir))
+        {
+            return Err(IngestError::Invalid(format!("glTF dependency URI escapes its model directory: `{uri}`")));
+        }
+        paths.push(base.join(relative));
+    }
+    paths.sort();
+    paths.dedup();
+    Ok(paths)
+}
+
+fn inspect_document(doc: &gltf::Gltf, clip_names: &[String]) -> GltfInspection {
+    let count = doc.nodes().count();
+    let mut names = vec![None; count];
+    let mut parents = vec![None; count];
+    let mut meshes = vec![BTreeMap::<String, ()>::new(); count];
+    let mut armatures = vec![BTreeMap::<String, ()>::new(); count];
+    let mut scene_bounds = vec![None; count];
+    let mut node_bounds = vec![None; count];
+    let mut name_counts = BTreeMap::<String, usize>::new();
+
+    for node in doc.nodes() {
+        let index = node.index();
+        names[index] = node.name().map(str::to_owned);
+        if let Some(name) = node.name() {
+            *name_counts.entry(name.to_owned()).or_default() += 1;
+        }
+        if let Some(mesh) = node.mesh() {
+            let name = mesh.name().map(str::to_owned).unwrap_or_else(|| format!("mesh{}", mesh.index()));
+            meshes[index].insert(name, ());
+        }
+        if let Some(skin) = node.skin() {
+            let name = skin
+                .skeleton()
+                .and_then(|n| n.name().map(str::to_owned))
+                .unwrap_or_else(|| skin.joints().next().and_then(|n| n.name().map(str::to_owned)).unwrap_or_else(|| format!("skin{}", skin.index())));
+            armatures[index].insert(name, ());
+        }
+    }
+
+    let mut global_bounds = None;
+    for scene in doc.scenes() {
+        let mut order = Vec::new();
+        let mut stack: Vec<_> = scene.nodes().map(|n| (n, identity4(), None)).collect();
+        let mut visited = vec![false; count];
+        while let Some((node, parent_transform, parent)) = stack.pop() {
+            let index = node.index();
+            if visited[index] {
+                continue;
+            }
+            visited[index] = true;
+            if parents[index].is_none() {
+                parents[index] = parent;
+            }
+            let transform = mul4(parent_transform, node.transform().matrix());
+            order.push(index);
+            if let Some(mesh) = node.mesh() {
+                for primitive in mesh.primitives() {
+                    if let Some(position) = primitive.get(&gltf::Semantic::Positions)
+                        && let (Some(min), Some(max)) = (position.min(), position.max())
+                        && let Some(bound) = transform_bounds(&transform, &min, &max)
+                    {
+                        scene_bounds[index] = union(scene_bounds[index].take(), Some(bound.clone()));
+                        global_bounds = union(global_bounds, Some(bound));
+                    }
+                }
+            }
+            let children: Vec<_> = node.children().collect();
+            for child in children.into_iter().rev() {
+                stack.push((child, transform, Some(index)));
+            }
+        }
+
+        for &index in order.iter().rev() {
+            let bound = scene_bounds[index].clone();
+            let mesh_names = meshes[index].clone();
+            let armature_names = armatures[index].clone();
+            node_bounds[index] = union(node_bounds[index].take(), bound.clone());
+            if let Some(parent) = parents[index] {
+                scene_bounds[parent] = union(scene_bounds[parent].take(), bound);
+                meshes[parent].extend(mesh_names);
+                armatures[parent].extend(armature_names);
+            }
+        }
+        scene_bounds.fill(None);
+    }
+
+    let nodes = (0..count)
+        .map(|index| {
+            let name = names[index].clone().unwrap_or_else(|| format!("node{index}"));
+            AssetNode {
+                selectable: names[index].as_ref().is_some_and(|n| name_counts.get(n) == Some(&1)),
+                name,
+                index,
+                parent_index: parents[index],
+                mesh_names: meshes[index].keys().cloned().collect(),
+                armature_names: armatures[index].keys().cloned().collect(),
+                bounds: node_bounds[index].clone(),
+            }
+        })
+        .collect();
+    let clips = doc.animations().map(|animation| {
+        let name = animation.name().map_or_else(|| format!("clip{}", animation.index()), str::to_owned);
+        let duration = animation
+            .samplers()
+            .filter_map(|sampler| sampler.input().max().and_then(|v| v.get(0)?.as_f64()))
+            .filter(|t| t.is_finite() && *t >= 0.0)
+            .reduce(f64::max)
+            .map(|seconds| seconds as f32)
+            .filter(|seconds| seconds.is_finite());
+        (name, duration)
+    });
+    let mut clip_durations_sec = BTreeMap::new();
+    for (name, duration) in clips {
+        if let Some(duration) = duration {
+            clip_durations_sec.insert(name, duration);
+        }
+    }
+    GltfInspection { nodes, bounds: global_bounds, clips: clip_names.to_vec(), clip_durations_sec, forward_axis: None }
+}
+
+type Mat4 = [[f32; 4]; 4];
+
+fn identity4() -> Mat4 {
+    [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
+}
+
+fn mul4(a: Mat4, b: Mat4) -> Mat4 {
+    std::array::from_fn(|column| std::array::from_fn(|row| (0..4).map(|k| a[k][row] * b[column][k]).sum()))
+}
+
+fn transform_bounds(matrix: &Mat4, min: &serde_json::Value, max: &serde_json::Value) -> Option<Bounds3> {
+    let min: [f64; 3] = std::array::from_fn(|i| min.get(i).and_then(serde_json::Value::as_f64).unwrap_or(f64::NAN));
+    let max: [f64; 3] = std::array::from_fn(|i| max.get(i).and_then(serde_json::Value::as_f64).unwrap_or(f64::NAN));
+    if !min.iter().chain(&max).all(|v| v.is_finite()) {
+        return None;
+    }
+    let mut bounds: Option<Bounds3> = None;
+    for x in [min[0], max[0]] {
+        for y in [min[1], max[1]] {
+            for z in [min[2], max[2]] {
+                let point = [x as f32, y as f32, z as f32, 1.0];
+                let transformed: [f32; 3] = std::array::from_fn(|row| (0..4).map(|column| matrix[column][row] * point[column]).sum());
+                if !transformed.iter().all(|v| v.is_finite()) {
+                    return None;
+                }
+                let point_bounds = Bounds3 { min: transformed, max: transformed };
+                bounds = union(bounds, Some(point_bounds));
+            }
+        }
+    }
+    bounds
+}
+
+fn union(left: Option<Bounds3>, right: Option<Bounds3>) -> Option<Bounds3> {
+    match (left, right) {
+        (Some(a), Some(b)) => Some(merge_bounds(a, b)),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }
+}
+
+fn merge_bounds(a: Bounds3, b: Bounds3) -> Bounds3 {
+    Bounds3 { min: std::array::from_fn(|i| a.min[i].min(b.min[i])), max: std::array::from_fn(|i| a.max[i].max(b.max[i])) }
 }
 
 /// Animation names in glTF index order; an unnamed animation is `clip<index>`.
@@ -138,6 +362,8 @@ mod tests {
         let a = asset_from_gltf(Path::new(FIXTURE), &blobs).unwrap();
         assert_eq!((a.name.as_str(), a.instancing_mode, a.clips.len()), ("CesiumMan", InstancingMode::CloneSkinned, 1));
         assert!(a.id.starts_with("ASSET-") && Path::new(&a.source_uri).starts_with(d.path()), "{a:?}");
+        assert!(a.clip_durations_sec.get("clip0").is_some_and(|duration| *duration > 0.0), "{:?}", a.clip_durations_sec);
+        assert!(a.bounds.is_some() && !a.nodes.is_empty());
         assert!(matches!(asset_from_gltf(Path::new("x.obj"), &blobs), Err(IngestError::Invalid(_))));
     }
 
@@ -154,6 +380,60 @@ mod tests {
         std::fs::write(d.path().join("m.gltf"), format!(r#"{{"asset":{{"version":"2.0"}},"animations":[{anim},{anim}]}}"#)).unwrap();
         let e = read_animation_names(&d.path().join("m.gltf")).unwrap_err().to_string();
         assert!(e.contains("two glTF animations are named `walk`"), "{e}");
+    }
+
+    #[test]
+    fn inspection_includes_empty_parent_bounds_meshes_and_armatures() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("hierarchy.gltf");
+        std::fs::write(
+            &path,
+            r#"{
+              "asset":{"version":"2.0"},
+              "scene":0,
+              "scenes":[{"nodes":[0]}],
+              "buffers":[{"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAA","byteLength":12}],
+              "bufferViews":[{"buffer":0,"byteLength":12}],
+              "accessors":[{"bufferView":0,"componentType":5126,"count":1,"type":"VEC3","min":[-1,0,-1],"max":[1,2,1]}],
+              "meshes":[{"name":"body","primitives":[{"attributes":{"POSITION":0}}]}],
+              "nodes":[
+                {"name":"Avatar","translation":[0,2,0],"children":[1,2]},
+                {"name":"MeshNode","translation":[0,1,0],"rotation":[0,0,0.70710677,0.70710677],"scale":[2,3,4],"mesh":0,"skin":0},
+                {"name":"Armature"}
+              ],
+              "skins":[{"joints":[2],"skeleton":2}]
+            }"#,
+        )
+        .unwrap();
+        let inspected = inspect_gltf(&path).unwrap();
+        let root = inspected.nodes.iter().find(|n| n.name == "Avatar").unwrap();
+        assert!(root.selectable);
+        assert_eq!(root.mesh_names, ["body"]);
+        assert_eq!(root.armature_names, ["Armature"]);
+        let bounds = root.bounds.as_ref().unwrap();
+        for (actual, expected) in bounds.min.iter().zip([-6.0, 1.0, -4.0]).chain(bounds.max.iter().zip([0.0, 5.0, 4.0])) {
+            assert!((actual - expected).abs() < 1e-5, "{bounds:?}");
+        }
+        assert!(inspected.forward_axis.is_none(), "glTF does not standardize an asset forward axis");
+    }
+
+    #[test]
+    fn invalid_source_node_is_rejected_before_copying_a_blob() {
+        let d = tempfile::tempdir().unwrap();
+        let path = Path::new(FIXTURE);
+        let blobs = BlobStore::open(d.path()).unwrap();
+        let error = asset_from_gltf_selecting(path, &blobs, Some("not a node")).unwrap_err().to_string();
+        assert!(error.contains("not a unique named node"), "{error}");
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 0, "invalid source selection must not write a blob");
+    }
+
+    #[test]
+    fn gltf_dependency_paths_refuse_parent_traversal() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("m.gltf");
+        std::fs::write(&path, r#"{"asset":{"version":"2.0"},"buffers":[{"uri":"../outside.bin","byteLength":4}]}"#).unwrap();
+        let error = gltf_dependency_paths(&path).unwrap_err().to_string();
+        assert!(error.contains("escapes its model directory"), "{error}");
     }
 
     #[test]

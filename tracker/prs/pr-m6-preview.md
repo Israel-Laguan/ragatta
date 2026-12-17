@@ -1,6 +1,6 @@
 # PR plan for m6-preview
 
-Planned after m6-assets, m6-capture. Estimated 15–23 files and 500–750 changed lines including tests, docs and tracker updates. **Bundle before opening.** See [sizing and completion rules](README.md#sizing-and-completion).
+Planned after m6-assets and [#14](https://github.com/Israel-Laguan/ragatta/pull/14). Estimated 15–23 files and 500–750 changed lines including tests, docs and tracker updates. **Bundle before opening.** See [sizing and completion rules](README.md#sizing-and-completion).
 
 Use the same evaluated camera and frame in runtime projection, MCP reporting and optional capture diagnostics.
 

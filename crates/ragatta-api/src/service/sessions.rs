@@ -18,6 +18,7 @@ impl From<SessionError> for ApiError {
             SessionError::InvalidName(_) | SessionError::Load(_) => (400, "badRequest"),
             SessionError::NotFound(_) => (404, "notFound"),
             SessionError::Exists(_) => (409, "exists"),
+            SessionError::RevisionConflict { .. } => (409, "staleRevision"),
             SessionError::Io { .. } => (500, "io"),
         };
         Self::new(status, kind, e.to_string())
@@ -85,18 +86,47 @@ impl Service {
 
     pub fn list_sessions(&self) -> ApiResult {
         let names = self.sessions.list()?;
+        let revisions =
+            names.iter().map(|name| self.sessions.revision(name).map(|rev| (name.clone(), rev))).collect::<Result<std::collections::BTreeMap<_, _>, _>>()?;
         let current = self.sync.lock().unwrap().as_ref().map(|a| a.sync.name().to_owned());
-        Ok(json!({ "dir": self.sessions.dir(), "current": current, "sessions": names }))
+        Ok(json!({ "dir": self.sessions.dir(), "current": current, "sessions": names, "revisions": revisions }))
     }
 
     /// Loads the session as the active scene (one undoable `LoadScene`).
     pub fn open_session(&self, name: String) -> ApiResult {
+        self.open_session_with_options(name, false)
+    }
+
+    pub fn open_session_with_options(&self, name: String, strict: bool) -> ApiResult {
         let _transition = self.transition.lock().unwrap();
+        let target = self.sessions.load_stamped(&name);
+        let (mut scene, stamp) = match target {
+            Ok(target) => target,
+            Err(error) => {
+                self.flush_locked()?;
+                return Err(error.into());
+            }
+        };
+        let unresolved = self.unresolved_dependencies(&scene);
+        if strict && !unresolved.is_empty() {
+            return Err(ApiError::new(409, "unresolvedDependencies", json!({"session": name, "unresolvedDependencies": unresolved})));
+        }
+        if scene.selected_cut_id.as_ref().is_none_or(|id| !scene.cuts.iter().any(|cut| &cut.id == id)) {
+            scene.selected_cut_id = scene.cuts.iter().min_by_key(|cut| cut.order).map(|cut| cut.id.clone());
+        }
+        let revision = self.sessions.revision(&name)?;
         self.flush_locked()?;
-        let (scene, stamp) = self.sessions.load_stamped(&name)?;
         let loaded = self.load_scene_doc_locked(scene.clone())?;
-        self.attach(&name, scene, stamp);
-        Ok(json!({ "session": name, "sceneId": loaded["sceneId"], "missingAssets": loaded["missingAssets"] }))
+        let active = self.bus.state().active_scene().cloned().ok_or_else(|| ApiError::new(500, "internal", "loaded session has no active scene"))?;
+        self.attach(&name, active, stamp);
+        Ok(json!({
+            "session": name,
+            "sceneId": loaded["sceneId"],
+            "missingAssets": loaded["missingAssets"],
+            "unresolvedDependencies": unresolved,
+            "selectedCutId": loaded["selectedCutId"],
+            "revision": revision
+        }))
     }
 
     /// A blank scene (id and name = the session name), written to disk and made active.
@@ -111,12 +141,17 @@ impl Service {
             return Err(e);
         }
         self.attach(&name, scene, Some(written));
-        Ok(json!({ "session": name, "sceneId": name }))
+        Ok(json!({ "session": name, "sceneId": name, "revision": self.sessions.revision(&name)? }))
     }
 
     /// Writes the active scene to the session, replacing it if it exists, and makes it the current session.
     pub fn save_session(&self, name: String) -> ApiResult {
+        self.save_session_with_revision(name, None)
+    }
+
+    pub fn save_session_with_revision(&self, name: String, revision: Option<String>) -> ApiResult {
         let _transition = self.transition.lock().unwrap();
+        self.sessions.check_revision(&name, revision.as_deref())?;
         self.detach_if_undone(&mut self.sync.lock().unwrap());
         if self.sync.lock().unwrap().as_ref().is_some_and(|a| a.sync.name() != name) {
             self.flush_locked()?; // the session being left keeps its pending edits
@@ -127,7 +162,7 @@ impl Service {
         let done = match guard.as_mut().filter(|a| a.sync.name() == name) {
             Some(current) => current.sync.save(scene)?,
             None => {
-                let written = self.sessions.save(&name, scene)?;
+                let written = self.sessions.save_with_revision(&name, scene, revision.as_deref())?;
                 // Saving under a new name keeps the same load boundary, if any.
                 let load_watch = guard.take().and_then(|old| old.load_watch);
                 let sync = SessionSync::new(self.sessions.clone(), &name, scene.clone(), Instant::now()).stamped(Some(written));
@@ -137,7 +172,7 @@ impl Service {
         };
         drop(guard);
         self.saved(&done);
-        Ok(json!({ "session": name, "sceneId": scene.id }))
+        Ok(json!({ "session": name, "sceneId": scene.id, "revision": self.sessions.revision(&name)? }))
     }
 
     pub fn duplicate_session(&self, name: String, to: String) -> ApiResult {

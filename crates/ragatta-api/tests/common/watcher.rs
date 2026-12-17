@@ -22,7 +22,14 @@ fn session_run(check_pixels: bool) -> (Value, Option<String>) {
     editor.call("save_session", session.clone());
     watcher.call("open_session", session);
     let baseline = watcher.call("get_scene", json!({}));
-    assert_eq!(baseline, editor.call("get_scene", json!({})));
+    let mut expected_baseline = editor.call("get_scene", json!({}));
+    let first_cut = expected_baseline["scene"]["cuts"].as_array().unwrap().iter().min_by_key(|cut| cut["order"].as_u64().unwrap()).unwrap();
+    let first_cut_id = first_cut["id"].clone();
+    let first_cut_camera = first_cut["start"]["camera"].clone();
+    expected_baseline["activeCutId"] = first_cut_id.clone();
+    expected_baseline["activeCamera"] = first_cut_camera;
+    expected_baseline["scene"]["selectedCutId"] = first_cut_id;
+    assert_eq!(baseline, expected_baseline);
     assert_eq!(baseline["scene"]["placements"]["actor"]["visible"], true);
     let original = check_pixels.then(|| capture(&mut watcher));
 

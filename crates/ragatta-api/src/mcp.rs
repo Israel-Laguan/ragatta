@@ -143,6 +143,13 @@ impl RagattaMcp {
         self.blocking(move |s| s.import_asset(r)).await
     }
 
+    #[tool(
+        description = "Inspect a library asset by asset_id or a server-local glTF by path. Returns selectable nodes, mesh/armature relationships, transformed bounds, height, clip durations, forward-axis availability and attribution."
+    )]
+    async fn inspect_asset(&self, Parameters(r): Parameters<InspectAssetReq>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.inspect_asset(r)).await
+    }
+
     #[tool(description = "Return the active SceneDoc, active cut, Photo-Mode camera, render pass and effective placements and lights.")]
     async fn get_scene(&self) -> Result<CallToolResult, ErrorData> {
         out(self.svc.get_scene())
@@ -151,6 +158,13 @@ impl RagattaMcp {
     #[tool(description = "Load a scene.json manifest (server-local `path` or inline `scene`) into the compositor.")]
     async fn load_scene(&self, Parameters(r): Parameters<LoadSceneReq>) -> Result<CallToolResult, ErrorData> {
         self.blocking(move |s| s.load_scene(r)).await
+    }
+
+    #[tool(
+        description = "Export the active scene, its library entries, available glTF files and attribution to a new directory under the configured output root. Returns unresolved dependencies; does not change or save the active session."
+    )]
+    async fn export_scene(&self, Parameters(r): Parameters<ExportSceneReq>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.export_scene(r)).await
     }
 
     #[tool(description = "Instantiate a library asset into the active scene (asset_id, transform, pose_or_anim, material_overrides).")]
@@ -163,6 +177,13 @@ impl RagattaMcp {
     )]
     async fn update_placement(&self, Parameters(r): Parameters<UpdatePlacementTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.update_placement(r.id, r.update))
+    }
+
+    #[tool(
+        description = "Move a placement vertically so the lowest point of its transformed glTF bounds touches y=0. Accounts for source-node bounds, unit scale, pivot, rotation, scale and group transform; one undoable edit."
+    )]
+    async fn snap_to_ground(&self, Parameters(r): Parameters<SnapToGroundReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.snap_to_ground(r))
     }
 
     #[tool(description = "Remove a placement from the active scene.")]
@@ -226,9 +247,11 @@ impl RagattaMcp {
         self.blocking(|s| s.list_sessions()).await
     }
 
-    #[tool(description = "Open a saved session (name) as the active scene. One undoable LoadScene; returns {session, sceneId, missingAssets}.")]
-    async fn open_session(&self, Parameters(r): Parameters<SessionReq>) -> Result<CallToolResult, ErrorData> {
-        self.blocking(move |s| s.open_session(r.name)).await
+    #[tool(
+        description = "Open a saved session (name) as the active scene. Set strict=true to reject unresolved library IDs or model files without changing the active session. One undoable LoadScene."
+    )]
+    async fn open_session(&self, Parameters(r): Parameters<OpenSessionReq>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.open_session_with_options(r.name, r.strict)).await
     }
 
     #[tool(
@@ -238,9 +261,11 @@ impl RagattaMcp {
         self.blocking(move |s| s.new_session(r.name)).await
     }
 
-    #[tool(description = "Save the active scene as session `name` (atomic write; replaces that session if it exists).")]
-    async fn save_session(&self, Parameters(r): Parameters<SessionReq>) -> Result<CallToolResult, ErrorData> {
-        self.blocking(move |s| s.save_session(r.name)).await
+    #[tool(
+        description = "Save the active scene as session `name` (atomic write; replaces that session if it exists). Pass the current revision from list/open/save to reject a stale save."
+    )]
+    async fn save_session(&self, Parameters(r): Parameters<SaveSessionReq>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.save_session_with_revision(r.name, r.revision)).await
     }
 
     #[tool(description = "Copy session `name` to a new session `to` (must not exist). Does not open it.")]

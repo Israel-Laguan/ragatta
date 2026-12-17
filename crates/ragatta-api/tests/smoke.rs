@@ -165,6 +165,9 @@ fn mcp_stdio_lists_tools_and_captures() {
     for t in [
         "list_assets",
         "import_asset",
+        "inspect_asset",
+        "snap_to_ground",
+        "export_scene",
         "get_scene",
         "load_scene",
         "add_placement",
@@ -426,13 +429,23 @@ fn rest_sessions_round_trip_and_startup_flag() {
     assert_eq!((st, v["sceneId"].clone()), (200, json!("boot")), "{v}");
     assert_eq!(http(&addr, "POST", "/api/v1/sessions", Some(json!({ "name": "boot" }))).0, 409);
     assert_eq!(http(&addr, "POST", "/api/v1/sessions", Some(json!({ "name": "../x" }))).0, 400);
-    assert_eq!(http(&addr, "PUT", "/api/v1/sessions/boot", None).0, 200);
+    let (st, saved) = http(&addr, "PUT", "/api/v1/sessions/boot", None);
+    assert_eq!(st, 200, "{saved}");
+    let revision = saved["revision"].as_str().unwrap().to_owned();
     assert_eq!(http(&addr, "POST", "/api/v1/sessions/boot/duplicate", Some(json!({ "to": "copy" }))).0, 200);
     assert_eq!(http(&addr, "POST", "/api/v1/sessions/boot/duplicate", Some(json!({ "to": "copy" }))).0, 409);
-    assert_eq!(http(&addr, "POST", "/api/v1/sessions/copy/open", None).0, 200);
-    assert_eq!(http(&addr, "POST", "/api/v1/sessions/nope/open", None).0, 404);
+    assert_eq!(http(&addr, "POST", "/api/v1/sessions/copy/open", Some(json!({"strict":true}))).0, 200);
+    let (missing_status, missing_body) = http(&addr, "POST", "/api/v1/sessions/nope/open", None);
+    assert_eq!(missing_status, 404, "{missing_body}");
+    std::fs::write(dir.join("boot.json"), json!({"schemaVersion":1,"id":"boot","name":"boot","renderWidth":777}).to_string()).unwrap();
+    assert_eq!(
+        http(&addr, "PUT", "/api/v1/sessions/boot", Some(json!({"revision":revision}))).0,
+        409,
+        "a stale explicit revision cannot replace the outside edit"
+    );
     let (_, v) = http(&addr, "GET", "/api/v1/sessions", None);
     assert_eq!((v["sessions"].clone(), v["current"].clone()), (json!(["boot", "copy"]), json!("copy")));
+    assert!(v["revisions"]["copy"].as_str().is_some());
     drop(srv);
 
     let mut srv = spawn(d.path(), &["--rest", "127.0.0.1:0", "--sessions-dir", dir.to_str().unwrap(), "--session", "boot"]);
@@ -480,11 +493,12 @@ fn mcp_session_tools() {
     assert!(!call("new_session", json!({ "name": "a" })).0);
     assert!(call("new_session", json!({ "name": "a" })).0, "exists");
     assert!(!call("duplicate_session", json!({ "name": "a", "to": "b" })).0);
-    assert!(!call("open_session", json!({ "name": "b" })).0);
+    assert!(!call("open_session", json!({ "name": "b", "strict": true })).0);
     assert!(call("open_session", json!({ "name": "../a" })).0);
-    assert!(!call("save_session", json!({ "name": "b" })).0);
+    let (err, saved) = call("save_session", json!({ "name": "b" }));
+    assert!(!err && saved["revision"].as_str().is_some());
     let (err, v) = call("list_sessions", json!({}));
-    assert!(!err && v["sessions"] == json!(["a", "b"]) && v["current"] == "b", "{v}");
+    assert!(!err && v["sessions"] == json!(["a", "b"]) && v["current"] == "b" && v["revisions"]["b"].as_str().is_some(), "{v}");
 }
 
 /// Polls `f` for up to 5 s (autosave waits ~1 s, the watcher polls at 2 Hz).
@@ -530,8 +544,9 @@ fn rest_authoring() {
     let mut srv = spawn(d.path(), &["--rest", "127.0.0.1:0", "--library", "assets/test/test-library.json"]);
     let addr = rest_addr(&mut srv);
     authoring::run(|name, method, path, mut args, expected| {
-        for field in ["id", "pose_id", "placement_id"] {
-            args.as_object_mut().unwrap().remove(field);
+        let fields: &[&str] = if matches!(name, "add_placement" | "import_asset") { &["pose_id", "placement_id"] } else { &["id", "pose_id", "placement_id"] };
+        for field in fields {
+            args.as_object_mut().unwrap().remove(*field);
         }
         if name == "upsert_beat" {
             args = args["beat"].take();
