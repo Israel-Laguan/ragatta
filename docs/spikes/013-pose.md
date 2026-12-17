@@ -26,8 +26,11 @@ Record guessed depth as uncertain. Never treat pixel coordinates as metres.
    Require manual alignment when the hips or torso are hidden.
 2. Fit shoulder-to-elbow and elbow-to-wrist directions using target bone
    lengths. Convert desired world rotations into the parent frame and compute
-   the local delta as inverse(base) × desired. Use the evaluated clip rotation
-   at the reference time for animated bones and the rest rotation otherwise.
+   the local delta as inverse(base) × desired. Use the runtime local rotation immediately
+   before the override. Start from the imported node transform, apply any
+   enabled resetToBindPose reconstruction, then account for clip sampling
+   at the reference time. Read the resulting rotation even for joints without
+   animation channels (see [runtime](../../crates/ragatta-runtime/src/studio/gltf_apply.rs)).
    A fixed delta follows a playing clip and only hits the target at that sample. Preserve existing twist where points cannot determine it.
    Skip uncertain segments and coincident endpoints. Clamp unreachable goals.
 3. Encode local XYZ degrees for boneOverrides, accounting for boneMap axis
