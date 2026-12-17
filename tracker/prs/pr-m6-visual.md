@@ -1,15 +1,15 @@
 # PR plan: m6-visual (planned)
 
-App visual polish and bounded spike follow-up: depth-tested origin/axes and a ground grid, a real blur behind the loader, a dock/HUD look pass (`T-043`), plus the two related M-006 spikes — further optimization (`S-007`) and UX/UI improvements (`S-008`). This PR is independent of the sessions/API work and can be built in parallel after PR #8, but it must land before `M-006` can close because `S-007` and `S-008` are assigned to `M-006` in `tracker/items.json`.
+Polish the viewport and loader (T-043), assess optimization and UX (S-007, S-008), and add the pose regression test (T-067). This work can proceed independently of the API plans.
 
-Branch: off `main` after PR #8 (`m5-scene-groups`) merges. That branch currently carries the pending `docs/spikes/007-further-optimization.md` and `docs/spikes/008-ux-ui-improvements.md`; use them as the starting point. If PR #8 does not include them, add them here.
+Branch from main after #10. Start with the existing docs/spikes/007-further-optimization.md and docs/spikes/008-ux-ui-improvements.md.
 
 `tracker/items.json` is the source of truth for item status; edit it only with `tracker/tracker.py`. This plan file and `tracker/prs/README.md` are hand-maintained.
 
 ## Context and working assumptions
 
 - `T-043` was requested after M-003: the egui axes/origin draw over geometry, the loader only dims, and the dock/HUD has no consistent look pass. This PR fixes those three things, not a general rendering rewrite.
-- Ground grid and depth-tested axes use Bevy gizmos. **Gate:** owner approval to add the `bevy_gizmos` feature to `ragatta-app`'s Bevy dependency. This changes the Bevy feature set and triggers a full rebuild (~5 GB). Check `df -h /` before the first build; at plan time `/` has about 107 GB free and `target/` is about 49 GB.
+- Ground grid and depth-tested axes use Bevy gizmos. **Gate:** owner approval to add the `bevy_gizmos` feature to `ragatta-app`'s Bevy dependency. This changes the Bevy feature set and triggers a full rebuild (~5 GB). Check `df -h /` before the first build.
 - Loader blur is a real post-process pass behind the egui overlay, not another dim rectangle. It is app-only: headless capture determinism and the four capture passes (`pbr`, `cel`, `depth`, `mask`) must not change.
 - `S-008` is broad. This PR implements only the low-risk items that share `T-043` code: viewport toggles, consistent spacing/colour, keyboard hints and small quality-of-life actions that already have Diffs (for example `Ctrl+D` for the existing Clone action). Transform gizmos, thumbnails, drag-and-drop, templates, layers, HDRI and camera bookmarks become follow-up tracker items after the spike records priorities. **Gate:** no new egui/Bevy dependency (for example `egui_extras` or `transform-gizmo-bevy`) without owner approval.
 - `S-007` is scoped to measurements and safe feature trimming from the spike doc: pipeline-compilation profiling and verifying unused Bevy features. A custom wgpu renderer or browser/Three.js integration is **not** implemented here: `T-027` is blocked indefinitely, and the spike may only recommend a timeboxed follow-up.
@@ -58,7 +58,7 @@ The lower bound is deliberately at 25. If the implementation turns out to touch 
 ## Out of scope
 
 - `T-027` (own renderer) and any custom wgpu/gltf renderer implementation, browser/Three.js integration, or replacing Bevy.
-- Any other `m6-stress-fixes` follow-up (it is merged): reordered-glTF clip handles under a warm engine, tag size when a clip animates the joint scale, `root_offset` under an animated `sourceNode`.
+- Other PR #9 follow-ups: reordered-glTF clip handles under a warm engine, tag size when a clip animates the joint scale, `root_offset` under an animated `sourceNode`.
 - Full `S-008` Phase 2/3 features: transform gizmos, snap/align tools, asset thumbnails, drag-and-drop import, templates, layers, HDRI, saved preferences/themes, multi-viewport splits.
 - YAML scenes (`S-009`), sessions (`F-021`/`F-022`), AI API coverage (`F-023`/`F-024`), session-watch E2E (`T-046`) and `B-012`; `S-006` is already complete.
 - M-007 work: OperationStatus, `can_*` gates, bus subscribers, per-SideEffect projection, pressure UI, recovery menu, watchdog overlay.
@@ -69,4 +69,4 @@ The lower bound is deliberately at 25. If the implementation turns out to touch 
 - Dock/HUD look pass and low-risk `S-008` quick actions are documented in `docs/app.md` and covered by headless panel tests where possible.
 - `S-007` records measured build/render/pipeline numbers and a keep-Bevy decision; no new renderer prototype is committed.
 - `S-008` records prioritized follow-ups; larger ideas are added to `tracker/items.json` with `tracker.py`, not silently implemented.
-- `T-043`, `S-007`, `S-008` and `M-006` statuses are updated with `tracker.py`; final diff is within 25–100 files and ≤1000 changed lines.
+- Verify T-067 by resending male_Walk without sample_time_sec before the male_Run switch. Assert HTTP 200 and stored sampleTimeSec of 0.5. Update T-043, S-007, S-008 and T-067 via tracker.py. Leave M-006 open for [milestone review](README.md).

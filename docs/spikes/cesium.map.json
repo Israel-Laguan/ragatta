@@ -1,0 +1,4 @@
+{
+  "assetId": "TEST-CESIUMMAN",
+  "nodes": {"shoulder.R":"Skeleton_arm_joint_R", "elbow.R":"Skeleton_arm_joint_R__2_", "wrist.R":"Skeleton_arm_joint_R__3_"}
+}

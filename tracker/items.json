@@ -1076,9 +1076,11 @@
       "title": "M6: Sessions + AI control: scene files as sessions chosen by the app and by MCP, autosave and reload on outside change, full MCP coverage of the Diffs",
       "status": "backlog",
       "milestone": null,
-      "notes": [],
+      "notes": [
+        "2026-12-16: Close after all required children and both retests are complete, resolving B-015 per its closeout note. The visual PR alone cannot close this milestone."
+      ],
       "created": "2026-11-30",
-      "updated": "2026-11-30"
+      "updated": "2026-12-16"
     },
     {
       "id": "M-007",
@@ -1086,9 +1088,11 @@
       "title": "M7: Reactive runtime + recovery: OperationStatus and pure can_*() gates, BusEvent subscribers, per-SideEffect projection, pressure UI, Recovery menu, watchdog",
       "status": "backlog",
       "milestone": null,
-      "notes": [],
+      "notes": [
+        "2026-12-16: Start m7-reactive only after M-006 closes, then m7-recovery."
+      ],
       "created": "2026-11-30",
-      "updated": "2026-11-30"
+      "updated": "2026-12-16"
     },
     {
       "id": "F-021",
@@ -1097,7 +1101,8 @@
       "status": "done",
       "milestone": "M-006",
       "notes": [
-        "2026-12-16: Done on m6-sessions. New ragatta-session crate (no external deps; owner-approved) holds the store; names are 1-64 of A-Za-z0-9_-; API list/open/new/save/duplicate_session over service, MCP and REST, --sessions-dir and --session (conflicts with --scene); app File > Sessions (new File menu) and the same flags. Open and new are one LoadScene through the bus."
+        "2026-12-16: Done on m6-sessions. New ragatta-session crate (no external deps; owner-approved) holds the store; names are 1-64 of A-Za-z0-9_-; API list/open/new/save/duplicate_session over service, MCP and REST, --sessions-dir and --session (conflicts with --scene); app File > Sessions (new File menu) and the same flags. Open and new are one LoadScene through the bus.",
+        "2026-12-16: Merged in PR #10 (0a20f27). Undoing the opening LoadScene detaches the session. Undoing a later edit keeps it attached. Switching sessions flushes pending edits first."
       ],
       "created": "2026-11-30",
       "updated": "2026-12-16"
@@ -1109,7 +1114,8 @@
       "status": "done",
       "milestone": "M-006",
       "notes": [
-        "2026-12-16: Done on m6-sessions. Dirty = active scene differs from the file's last known content (so undo and reload echoes never write); autosave 1 s after the last change via write_atomic; 2 Hz mtime poll reloads as one LoadScene; saving over an outside change keeps it as <name>.conflict-<unix ms>.json; BusEvent SavedTo and SessionReloaded plus DiffBus::emit. Loading a scene by path detaches the session. Limit: two writes inside one mtime tick can be missed."
+        "2026-12-16: Done on m6-sessions. Dirty = active scene differs from the file's last known content (so undo and reload echoes never write); autosave 1 s after the last change via write_atomic; 2 Hz mtime poll reloads as one LoadScene; saving over an outside change keeps it as <name>.conflict-<unix ms>.json; BusEvent SavedTo and SessionReloaded plus DiffBus::emit. Loading a scene by path detaches the session. Limit: two writes inside one mtime tick can be missed.",
+        "2026-12-16: PR #10 review fixes supersede the earlier undo description. Undoing the latest outside reload detaches sync and preserves the file. Ordinary edit undos can autosave. DiffBus emits SavedTo and SessionReloaded via dedicated helpers."
       ],
       "created": "2026-11-30",
       "updated": "2026-12-16"
@@ -1222,7 +1228,7 @@
     {
       "id": "S-009",
       "type": "spike",
-      "title": "Add YAML file support for scene definitions as alternative to UI/json workflow",
+      "title": "Evaluate YAML scene definitions (decision: keep JSON only, prototype reverted)",
       "status": "done",
       "milestone": "M-006",
       "notes": [
@@ -1230,7 +1236,7 @@
         "2026-12-15: Decision (owner, after S-011): JSON-only, no YAML. Anchors don't help the real reuse cases (shared sets across scenes, beats across cuts, packs); JSON was generated, not hand-written. YAML prototype reverted; findings kept in the doc."
       ],
       "created": "2026-12-14",
-      "updated": "2026-12-15"
+      "updated": "2026-12-16"
     },
     {
       "id": "B-012",
@@ -1336,14 +1342,15 @@
     {
       "id": "S-010",
       "type": "spike",
-      "title": "Real-agent MCP composition retest: three forest cuts, preview and save/reopen (blocked by F-021 through F-024, F-029 through F-034, T-046, B-012 and B-013)",
+      "title": "Real-agent MCP composition retest: three forest cuts, previews and save/reopen (waiting for F-023, F-024, F-029 through F-034, T-046, B-012 and B-013)",
       "status": "blocked",
       "milestone": "M-006",
       "notes": [
-        "Follow-up to S-006. Keep blocked until all listed prerequisites are done; the tracker does not auto-unblock. Run the real-agent acceptance procedure in docs/spikes/010-mcp-composition-retest.md and record outcomes per client/transport."
+        "Follow-up to S-006. Keep blocked until all listed prerequisites are done; the tracker does not auto-unblock. Run the real-agent acceptance procedure in docs/spikes/010-mcp-composition-retest.md and record outcomes per client/transport.",
+        "2026-12-16: F-021 and F-022 merged in #10. Recheck all 13 prerequisites in docs/spikes/010-mcp-composition-retest.md before unblocking. T-046 alone does not establish real-agent coverage."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-16"
     },
     {
       "id": "T-047",
@@ -1398,10 +1405,11 @@
       "status": "backlog",
       "milestone": "M-006",
       "notes": [
-        "2026-12-15: Not reproduced (2026-12-15): hidden->visible on a warm engine renders identically to a fresh one, on fixtures (runtime/tests/warm_reveal.rs, kept as a guard) and on the real scene-4-agent (cuts and sequence, hide via visible:false, SUIT agent). Pre-fix commit cb093b4 also matched. No runtime change made; gen_scenes.py now hides the agent instead of moving it off-stage. Reopen with a repro if it returns."
+        "2026-12-15: Not reproduced (2026-12-15): hidden->visible on a warm engine renders identically to a fresh one, on fixtures (runtime/tests/warm_reveal.rs, kept as a guard) and on the real scene-4-agent (cuts and sequence, hide via visible:false, SUIT agent). Pre-fix commit cb093b4 also matched. No runtime change made; gen_scenes.py now hides the agent instead of moving it off-stage. Reopen with a repro if it returns.",
+        "2026-12-16: Conditional in m6-fx. Require a reproducible warm versus fresh mismatch before changing runtime code. At M-006 closeout a confirmed regression blocks closure. If still unconfirmed, keep in backlog and clear the milestone."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-16"
     },
     {
       "id": "T-049",
@@ -1513,17 +1521,19 @@
     {
       "id": "S-012",
       "type": "spike",
-      "title": "Re-run the woman-in-red stress test after m6-stress-fixes is live (fix B-019 through MCP only, contact sheets via cuts, freeze from a sampled clip, gun on a bone tag)",
+      "title": "Retest the woman-in-red scene through MCP after S-014, working pose JSON and modular characters (S-013, S-015), sockets (T-057), frame reports (T-060) and lookAt/aimAt (T-062)",
       "status": "blocked",
       "milestone": "M-006",
       "notes": [
         "Blocked by the m6-stress-fixes PR: B-014..B-019, T-048..T-054. Same scenes and generator as S-011 (assets/matrix/); compare against docs/spikes/011.",
         "2026-12-15: Scenes and generator now live in spikes/s011-matrix-stress/.",
         "2026-12-15: Re-blocked against 4 film reference frames (crowd at the crossing, bump OTS, woman in red POV, frozen three-shot); compare in renders/matrix-ref (local). New authoring finding: placement_path beats apply after anchor overrides, so a cut's transform override is silently ignored for a placement that also has a path in that cut.",
-        "2026-12-15: Updated scope: validate the 3-language MCP workflow (S-014) end-to-end once pose JSON (S-013), modular glTF characters (S-015), sockets (T-057), frame report (T-060), and lookAt/aimAt (T-062) land."
+        "2026-12-15: Updated scope: validate the 3-language MCP workflow (S-014) end-to-end once pose JSON (S-013), modular glTF characters (S-015), sockets (T-057), frame report (T-060), and lookAt/aimAt (T-062) land.",
+        "2026-12-16: PR #9 landed the stress fixes including B-019. The full retest remains blocked by the expanded workflow. Track any missing implementations separately after the spikes. B-015 has a guard test and remains unconfirmed.",
+        "2026-12-16: Blocked pending T-068 and T-069 plus T-057, T-060 and T-062. Require working MCP demonstrations before retest."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-16"
     },
     {
       "id": "B-020",
@@ -1644,13 +1654,14 @@
       "id": "S-013",
       "type": "spike",
       "title": "Canonical 3D pose JSON format and rig-independent retargeting (evaluate MMPose/RTMPose/RTMW/RTMPose3D and SMPL for scriptable poses and reference-to-pose extraction)",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
-        "S-011 retro: rig-local Euler degrees break across Mixamo/SUIT/female rigs. Evaluate MMPose / RTMPose (arXiv:2303.07399) / RTMW / RTMPose3D (multi-person, whole-body body+hands+feet+face, 3D keypoints) and SMPL/4D-Humans as a canonical JSON pose language that scripts can read/compute and retarget onto any calibrated glTF rig, plus image-to-3D-pose extraction from reference frames."
+        "S-011 retro: rig-local Euler degrees break across Mixamo/SUIT/female rigs. Evaluate MMPose / RTMPose (arXiv:2303.07399) / RTMW / RTMPose3D (multi-person, whole-body body+hands+feet+face, 3D keypoints) and SMPL/4D-Humans as a canonical JSON pose language that scripts can read/compute and retarget onto any calibrated glTF rig, plus image-to-3D-pose extraction from reference frames.",
+        "2026-12-16: docs/spikes/013-pose.md compares extractors and maps both fixture arm chains. CesiumMan needs calibration. Conversion tracked in T-068."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-17"
     },
     {
       "id": "T-062",
@@ -1704,26 +1715,28 @@
       "id": "S-014",
       "type": "spike",
       "title": "Design Ragatta's 3-language authoring model (Editor, Theater/Blocking, Human Pose) before codifying the MCP API",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
         "Design the domain vocabulary and JSON contracts for three layered languages first, then expose them cleanly via MCP: (1) Editor language: sessions, scenes, asset library, instantiation/placements, groups, cuts, renders/comparisons; (2) Theater language: camera framing/tracking, illumination, lookAt/aimAt/facing, props & bone sockets, blocking postures, beats; (3) Human pose language: canonical 3D poses (S-013: MMPose/RTMPose3D/SMPL), pose variations, seeded randomness/jitter, procedural & clip-layered poses. Links S-013, T-055..T-065, F-023..F-034.",
-        "2026-12-15: Anchored on photo/storyboard cut composition as the primary focus: moving grouped assets together, re-posing/repositioning characters per cut, changing camera and illumination per cut, and layering 2D FX sprites (T-066)."
+        "2026-12-15: Anchored on photo/storyboard cut composition as the primary focus: moving grouped assets together, re-posing/repositioning characters per cut, changing camera and illumination per cut, and layering 2D FX sprites (T-066).",
+        "2026-12-16: docs/spikes/014-authoring.md and storyboard core test verify two shots, group placement, pose isolation and beat lighting. Static cut lighting remains F-023."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-17"
     },
     {
       "id": "S-015",
       "type": "spike",
       "title": "Modular shared-skeleton glTF characters (swappable hair, clothes, face/skin, eyewear and props on one canonical rig; evaluate open-source MPFB2/MakeHuman CC0, VRM 1.0 humanoid spec, and Quaternius/KayKit)",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
-        "S-011 retro: eliminate per-rig pose hacks (FEMALE_POSES, SUIT boneMap signs) and single-texture material limits (SUIT business_suit_man) by standardizing on 1-2 glTF base meshes sharing one canonical skeleton with modular skinned/socketed slots (hair, top, bottom, eyewear, props) and separate material slots (skin, clothing). Favor permissive open-source / CC0 pipelines compatible with Bevy glTF skinning."
+        "S-011 retro: eliminate per-rig pose hacks (FEMALE_POSES, SUIT boneMap signs) and single-texture material limits (SUIT business_suit_man) by standardizing on 1-2 glTF base meshes sharing one canonical skeleton with modular skinned/socketed slots (hair, top, bottom, eyewear, props) and separate material slots (skin, clothing). Favor permissive open-source / CC0 pipelines compatible with Bevy glTF skinning.",
+        "2026-12-16: docs/spikes/015-characters.md recommends one MPFB skeleton with separate slots. T-069 covers assembly and T-057 covers sockets."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-17"
     },
     {
       "id": "T-066",
@@ -1745,6 +1758,30 @@
       "milestone": "M-006",
       "notes": [
         "2026-12-16: Add before the male_Run switch (smoke.rs ~line 395): PUT source_clip male_Walk without sample_time_sec, assert 200 and stored sampleTimeSec still 0.5. The pre-fix code (poses.rs) cleared it. Folded into m6-visual as a small follow-up."
+      ],
+      "created": "2026-12-16",
+      "updated": "2026-12-16"
+    },
+    {
+      "id": "T-068",
+      "type": "task",
+      "title": "Convert canonical joint JSON to calibrated named poses on two glTF rigs through MCP",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "S-013 → S-012. Verify missing joints, twist limits, clip layering and persisted results after T-059 and T-065."
+      ],
+      "created": "2026-12-16",
+      "updated": "2026-12-16"
+    },
+    {
+      "id": "T-069",
+      "type": "task",
+      "title": "Assemble shared-skeleton glTF characters with interchangeable skinned and material slots via MCP",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "S-015 → S-012. Validate bind compatibility, slot swaps and license provenance. Delegate rigid attachments to T-057."
       ],
       "created": "2026-12-16",
       "updated": "2026-12-16"

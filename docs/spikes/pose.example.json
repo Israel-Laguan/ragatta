@@ -1,0 +1,8 @@
+{
+  "version": 1, "origin": "pelvis", "units": "m",
+  "joints": {
+    "shoulder.R": [-0.2, 0.5, 0, 1],
+    "elbow.R": [-0.2, 0.2, 0, 0.95],
+    "wrist.R": [-0.2, 0.2, 0.25, 0.9]
+  }
+}

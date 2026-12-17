@@ -1,0 +1,22 @@
+{
+  "schemaVersion":1, "id":"duet", "name":"Rehearsal",
+  "groups":{"stage":{"id":"stage","transform":{"pos":[1,0,0],"rot":[0,0,0],"scale":[1,1,1]}}},
+  "placements":{
+    "actor":{"id":"actor","assetId":"TEST-RIGGEDFIGURE","group":"stage","poseOrAnim":"clip0"},
+    "partner":{"id":"partner","assetId":"TEST-CESIUMMAN","group":"stage","transform":{"pos":[1,0,0],"rot":[0,0,0],"scale":[1,1,1]}}
+  },
+  "lights":{"key":{"id":"key","kind":"directional","pos":[3,5,2],"colorHex":"#ffffff","intensity":2}},
+  "cuts":[
+    {
+      "id":"wide","order":1,"name":"Duet","durationFrames":24,"deterministicSeed":1,
+      "start":{"camera":{"pos":[1.5,1,5],"target":[1.5,1,0],"focalLengthMm":35}},
+      "end":{"camera":{"pos":[1.5,1,5],"target":[1.5,1,0],"focalLengthMm":35}}
+    },
+    {
+      "id":"close","order":2,"name":"Rest","durationFrames":24,"deterministicSeed":2,
+      "start":{"camera":{"pos":[1,1,3],"target":[1,0.8,0],"focalLengthMm":55},"placements":{"actor":{"poseOrAnim":"seated"}}},
+      "end":{"camera":{"pos":[1,1,3],"target":[1,0.8,0],"focalLengthMm":55},"placements":{"actor":{"poseOrAnim":"seated"}}},
+      "beats":[{"kind":"light","id":"dim","lightId":"key","startFrame":0,"endFrame":23,"intensity":[1,1]}]
+    }
+  ]
+}
