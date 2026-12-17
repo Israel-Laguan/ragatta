@@ -156,6 +156,13 @@ pub struct CameraDef {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CutAnchor {
+    pub camera: CameraDef,
+    pub placements: BTreeMap<PlacementId, PlacementOverride>,
+    pub lights: BTreeMap<String, LightOverride>, // optional intensity and colorHex per scene light, before beats
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CutDef {
     pub id: CutId,
     pub order: u32,

@@ -240,15 +240,8 @@ impl ScenePanel {
                 let mut taken: Vec<String> = vec![];
                 let mut clones = vec![];
                 for p in chosen {
-                    let mut c = p.clone();
-                    c.id = fresh_id(&format!("{}_", p.id), |id| scene.placements.contains_key(id) || taken.iter().any(|t| t == id));
-                    // 0.5 m along world x, expressed in the group's space for a member.
-                    let mut world = scene.world_transform(&p.id).unwrap_or_else(|| p.transform.clone());
-                    world.pos[0] += 0.5;
-                    c.transform.pos = match p.group.as_ref().and_then(|g| scene.groups.get(g)) {
-                        Some(g) => g.transform.local_of(&world).pos,
-                        None => world.pos,
-                    };
+                    let id = fresh_id(&format!("{}_", p.id), |id| scene.placements.contains_key(id) || taken.iter().any(|t| t == id));
+                    let c = scene.placement_copy(p, id);
                     taken.push(c.id.clone());
                     clones.push(c);
                 }

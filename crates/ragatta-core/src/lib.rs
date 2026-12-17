@@ -4,6 +4,7 @@ pub mod beat;
 pub mod diff;
 pub mod group;
 pub mod history;
+mod lighting;
 pub mod model;
 pub mod particles;
 pub mod policy;

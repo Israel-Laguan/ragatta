@@ -1124,13 +1124,13 @@
       "id": "F-023",
       "type": "feature",
       "title": "MCP/REST coverage of the remaining Diffs: lights (upsert/remove), cuts (upsert/remove), poses and bone tags, render pass, clone placement, undo/redo, export_contact_sheet as an MCP tool",
-      "status": "backlog",
+      "status": "review",
       "milestone": "M-006",
       "notes": [
         "2026-12-15: Theater language alignment: include per-cut lighting overrides (not just global scene lights) so illumination can change cleanly between cuts."
       ],
       "created": "2026-11-30",
-      "updated": "2026-12-15"
+      "updated": "2026-12-17"
     },
     {
       "id": "F-024",
@@ -1242,13 +1242,13 @@
       "id": "B-012",
       "type": "bug",
       "title": "MCP capture_photo tool description omits supported cel and depth passes",
-      "status": "backlog",
+      "status": "review",
       "milestone": "M-006",
       "notes": [
         "S-006 source inspection: capture_photo advertises pbr|mask while docs and render_sequence list pbr|cel|depth|mask. Verify supported behavior, align tool description, and add schema regression coverage."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-17"
     },
     {
       "id": "F-029",

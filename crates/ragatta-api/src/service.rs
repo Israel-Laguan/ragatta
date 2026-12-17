@@ -58,15 +58,19 @@ impl From<RuntimeError> for ApiError {
     }
 }
 
+mod authoring;
 mod beats;
 mod cuts;
 mod groups;
 mod poses;
 mod sessions;
+mod sheet;
+pub use authoring::*;
 pub use cuts::SetCutOverrideReq;
 pub use groups::{RemoveGroupReq, RemovePlacementsReq, UpsertGroupReq};
 pub use poses::UpsertPoseReq;
 pub use sessions::{DuplicateSessionReq, SessionReq};
+pub use sheet::ContactSheetReq;
 
 pub type ApiResult = Result<Value, ApiError>;
 
@@ -149,11 +153,22 @@ pub struct CutAnchorReq {
     pub anchor: Option<String>,
 }
 
+#[derive(JsonSchema)]
+#[schemars(rename_all = "lowercase")]
+#[allow(dead_code, reason = "schema for the documented short pass names, legacy aliases still parse")]
+enum PhotoPass {
+    Pbr,
+    Cel,
+    Depth,
+    Mask,
+}
+
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct CapturePhotoReq {
     pub width: Option<u32>,
     pub height: Option<u32>,
     /// pbr | cel | depth | mask (default: the active render pass)
+    #[schemars(with = "Option<PhotoPass>")]
     pub pass: Option<String>,
     /// Relative .png path inside the server's output directory.
     pub out_path: Option<String>,
@@ -201,6 +216,7 @@ pub struct Service {
     sync: Mutex<Option<sessions::Attached>>,
     /// Serializes scene mutations with session flushes, switches and reloads.
     transition: Mutex<()>,
+    sheet_lock: Mutex<()>,
 }
 
 impl Service {
@@ -214,6 +230,7 @@ impl Service {
             sessions: ragatta_session::SessionStore::new(ragatta_session::DEFAULT_DIR),
             sync: Mutex::new(None),
             transition: Mutex::new(()),
+            sheet_lock: Mutex::new(()),
         })
     }
 
@@ -293,6 +310,7 @@ impl Service {
             "activeCamera": s.active_camera,
             "renderPass": s.render_pass,
             "effectivePlacements": s.effective_placements(),
+            "effectiveLights": s.active_scene().map(|scene| scene.effective_lights(s.active_cut(), s.active_anchor)),
         }))
     }
 
@@ -388,10 +406,11 @@ impl Service {
         camera.focal_length_mm = r.focal_length_mm.unwrap_or(camera.focal_length_mm);
         camera.roll_deg = r.roll_deg.unwrap_or(camera.roll_deg);
         camera.sensor_height_mm = r.sensor_height_mm.unwrap_or(camera.sensor_height_mm);
-        self.dispatch_locked(Diff::SetActiveCamera { camera: camera.clone() })?;
-        if let Some(pass) = pass {
-            self.dispatch_locked(Diff::SetRenderPass { pass })?;
-        }
+        let move_camera = Diff::SetActiveCamera { camera: camera.clone() };
+        self.dispatch_locked(match pass {
+            Some(pass) => Diff::Batch { diffs: vec![move_camera, Diff::SetRenderPass { pass }] },
+            None => move_camera,
+        })?;
         Ok(json!({ "camera": camera, "verticalFovDeg": camera.vertical_fov_rad().to_degrees(), "renderPass": self.bus.state().render_pass }))
     }
 
@@ -433,6 +452,13 @@ impl Service {
         Ok(serde_json::to_value(result).expect("serializable"))
     }
 
+    fn output_directory(&self, rel: &str) -> Result<PathBuf, ApiError> {
+        if !Path::new(rel).components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir)) {
+            return Err(ApiError::bad("out_dir must be a relative directory without `..`"));
+        }
+        Ok(self.out_dir.join(rel))
+    }
+
     /// Blocking: renders every requested frame in order through the warm engine and logs per-frame progress.
     pub fn render_sequence(&self, r: RenderSequenceReq) -> ApiResult {
         let state = self.bus.state();
@@ -467,10 +493,7 @@ impl Service {
             return Err(ApiError::bad(format!("{images} images in one request; the limit is {MAX_SEQUENCE_IMAGES}, split the range with from/to")));
         }
         let rel = r.out_dir.clone().unwrap_or_else(|| format!("sequence-{}", r.cut_id));
-        if !Path::new(&rel).components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir)) {
-            return Err(ApiError::bad("out_dir must be a relative directory without `..`"));
-        }
-        let dir = self.out_dir.join(&rel);
+        let dir = self.output_directory(&rel)?;
         let (w, h) = (r.width.unwrap_or(scene.render_width), r.height.unwrap_or(scene.render_height));
         let mut results = Vec::new();
         for frame in first..=last {

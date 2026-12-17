@@ -91,6 +91,9 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
             p.anim_time_sec = Some(p.anim_time_sec.unwrap_or(0.0) + frame as f32 / fps);
         }
     }
+    for (id, light) in &mut scene.lights {
+        cut.apply_light(id, light, t);
+    }
     // Beats last, in list order, so they act on the interpolated frame. Outside their frame range they do nothing.
     let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::NoActiveScene)?;
     s.particles.clear(); // frame-local: never carry over particles from the input state

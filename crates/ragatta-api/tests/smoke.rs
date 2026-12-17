@@ -520,3 +520,36 @@ fn rest_session_autosaves_and_reloads_outside_edits() {
     std::thread::sleep(std::time::Duration::from_millis(2500));
     assert_eq!(std::fs::read_to_string(&file).unwrap(), outside, "the reload is not saved back over the outside edit");
 }
+
+#[path = "common/authoring.rs"]
+mod authoring;
+
+#[test]
+fn rest_authoring() {
+    let d = tempfile::tempdir().unwrap();
+    let mut srv = spawn(d.path(), &["--rest", "127.0.0.1:0", "--library", "assets/test/test-library.json"]);
+    let addr = rest_addr(&mut srv);
+    authoring::run(|name, method, path, mut args, expected| {
+        for field in ["id", "pose_id", "placement_id"] {
+            args.as_object_mut().unwrap().remove(field);
+        }
+        let (status, v) = http(&addr, method, &format!("/api/v1/{path}"), matches!(method, "PUT" | "POST").then_some(args));
+        assert_eq!(status, expected, "{name}: {v}");
+        v
+    });
+}
+
+#[test]
+fn stdio_authoring() {
+    let d = tempfile::tempdir().unwrap();
+    let mut srv = spawn(d.path(), &["--mcp-stdio", "--library", "assets/test/test-library.json"]);
+    let mut stdin = srv.0.stdin.take().unwrap();
+    let mut lines = BufReader::new(srv.0.stdout.take().unwrap()).lines();
+    writeln!(stdin,"{}",json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}})).unwrap();
+    assert!(lines.next().unwrap().unwrap().contains("serverInfo"));
+    writeln!(stdin, "{}", json!({"jsonrpc":"2.0","method":"notifications/initialized"})).unwrap();
+    authoring::mcp(|req| {
+        writeln!(stdin, "{req}").unwrap();
+        lines.by_ref().map(|s| serde_json::from_str::<Value>(&s.unwrap()).unwrap()).find(|v| v["id"] == req["id"]).unwrap()
+    });
+}

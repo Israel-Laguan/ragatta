@@ -14,6 +14,11 @@ use std::sync::Arc;
 type S = State<Arc<Service>>;
 
 #[derive(serde::Deserialize)]
+struct CloneTo {
+    new_id: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
 struct DuplicateTo {
     to: String,
 }
@@ -98,6 +103,24 @@ pub fn router(svc: Arc<Service>) -> Router {
             post(|State(s): S, Path(name): Path<String>, b: Option<Json<Value>>| async move {
                 with_body!(b, |r: DuplicateTo| blocking(s, move |s| s.duplicate_session(name, r.to)).await)
             }),
+        )
+        .route("/api/v1/lights", put(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.upsert_light(r))) }))
+        .route("/api/v1/lights/{id}", delete(|State(s): S, Path(id): Path<String>| async move { reply(s.remove_light(id)) }))
+        .route("/api/v1/cuts", put(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.upsert_cut(r))) }))
+        .route("/api/v1/cuts/{id}", delete(|State(s): S, Path(id): Path<String>| async move { reply(s.remove_cut(id)) }))
+        .route("/api/v1/assets/bone-tags", put(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.upsert_bone_tag(r))) }))
+        .route(
+            "/api/v1/placements/{id}/clone",
+            post(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move {
+                with_body!(b, |r: CloneTo| reply(s.clone_placement(crate::service::ClonePlacementReq { id, new_id: r.new_id })))
+            }),
+        )
+        .route("/api/v1/render-pass", put(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.set_render_pass(r))) }))
+        .route("/api/v1/undo", post(|State(s): S| async move { reply(s.undo()) }))
+        .route("/api/v1/redo", post(|State(s): S| async move { reply(s.redo()) }))
+        .route(
+            "/api/v1/capture/contact-sheet",
+            post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| blocking(s, move |s| s.export_contact_sheet(r)).await) }),
         )
         .route("/api/v1/camera", put(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.set_camera(r))) }))
         .route(

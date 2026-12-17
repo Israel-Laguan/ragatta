@@ -255,3 +255,21 @@ fn a_remote_bind_serves_https_and_enforces_the_token() {
     assert_eq!(https_status(&format!("http://127.0.0.1:{port}/mcp"), &cert, Some(DUMMY_TOKEN)), None, "cleartext must get no HTTP response");
     drop(srv);
 }
+
+#[path = "common/authoring.rs"]
+mod authoring;
+
+#[test]
+fn http_authoring() {
+    let d = tempfile::tempdir().unwrap();
+    let (_srv, addr) = start(d.path(), None);
+    let (_, sid, _) = post(&addr, None, None, initialize());
+    let sid = sid.unwrap();
+    let request = |v| post(&addr, Some(&sid), None, v);
+    assert_eq!(request(json!({"jsonrpc":"2.0","method":"notifications/initialized"})).0, 202);
+    authoring::mcp(|v| {
+        let (status, _, body) = request(v);
+        assert_eq!(status, 200);
+        body.lines().filter_map(|s| s.strip_prefix("data:")).find_map(|s| serde_json::from_str(s).ok()).unwrap_or_else(|| panic!("missing SSE result: {body}"))
+    });
+}

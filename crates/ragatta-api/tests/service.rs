@@ -13,6 +13,7 @@ struct Fake {
     seen: Arc<Mutex<Vec<CaptureRequest>>>,
     /// Camera x of every captured state, in call order.
     camera_x: Arc<Mutex<Vec<f32>>>,
+    sheet_states: Option<Arc<Mutex<Vec<AppState>>>>,
     fail_with_unsupported: bool,
     gpu_mb: Option<(u64, u64)>,
 }
@@ -24,6 +25,11 @@ impl Capturer for Fake {
         }
         self.seen.lock().unwrap().push(req.clone());
         self.camera_x.lock().unwrap().push(state.active_camera.pos[0]);
+        if let Some(states) = &self.sheet_states {
+            states.lock().unwrap().push(state);
+            std::fs::create_dir_all(req.out_path.parent().unwrap())?;
+            image::RgbaImage::new(req.width, req.height).save(&req.out_path).unwrap();
+        }
         Ok(CaptureResult { path: req.out_path, width: req.width, height: req.height, pass: req.pass, sha256: "fake".into() })
     }
     fn shutdown(&self) {}
@@ -486,7 +492,7 @@ mod sync {
         let f = fx();
         f.svc.new_session("b".into()).unwrap(); // scene "b" replaces scene "a"; session b is current
         let before = std::fs::read_to_string(f.dir.join("b.json")).unwrap();
-        f.svc.dispatch(Diff::Undo).unwrap(); // back to scene "a": session b must not be rewritten with it
+        assert_eq!(f.svc.undo().unwrap()["changed"], true); // back to scene "a": session b must not be rewritten with it
         f.svc.sync_tick(f.at(0.1));
         f.svc.sync_tick(f.at(5.0));
         assert_eq!(f.svc.list_sessions().unwrap()["current"], serde_json::Value::Null);
@@ -606,4 +612,80 @@ mod sync {
         let Some(BusEvent::SavedTo { conflict: Some(c), .. }) = ev.last() else { panic!("{ev:?}") };
         assert!(std::fs::read_to_string(c).unwrap().contains("777"), "the rejected version survives as a conflict copy");
     }
+}
+
+#[test]
+fn clone_preserves_group_and_history_on_failure() {
+    use ragatta_api::service::ClonePlacementReq;
+    let (svc, _dir) = service(Fake::default());
+    assert_eq!(svc.undo().unwrap()["changed"], false);
+    two_placements(&svc);
+    svc.upsert_group("g".into(), group_req(json!({"members":["p1"], "transform":{"pos":[0,0,0],"scale":[2,2,2]}}))).unwrap();
+    let before = svc.bus.state();
+    let clone = |new_id| svc.clone_placement(ClonePlacementReq { id: "p1".into(), new_id });
+    assert_eq!(clone(None).unwrap()["placementId"], "p1_1");
+    let after = svc.bus.state();
+    let scene = after.active_scene().unwrap();
+    assert_eq!(scene.placements["p1_1"].group.as_deref(), Some("g"));
+    assert_eq!(scene.world_transform("p1_1").unwrap().pos[0], scene.world_transform("p1").unwrap().pos[0] + 0.5);
+    assert_eq!(clone(Some("p2".into())).unwrap_err().status, 409);
+    assert_eq!(svc.bus.state(), after);
+    svc.undo().unwrap();
+    assert_eq!(svc.bus.state(), before);
+    svc.redo().unwrap();
+    assert_eq!(svc.bus.state(), after);
+}
+
+#[test]
+fn sheet_preflights_all_cut_ids_and_bounds_before_rendering() {
+    use ragatta_api::service::ContactSheetReq;
+    let fake = Fake::default();
+    let (svc, _d) = service(fake.clone());
+    let export = |v| svc.export_contact_sheet(serde_json::from_value::<ContactSheetReq>(v).unwrap()).unwrap_err().status;
+    assert_eq!(export(json!({})), 409);
+    with_scene(&svc);
+    assert_eq!(export(json!({})), 400);
+    with_moving_cut(&svc, 2);
+    for v in [json!({"out_dir":"../x"}), json!({"pass":"bad"}), json!({"width":16,"height":8192})] {
+        assert_eq!(export(v), 400);
+    }
+    let mut cut = svc.bus.state().active_scene().unwrap().cuts[0].clone();
+    cut.id = "../escape".into();
+    svc.dispatch(Diff::UpsertCut { cut }).unwrap();
+    assert_eq!(export(json!({})), 400);
+    assert!(fake.seen.lock().unwrap().is_empty());
+}
+
+#[test]
+fn sheet_renders_evaluated_anchors_with_beats_and_keeps_live_state() {
+    use ragatta_core::{CutAnchorMode, state_at_anchor};
+    let states = Arc::new(Mutex::new(vec![]));
+    let (svc, _d) = service(Fake { sheet_states: Some(states.clone()), ..Default::default() });
+    let mut scene: serde_json::Value = serde_json::from_str(include_str!("../../../docs/schemas/storyboard.example.json")).unwrap();
+    scene["cuts"][1]["beats"][0]["endFrame"] = json!(23);
+    svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
+    svc.switch_cut("close".into(), Default::default()).unwrap();
+    let before = svc.bus.state();
+    svc.export_contact_sheet(serde_json::from_value(json!({"width":64,"height":32})).unwrap()).unwrap();
+    let states = states.lock().unwrap();
+    assert_eq!(states.len(), 4);
+    for (i, cut) in ["wide", "close"].iter().enumerate() {
+        for (j, anchor) in [CutAnchorMode::Start, CutAnchorMode::End].into_iter().enumerate() {
+            assert_eq!(states[2 * i + j], state_at_anchor(&before, cut, anchor).unwrap());
+        }
+    }
+    assert_eq!(states[3].active_scene().unwrap().lights["key"].intensity, 0.5);
+    assert_eq!(svc.bus.state(), before);
+}
+
+#[test]
+fn camera_and_pass_undo_as_one_edit() {
+    let (svc, _d) = service(Fake::default());
+    with_scene(&svc);
+    let before = svc.bus.state();
+    let req = json!({"pos":[1,2,3],"target":[0,0,0],"render_pass":"depth"});
+    svc.set_camera(serde_json::from_value(req).unwrap()).unwrap();
+    assert_eq!(svc.bus.state().render_pass, ragatta_core::RenderPassMode::Depth);
+    svc.undo().unwrap();
+    assert_eq!(svc.bus.state(), before);
 }
