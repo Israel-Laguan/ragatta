@@ -231,7 +231,15 @@ fn validate_cut(c: &CutDef) -> Result<(), ReconcileError> {
         }
     }
     // effective_placements applies these to the projection.
-    c.start.placements.values().chain(c.end.placements.values()).filter_map(|o| o.transform.as_ref()).try_for_each(validate_transform)?;
+    c.start.placements.values().chain(c.end.placements.values()).try_for_each(|o| {
+        if let Some(t) = o.transform.as_ref() {
+            validate_transform(t)?;
+        }
+        if o.anim_time_sec.is_some_and(|time| !time.is_finite()) {
+            return Err(ReconcileError::Invalid(format!("cut `{}`: placement animation time must be finite", c.id)));
+        }
+        Ok(())
+    })?;
     crate::beat::validate_all(&c.beats).map_err(ReconcileError::Invalid)
 }
 
@@ -446,6 +454,9 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
         Diff::SetCutOverride { cut_id, anchor, placement_id, ovr } => {
             if let Some(t) = ovr.as_ref().and_then(|o| o.transform.as_ref()) {
                 validate_transform(t)?;
+            }
+            if ovr.as_ref().and_then(|o| o.anim_time_sec).is_some_and(|time| !time.is_finite()) {
+                return Err(ReconcileError::Invalid("cut placement animation time must be finite".into()));
             }
             // Clearing never needs the placement: a stale override of a removed placement must stay removable.
             if ovr.is_some() && !s.active_scene().ok_or(ReconcileError::NoActiveScene)?.placements.contains_key(&placement_id) {

@@ -136,3 +136,26 @@ fn sequence_plays_a_baked_clip_over_the_frames() {
     assert_eq!(distinct.len(), 4, "the clip advances every frame, so the first 4 frames differ: {h:?}");
     assert_eq!(h[0], h[8], "frame 8 (2.0 s) wraps modulo the 2 s clip back to frame 0: {h:?}");
 }
+
+/// F-029: equal anchor samples hold the clip at that absolute time instead of advancing it by frame / fps.
+#[test]
+fn sequence_holds_a_clip_at_equal_anchor_samples() {
+    let d = tempfile::tempdir().unwrap();
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(Path::new(ROOT).join("assets/test/scene.json")).unwrap()).unwrap();
+    m["cuts"][0]["durationFrames"] = 3.into();
+    m["fps"] = 4.into();
+    m["placements"]["pl_man"]["poseOrAnim"] = "clip0".into();
+    let write = |name: &str, m: &serde_json::Value| {
+        let p = d.path().join(name);
+        std::fs::write(&p, m.to_string()).unwrap();
+        p.display().to_string()
+    };
+    let playing = write("playing.json", &m);
+    for anchor in ["start", "end"] {
+        m["cuts"][0][anchor]["placements"]["pl_man"] = serde_json::json!({ "animTimeSec": 0.5 });
+    }
+    let held = write("held.json", &m);
+    let Some(play) = hashes(&cli(&playing, &["--cut", "CUT-01", "--pass", "pbr", "--out-dir", d.path().join("p").to_str().unwrap()])) else { return };
+    let hold = hashes(&cli(&held, &["--cut", "CUT-01", "--pass", "pbr", "--out-dir", d.path().join("h").to_str().unwrap()])).unwrap();
+    assert!(hold.iter().all(|h| *h == play[2]), "every held frame shows 0.5 s, which the playing run reaches at frame 2: {hold:?} vs {play:?}");
+}

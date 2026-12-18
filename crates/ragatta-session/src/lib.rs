@@ -254,6 +254,20 @@ mod tests {
         assert_eq!(std::fs::read_dir(s.dir()).unwrap().filter_map(Result::ok).filter(|e| e.path().extension().is_some_and(|ext| ext == "json")).count(), 1);
     }
 
+    /// Sessions written before cut-anchor clip samples (F-029) reopen unchanged and save back the same bytes.
+    #[test]
+    fn sessions_without_anchor_samples_round_trip_byte_for_byte() {
+        let (s, _d) = store();
+        let old: SceneDoc = serde_json::from_str(include_str!("../../../docs/schemas/scene-manifest.example.json")).unwrap();
+        assert!(old.cuts.iter().any(|c| !c.start.placements.is_empty()), "the fixture has anchor overrides");
+        s.save("old", &old).unwrap();
+        let first = std::fs::read(s.path("old").unwrap()).unwrap();
+        let saved: serde_json::Value = serde_json::from_slice(&first).unwrap();
+        assert!(!saved["cuts"].to_string().contains("animTimeSec"), "no sample key is added to old cut anchors");
+        s.save("old", &s.load("old").unwrap()).unwrap();
+        assert_eq!(std::fs::read(s.path("old").unwrap()).unwrap(), first);
+    }
+
     #[test]
     fn explicit_save_rejects_a_stale_revision_without_replacing_the_file() {
         let (s, _d) = store();

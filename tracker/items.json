@@ -1263,15 +1263,17 @@
       "id": "F-029",
       "type": "feature",
       "title": "MCP cut authoring: list, inspect, clone and patch cuts with independent placement pose times",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
         "Extend F-023 rather than duplicating raw cut Diff coverage. Expose narrow, explicit cut/anchor edits; add optional per-cut animation time with base fallback. Verify neither another cut nor base placements change. See docs/spikes/006-ai-integration-testing.md.",
         "2026-12-15: S-011 evidence: a cut override can't set animTimeSec; the freeze needed a sampled-clip pose (B-017) per rig instead.",
-        "2026-12-15: Photo/cut-first alignment: cuts are the primary unit for re-posing/repositioning characters, swapping cameras, and changing lighting between shots; keep cut cloning/patching ergonomic for this loop."
+        "2026-12-15: Photo/cut-first alignment: cuts are the primary unit for re-posing/repositioning characters, swapping cameras, and changing lighting between shots; keep cut cloning/patching ergonomic for this loop.",
+        "2026-12-18: Implemented cut list/inspection/clone/metadata patch and per-anchor animTimeSec interpolation with base-time fallback; covered old manifests, shared placements, invalid samples and API behavior. Verified by cargo test --workspace and workspace Clippy.",
+        "2026-12-18: Gap closure: set_cut_override unset fields, animSampleIgnored warnings, patch_cut rejects taken orders, shared AssetDef::plays_clip and SceneDoc::cut_copy, app Duplicate cut and clip-pose time field; tests for clone independence, old-session byte round trip and CLI held samples. Verified by cargo fmt, workspace Clippy and cargo test --workspace."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-18"
     },
     {
       "id": "F-030",
@@ -1339,13 +1341,15 @@
       "id": "F-034",
       "type": "feature",
       "title": "MCP compact scene reads and atomic multi-placement edits",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
-        "Expose a scene summary and scoped inspection rather than sending the whole manifest plus effective placements. Reuse existing groups and Diff::Batch for typed multi-placement edits; all or nothing and one undo step."
+        "Expose a scene summary and scoped inspection rather than sending the whole manifest plus effective placements. Reuse existing groups and Diff::Batch for typed multi-placement edits; all or nothing and one undo step.",
+        "2026-12-18: Implemented compact scene summary, requested-ID inspections and typed multi-placement Diff::Batch with atomic rejection and one-step undo; exposed through MCP and REST. Verified by cargo test --workspace and workspace Clippy.",
+        "2026-12-18: Gap closure: update_placements keeps cut override precedence on two cuts sharing a placement (test); inspect_scene uses unknownLight. Verified by cargo test --workspace."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-18"
     },
     {
       "id": "B-013",

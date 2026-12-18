@@ -64,7 +64,7 @@ fn switch_cut_applies_camera_and_anchor_overrides() {
     let mut scene = base.active_scene().unwrap().clone();
     let first = scene.cuts.iter_mut().find(|cut| cut.id == "CUT-01").unwrap();
     for anchor in [&mut first.start, &mut first.end] {
-        anchor.placements.insert("pl_observer".into(), PlacementOverride { visible: Some(true), transform: None, pose_or_anim: None });
+        anchor.placements.insert("pl_observer".into(), PlacementOverride { visible: Some(true), transform: None, pose_or_anim: None, anim_time_sec: None });
     }
     scene.selected_cut_id = Some("CUT-01".into());
     let s = reconcile(&base, Diff::LoadScene { scene }).unwrap().0;
@@ -298,7 +298,12 @@ fn moving_cut() -> (AppState, CutId) {
     cut.start.camera.focal_length_mm = 35.0;
     cut.start.placements.insert(
         "pl_subject".into(),
-        PlacementOverride { visible: Some(true), transform: Some(Transform3D { pos: [0.0, 0.0, 0.0], rot: [0.0; 3], scale: [1.0; 3] }), pose_or_anim: None },
+        PlacementOverride {
+            visible: Some(true),
+            transform: Some(Transform3D { pos: [0.0, 0.0, 0.0], rot: [0.0; 3], scale: [1.0; 3] }),
+            pose_or_anim: None,
+            anim_time_sec: None,
+        },
     );
     cut.end.placements.insert(
         "pl_subject".into(),
@@ -306,6 +311,7 @@ fn moving_cut() -> (AppState, CutId) {
             visible: Some(false),
             transform: Some(Transform3D { pos: [2.0, 0.0, -4.0], rot: [0.0, 1.0, 0.0], scale: [1.0; 3] }),
             pose_or_anim: None,
+            anim_time_sec: None,
         },
     );
     (reconcile(&s, Diff::LoadScene { scene }).unwrap().0, "CUT-02".into())
@@ -382,6 +388,71 @@ fn state_at_plays_baked_clips_through_the_cut_and_leaves_other_placements_alone(
     assert_eq!(time(&at(12), "clip"), Some(1.5), "12 frames at 24 fps = 0.5 s later");
     assert_eq!(time(&at(12), "table"), Some(1.0), "a joint-table pose is a still: its time does not advance");
     assert_eq!(time(&at(12), "none"), None, "no pose, no clip time");
+}
+
+#[test]
+fn cut_anchor_animation_samples_interpolate_and_fall_back_without_leaking_between_cuts() {
+    let base = loaded();
+    let walker: AssetDef = serde_json::from_value(serde_json::json!({
+        "id": "WALKER",
+        "name": "walker",
+        "sourceUri": "walker.glb",
+        "clips": ["walk"]
+    }))
+    .unwrap();
+    let base = reconcile(&base, Diff::ImportAsset { asset: walker }).unwrap().0;
+    let mut manifest = serde_json::to_value(base.active_scene().unwrap()).unwrap();
+    manifest["placements"]["pl_subject"]["assetId"] = serde_json::json!("WALKER");
+    manifest["placements"]["pl_subject"]["poseOrAnim"] = serde_json::json!("walk");
+    manifest["placements"]["pl_subject"]["animTimeSec"] = serde_json::json!(0.3);
+    manifest["cuts"][0]["durationFrames"] = serde_json::json!(5);
+    manifest["cuts"][1]["durationFrames"] = serde_json::json!(5);
+    manifest["cuts"][0]["start"]["placements"]["pl_subject"]["animTimeSec"] = serde_json::json!(0.2);
+    manifest["cuts"][0]["end"]["placements"]["pl_subject"]["animTimeSec"] = serde_json::json!(0.6);
+    // CUT-02 has only a start sample; its end time must fall back to the base placement time.
+    manifest["cuts"][1]["start"]["placements"]["pl_subject"]["animTimeSec"] = serde_json::json!(0.1);
+    let scene: SceneDoc = serde_json::from_value(manifest).unwrap();
+    let state = reconcile(&base, Diff::LoadScene { scene }).unwrap().0;
+
+    let time_at = |cut: &str, frame: u32| state_at(&state, cut, frame).unwrap().active_scene().unwrap().placements["pl_subject"].anim_time_sec.unwrap();
+    assert!((time_at("CUT-01", 0) - 0.2).abs() < 1e-6);
+    assert!((time_at("CUT-01", 2) - 0.4).abs() < 1e-6);
+    assert!((time_at("CUT-01", 4) - 0.6).abs() < 1e-6);
+    assert!((time_at("CUT-02", 0) - 0.1).abs() < 1e-6);
+    assert!((time_at("CUT-02", 4) - 0.3).abs() < 1e-6, "the missing end sample uses the base time");
+    assert_eq!(state.active_scene().unwrap().placements["pl_subject"].anim_time_sec, Some(0.3));
+    for (anchor, expected) in [(CutAnchorMode::Start, 0.2), (CutAnchorMode::End, 0.6)] {
+        let (selected, _) = reconcile(&state, Diff::SwitchCut { cut_id: "CUT-01".into(), anchor, hard_cut: true }).unwrap();
+        let effective = selected.effective_placements().into_iter().find(|p| p.id == "pl_subject").unwrap();
+        assert!((effective.anim_time_sec.unwrap() - expected).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn anchor_samples_on_non_playing_selections_are_ignored_and_far_samples_stay_finite() {
+    let base = loaded();
+    let walker: AssetDef = serde_json::from_value(serde_json::json!({ "id": "WALKER", "name": "walker", "sourceUri": "walker.glb", "clips": ["walk"],
+        "poses": { "frozen": { "id": "frozen", "label": "Frozen", "sourceClip": "walk", "sampleTimeSec": 0.5 } } }))
+    .unwrap();
+    let base = reconcile(&base, Diff::ImportAsset { asset: walker }).unwrap().0;
+    let mut manifest = serde_json::to_value(base.active_scene().unwrap()).unwrap();
+    manifest["placements"]["pl_subject"]["assetId"] = serde_json::json!("WALKER");
+    manifest["placements"]["pl_subject"]["poseOrAnim"] = serde_json::json!("walk");
+    manifest["placements"]["pl_subject"]["animTimeSec"] = serde_json::json!(0.3);
+    manifest["cuts"][0]["durationFrames"] = serde_json::json!(5);
+    // The start anchor freezes the pose, so its sample is ignored and the start falls back to the base time.
+    manifest["cuts"][0]["start"]["placements"]["pl_subject"] = serde_json::json!({ "poseOrAnim": "frozen", "animTimeSec": 0.9 });
+    manifest["cuts"][0]["end"]["placements"]["pl_subject"] = serde_json::json!({ "animTimeSec": 0.5 });
+    manifest["cuts"][1]["durationFrames"] = serde_json::json!(3);
+    manifest["cuts"][1]["start"]["placements"]["pl_subject"] = serde_json::json!({ "animTimeSec": -3.0e38 });
+    manifest["cuts"][1]["end"]["placements"]["pl_subject"] = serde_json::json!({ "animTimeSec": 3.0e38 });
+    let scene: SceneDoc = serde_json::from_value(manifest).unwrap();
+    let state = reconcile(&base, Diff::LoadScene { scene }).unwrap().0;
+    let time_at = |cut: &str, frame: u32| state_at(&state, cut, frame).unwrap().active_scene().unwrap().placements["pl_subject"].anim_time_sec.unwrap();
+    assert!((time_at("CUT-01", 4) - 0.5).abs() < 1e-6);
+    assert!((time_at("CUT-01", 2) - 0.4).abs() < 1e-6, "interpolates from the base 0.3, not the ignored 0.9");
+    assert!((0..3).all(|f| time_at("CUT-02", f).is_finite()), "far-apart finite samples do not overflow");
+    assert_eq!(time_at("CUT-02", 1), 0.0);
 }
 
 #[test]
@@ -525,6 +596,8 @@ fn set_cut_override_sets_clears_and_undoes() {
     assert!(matches!(reconcile(&s, set(Some(PlacementOverride::default()), CutAnchorMode::End, "pl_ghost")), Err(ReconcileError::UnknownPlacement(_))));
     let nan = PlacementOverride { transform: Some(Transform3D { pos: [f32::NAN, 0.0, 0.0], rot: [0.0; 3], scale: [1.0; 3] }), ..Default::default() };
     assert!(reconcile(&s, set(Some(nan), CutAnchorMode::End, "pl_subject")).is_err());
+    let nan_time = PlacementOverride { anim_time_sec: Some(f32::NAN), ..Default::default() };
+    assert!(reconcile(&s, set(Some(nan_time), CutAnchorMode::End, "pl_subject")).is_err());
     let bad_cut = Diff::SetCutOverride { cut_id: "NOPE".into(), anchor: CutAnchorMode::Start, placement_id: "pl_subject".into(), ovr: None };
     assert!(matches!(reconcile(&s, bad_cut), Err(ReconcileError::UnknownCut(_))));
 

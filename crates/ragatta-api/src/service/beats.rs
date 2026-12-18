@@ -1,7 +1,7 @@
 //! Timeline beats of a cut: list, upsert, remove. Edits are `Diff`s, so they are validated and undoable like everything else.
 
 use super::{ApiError, ApiResult, Service};
-use ragatta_core::{CutAnchorMode, CutBeat, CutDef, Diff, KnownBeat, SceneDoc};
+use ragatta_core::{AppState, CutAnchorMode, CutBeat, CutDef, Diff, KnownBeat, SceneDoc};
 use serde_json::{Value, json};
 
 pub(super) enum PathScope<'a> {
@@ -43,6 +43,29 @@ pub(super) fn path_warnings(scene: &SceneDoc, cut: &CutDef, scope: PathScope<'_>
         if !anchors.is_empty() {
             warnings.push(json!({"reason":"placementPathOverridesPosition","cutId":cut.id,"placementId":placement_id,"beatId":id,
                 "anchors":anchors,"startFrame":start,"endFrame":end,"message":"placement_path replaces the interpolated local position before group transforms."}));
+        }
+    }
+    warnings
+}
+
+/// Path warnings plus anchor clip samples that no longer apply because the selection at that anchor does not play.
+/// Samples are validated when set, but a later pose or library edit can freeze the selection.
+pub(super) fn cut_warnings(state: &AppState, scene: &SceneDoc, cut: &CutDef) -> Vec<Value> {
+    let mut warnings = path_warnings(scene, cut, PathScope::Cut);
+    for anchor in [CutAnchorMode::Start, CutAnchorMode::End] {
+        for (placement_id, o) in &cut.anchor(anchor).placements {
+            let Some(p) = o.anim_time_sec.and(scene.placements.get(placement_id)) else { continue };
+            let Some(asset) = state.library.get(&p.asset_id) else { continue };
+            let selection = o.pose_or_anim.as_ref().or(p.pose_or_anim.as_ref());
+            // Matches state_at: a one-frame cut is only its start anchor.
+            let message = if anchor == CutAnchorMode::End && cut.duration_frames <= 1 {
+                "anim_time_sec has no effect: a one-frame cut shows only its start anchor."
+            } else if !selection.is_some_and(|name| asset.plays_clip(name)) {
+                "anim_time_sec has no effect: the selection at this anchor is not a playing clip."
+            } else {
+                continue;
+            };
+            warnings.push(json!({"reason":"animSampleIgnored","cutId":cut.id,"placementId":placement_id,"anchor":anchor,"message":message}));
         }
     }
     warnings

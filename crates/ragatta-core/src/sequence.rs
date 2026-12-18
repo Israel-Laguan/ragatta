@@ -5,7 +5,9 @@
 //! (`t = frame / (N - 1)`; a one-frame cut is just the start anchor). Interpolation is linear: camera position, target, roll,
 //! focal length and sensor height, light intensity and color channels, and each placement's position, scale and Euler rotation. Visibility and pose switch from
 //! the start value to the end value at `t = 0.5`. A placement showing one of its asset's baked clips plays it: its `animTimeSec`
-//! becomes the requested time plus `frame / fps` of the scene.
+//! becomes the requested time plus `frame / fps` of the scene. When an anchor whose selection plays a clip sets its own
+//! `animTimeSec`, the clip time instead interpolates between the anchor samples (an omitted one falls back to the base time)
+//! and gets no frame offset. A sample on a non-playing selection, or on the end anchor of a one-frame cut, is ignored.
 //! Timeline beats (`beat.rs`) are applied last, so they act on the interpolated frame.
 //! shortcut: linear easing and component-wise Euler lerp (no shortest-arc), upgrade when a cut needs ease-in/out or a >180 degree turn.
 
@@ -33,7 +35,8 @@ fn camera_at(cut: &CutDef, t: f32) -> CameraDef {
     }
 }
 
-fn placement_at(base: &Placement, cut: &CutDef, t: f32) -> Placement {
+/// `samples`: the start and end anchor clip samples that apply (see `state_at`).
+fn placement_at(base: &Placement, cut: &CutDef, t: f32, samples: (Option<f32>, Option<f32>)) -> Placement {
     let (a, b) = (cut.start.placements.get(&base.id), cut.end.placements.get(&base.id));
     let transform = |o: Option<&crate::model::PlacementOverride>| o.and_then(|o| o.transform.clone()).unwrap_or_else(|| base.transform.clone());
     let (ta, tb) = (transform(a), transform(b));
@@ -41,11 +44,20 @@ fn placement_at(base: &Placement, cut: &CutDef, t: f32) -> Placement {
     let (va, pa) = pick(a).unwrap_or((None, None));
     let (vb, pb) = pick(b).unwrap_or((None, None));
     let late = t >= 0.5;
+    let anim_time_sec = if samples.0.is_some() || samples.1.is_some() {
+        let base_time = base.anim_time_sec.unwrap_or(0.0);
+        // f64: finite f32 samples far apart (e.g. -3e38 and 3e38) would overflow `b - a` in f32.
+        let (from, to) = (samples.0.unwrap_or(base_time) as f64, samples.1.unwrap_or(base_time) as f64);
+        Some((from + (to - from) * t as f64) as f32)
+    } else {
+        base.anim_time_sec
+    };
     let visible = if late { vb } else { va }.unwrap_or(base.visible);
     Placement {
         transform: Transform3D { pos: lerp3(ta.pos, tb.pos, t), rot: lerp3(ta.rot, tb.rot, t), scale: lerp3(ta.scale, tb.scale, t) },
         visible,
         pose_or_anim: if late { pb } else { pa }.or_else(|| base.pose_or_anim.clone()),
+        anim_time_sec,
         ..base.clone()
     }
 }
@@ -74,20 +86,26 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
     let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::NoActiveScene)?;
     let cut = cut.clone();
     let fps = scene.fps.max(1) as f32;
+    let library = &s.library;
+    let mut sampled = std::collections::HashSet::new();
     for p in scene.placements.values_mut() {
-        *p = placement_at(p, &cut, t);
+        // An anchor sample applies only where that anchor's selection (its override, else the base) plays a clip.
+        let sample = |o: Option<&crate::model::PlacementOverride>| {
+            let o = o?;
+            let selection = o.pose_or_anim.as_ref().or(p.pose_or_anim.as_ref())?;
+            o.anim_time_sec.filter(|_| library.get(&p.asset_id).is_some_and(|a| a.plays_clip(selection)))
+        };
+        let samples = (sample(cut.start.placements.get(&p.id)), if frames > 1 { sample(cut.end.placements.get(&p.id)) } else { None });
+        if samples.0.is_some() || samples.1.is_some() {
+            sampled.insert(p.id.clone());
+        }
+        *p = placement_at(p, &cut, t, samples);
     }
     // A placement showing a baked clip plays it through the cut: its clip time is the requested time plus the elapsed cut time.
-    let library = &s.library;
     for p in scene.placements.values_mut() {
         // A baked clip, or a pose on a clip without `sampleTimeSec` (T-051): both keep playing through the cut.
-        let is_clip = p.pose_or_anim.as_ref().is_some_and(|id| {
-            library.get(&p.asset_id).is_some_and(|a| match a.poses.get(id) {
-                Some(pose) => pose.source_clip.is_some() && pose.sample_time_sec.is_none(),
-                None => a.clips.contains(id),
-            })
-        });
-        if is_clip {
+        let is_clip = p.pose_or_anim.as_ref().is_some_and(|id| library.get(&p.asset_id).is_some_and(|a| a.plays_clip(id)));
+        if is_clip && !sampled.contains(&p.id) {
             p.anim_time_sec = Some(p.anim_time_sec.unwrap_or(0.0) + frame as f32 / fps);
         }
     }

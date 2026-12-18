@@ -83,6 +83,10 @@ fn cut_override_transforms_and_asset_slot_colours_are_validated() {
     c.end.placements.insert("pl_subject".into(), o);
     assert!(apply(&s, Diff::UpsertCut { cut: c }).is_err(), "non-finite override transform");
 
+    let mut c = s.active_scene().unwrap().cuts[0].clone();
+    c.start.placements.entry("pl_subject".into()).or_default().anim_time_sec = Some(f32::INFINITY);
+    assert!(apply(&s, Diff::UpsertCut { cut: c }).is_err(), "non-finite anchor animation sample");
+
     let mut a = s.library["ENV-BOX"].clone();
     a.material_slots.insert("Paint".into(), "#GG0000".into());
     assert!(apply(&s, Diff::ImportAsset { asset: a.clone() }).is_err(), "invalid # colour");

@@ -292,12 +292,18 @@ fn edit_placement(ui: &mut egui::Ui, p: &mut Placement, library: &std::collectio
             }
         });
     });
-    if p.pose_or_anim.as_ref().is_some_and(|id| asset.clips.contains(id)) {
+    if p.pose_or_anim.as_ref().is_some_and(|id| asset.plays_clip(id)) {
         ui.horizontal(|ui| {
             ui.label("Clip time (s)");
             let mut t = p.anim_time_sec.unwrap_or(0.0);
-            ui.add(egui::DragValue::new(&mut t).speed(0.01).range(0.0..=3600.0));
-            p.anim_time_sec = Some(t);
+            // Write only on an edit, so showing the field does not dirty a draft whose time is unset.
+            if ui
+                .add(egui::DragValue::new(&mut t).speed(0.01).range(-3600.0..=3600.0))
+                .on_hover_text("wraps modulo the clip length; negative seeks back")
+                .changed()
+            {
+                p.anim_time_sec = Some(t);
+            }
         });
     }
     ui.collapsing(format!("Material overrides ({}/{})", p.material_overrides.len(), asset.material_slots.len()), |ui| {
