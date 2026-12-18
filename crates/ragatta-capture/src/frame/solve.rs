@@ -29,7 +29,7 @@ pub enum Mode {
 /// Residual for a point behind the camera: large and constant, so it has no gradient and the solve cannot step out of it.
 /// `solve` therefore starts from a camera that sees every goal point (see `seed`).
 const BEHIND: f32 = 4.0;
-/// `seed` keeps goal points at least this far in front of the camera.
+/// When some goal point cannot be projected, `seed` moves the camera back until every goal point is this far in front.
 const MIN_DEPTH: f32 = 0.5;
 const MAX_PITCH: f32 = 1.5;
 
@@ -156,7 +156,8 @@ pub fn solve(cam: &CameraDef, w: u32, h: u32, goals: &[Goal], mode: Mode) -> Cam
     make(&x)
 }
 
-/// `cam` moved back along its view until every goal point is at least `MIN_DEPTH` in front of it.
+/// `cam` unchanged while every goal point projects (beyond the near plane); otherwise moved back along its view until every
+/// goal point is at least `MIN_DEPTH` in front, so the solve starts with a gradient.
 fn seed(cam: &CameraDef, goals: &[Goal]) -> CameraDef {
     let Some(f) = super::norm([0, 1, 2].map(|i| cam.target[i] - cam.pos[i])) else { return cam.clone() };
     let points = goals.iter().flat_map(|g| match *g {
@@ -164,7 +165,7 @@ fn seed(cam: &CameraDef, goals: &[Goal]) -> CameraDef {
         Goal::Torso { shoulders, hips, .. } => vec![shoulders, hips],
     });
     let nearest = points.map(|p| super::dot([0, 1, 2].map(|i| p[i] - cam.pos[i]), f)).fold(f32::MAX, f32::min);
-    if nearest >= MIN_DEPTH {
+    if nearest > super::NEAR_M {
         return cam.clone();
     }
     let back = [0, 1, 2].map(|i| f[i] * (nearest - MIN_DEPTH));
@@ -223,6 +224,15 @@ mod tests {
             let c = solve(&cam(), 160, 90, &[Goal::Point { world: behind, uv: [0.5, 0.5] }], mode);
             close(at(&c, behind), [0.5, 0.5]);
         }
+    }
+
+    #[test]
+    fn a_close_goal_in_front_does_not_move_the_camera_back() {
+        // 0.2 m in front: projectable, so Pan keeps the distance exactly as before.
+        let close_by = [0.1, 1.5, 4.8];
+        let c = solve(&cam(), 160, 90, &[Goal::Point { world: close_by, uv: [0.5, 0.5] }], Mode::Pan);
+        assert_eq!(c.pos[2], 5.0);
+        close(at(&c, close_by), [0.5, 0.5]);
     }
 
     #[test]

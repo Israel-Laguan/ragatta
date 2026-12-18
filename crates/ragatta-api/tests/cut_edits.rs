@@ -122,6 +122,15 @@ fn a_half_turn_in_a_rotated_group_stays_a_yaw() {
     let r = face(&svc, "partner", json!({"scope":"cut","cut_id":"wide","anchor":"end","point":[2.0,0.0,-9.0]})).unwrap();
     let rot = &r["transform"]["rot"];
     assert!(rot[0].as_f64().unwrap().abs() < 1e-4 && rot[2].as_f64().unwrap().abs() < 1e-4, "no pitch or roll components: {rot}");
+    // And the yaw itself: the world forward points at the target, and the local yaw is that heading less the group's 0.4.
+    let state = svc.bus.state();
+    let scene = state.active_scene().unwrap();
+    let local = scene.cuts[0].end.placements["partner"].transform.clone().unwrap();
+    let world = scene.groups["stage"].transform.compose(&local);
+    let want = (2.0 - world.pos[0]).atan2(-9.0 - world.pos[2]);
+    assert!((heading(&world, [0.0, 0.0, 1.0]) - want).abs() < 1e-4, "faces the target");
+    let wrap = |a: f32| (a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+    assert!(wrap(local.rot[1] - (want - 0.4)).abs() < 1e-4, "local yaw {} vs {}", local.rot[1], want - 0.4);
 }
 
 #[test]

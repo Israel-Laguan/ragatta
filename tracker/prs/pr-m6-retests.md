@@ -4,7 +4,7 @@ Merges the former m6-forest-retest (S-010) and m6-stress-retest (S-012) plans. B
 
 **Prerequisites.** Planned after m6-framing, m6-assets, [#14](https://github.com/Israel-Laguan/ragatta/pull/14), m6-cuts, m6-preview, m6-characters and m6-sockets.
 
-**Estimate.** 16–28 files and 600–950 changed lines, including regression tests, docs and tracker updates. See [sizing and completion rules](README.md#sizing-and-completion).
+**Estimate.** 16–28 files and 600–950 changed lines, including regression tests, docs and tracker updates. **Bundle if below 25 files**, with the next compatible planned item in dependency order. See [sizing and completion rules](README.md#sizing-and-completion).
 
 **Gates.** Check item status separately from branch merges.
 - S-010 stays blocked until F-021 through F-024, F-029 through F-034, T-046, T-070, B-012 and B-013 are all done.
