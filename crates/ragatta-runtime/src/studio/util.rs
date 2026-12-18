@@ -2,9 +2,10 @@
 
 use crate::RuntimeError;
 use crate::blob::sha256_hex;
+use bevy::camera::primitives::Aabb;
 use bevy::prelude::*;
 use ragatta_core::{AssetDef, BoneTarget, Placement, Vec3Arr};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// What a material slot is set to: a `#hex` colour, or a texture file used as base colour.
 #[derive(Clone)]
@@ -57,6 +58,24 @@ pub(super) fn mask_rgb(id: &str) -> [u8; 3] {
     let h = sha256_hex(id.as_bytes());
     let b = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap_or(0) | 0x40;
     [b(0), b(2), b(4)]
+}
+
+/// The first two ids whose mask colours are equal: their pixel counts would merge.
+pub(super) fn mask_collision<'a>(ids: impl IntoIterator<Item = &'a str>) -> Option<(&'a str, &'a str)> {
+    let mut seen = HashMap::new();
+    ids.into_iter().find_map(|id| seen.insert(mask_rgb(id), id).map(|other| (other, id)))
+}
+
+/// Highest world-space corner of the mesh bounds at or under `root`.
+pub(super) fn mesh_top(world: &World, root: Entity) -> Option<[f32; 3]> {
+    let corner =
+        |b: &Aabb, i: u32| b.center + b.half_extents * Vec3A::new([-1.0, 1.0][i as usize & 1], [-1.0, 1.0][i as usize >> 1 & 1], [-1.0, 1.0][i as usize >> 2]);
+    descendants(world, root)
+        .into_iter()
+        .filter_map(|e| Some((world.get::<Aabb>(e)?, world.get::<GlobalTransform>(e)?)))
+        .flat_map(|(b, g)| (0..8).map(move |i| g.transform_point(corner(b, i).into())))
+        .max_by(|a, b| a.y.total_cmp(&b.y))
+        .map(|p| p.to_array())
 }
 
 pub(super) fn mask_color(id: &str) -> Color {
@@ -131,6 +150,14 @@ mod tests {
         assert!(matches!(v["Hair"], SlotValue::Color(_)));
         assert!(matches!(v["Skin"], SlotValue::Texture(_)));
         assert_eq!(loaded, ["tmp/skin.png"]);
+    }
+
+    #[test]
+    fn colliding_mask_colours_are_found() {
+        let ids: Vec<String> = (0..5000).map(|i| format!("p{i}")).collect();
+        let (a, b) = mask_collision(ids.iter().map(String::as_str)).expect("a 21-bit colour collides within 5000 ids");
+        assert!(a != b && mask_rgb(a) == mask_rgb(b), "{a} {b}");
+        assert_eq!(mask_collision(["front", "hidden", "partial", "clear", "man"]), None);
     }
 
     #[test]

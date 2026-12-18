@@ -49,6 +49,9 @@ pub enum RuntimeError {
     /// The render thread stopped after it started (panic during a capture, or after `shutdown`).
     #[error("render thread exited: {0}")]
     EngineDied(String),
+    /// Two visible placements hash to the same semantic-mask colour, so their pixels cannot be told apart.
+    #[error("placements {0:?} and {1:?} share a semantic-mask colour; rename one of them")]
+    MaskCollision(String, String),
 }
 
 /// Something that can render `state` through its active Photo-Mode camera.

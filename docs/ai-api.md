@@ -127,15 +127,15 @@ Check `warnings` before treating a still as complete. Each dependency warning id
 
 ### Frame report
 
-`frame_report` renders the frame's semantic mask in memory (nothing is written, no scene state changes) and returns `{ cutId, frame, width, height, placements }` with one record per visible effective placement. Screen values are normalized viewport units, origin top-left; `bounds` is the placement's in-frame silhouette.
+`frame_report` renders the frame's semantic mask in memory (nothing is written, no scene state changes) and returns `{ cutId, frame, width, height, placements }` with one record per visible effective placement. Screen values are normalized viewport units, origin top-left; `bounds` is the placement's in-frame silhouette. Two visible placements whose IDs hash to the same mask colour fail the report with a 400 naming both; rename one.
 
 | Field | Meaning |
 |---|---|
 | `visible`, `visibleFraction` | `visible` is true when any pixel survives occlusion. `visibleFraction` is surviving pixels over the placement's in-frame silhouette rendered alone: 0 fully hidden, 1 clear. |
 | `screen`, `bounds`, `height` | Bounds centre `[u, v]`; `{left, top, right, bottom}`; bounds height as a fraction of the image. |
 | `landmarks` | `head`, `neck`, `hand.L`, `hand.R`, each `{ world, screen }` from the evaluated pose. `screen` can lie outside 0..1. Rigs name nodes through the asset's `boneMap`; an unmapped canonical name is used as the node name. |
-| `headTopMargin`, `headClipped` | The head landmark's normalized `v` (distance from the top edge); `headClipped` is true below `0.04` (S-013). |
-| `torsoHeightFraction` | Projected distance from the shoulder midpoint (`upper_arm.L/R`) to the hip midpoint (`thigh.L/R`) over image height. |
+| `headTopMargin`, `headClipped`, `headTopSource` | The head top's normalized `v` (distance from the top edge); `headClipped` is true below `0.04` (S-013). The head top is the `head` bone plus 0.2 m world-up (`bone`), or the top of the meshes under the head node when that is higher (`mesh`). |
+| `torsoHeightFraction` | Projected distance from the shoulder midpoint (`upper_arm.L/R`, else `chest`, else `neck`) to the hip midpoint (`thigh.L/R`, else `pelvis`, else `spine`) over image height. |
 | `unavailable` | Reason for every `null` above: `noInFrameSilhouette`, `noSkeleton` (box, room or placeholder), `missingBone` or `behindCamera`. |
 
 ### Local session synchronization check

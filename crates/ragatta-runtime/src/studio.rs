@@ -22,7 +22,7 @@ use bevy::{
     window::ExitCondition,
     world_serialization::WorldAssetRoot,
 };
-use ragatta_capture::frame::{LANDMARKS, PlacementObservation};
+use ragatta_capture::frame::{HEAD_TOP, LANDMARKS, PlacementObservation};
 use ragatta_core::{AppState, AssetDef, BoneTag, Placement, RenderPassMode, SceneDoc, Vec3Arr};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -37,7 +37,7 @@ mod util;
 
 use gltf_apply::PendingGltf;
 pub use gltf_apply::apply_ready_gltfs;
-use util::{box_color, hex_color, mask_color, mask_rgb, resolve_bones, slot_values};
+use util::{box_color, hex_color, mask_collision, mask_color, mask_rgb, resolve_bones, slot_values};
 
 const MAX_LOAD_FRAMES: u32 = 2000;
 // S-004: the first two frames compile pipelines; one settle frame is byte-identical on every cut tested. 0 renders an empty frame.
@@ -159,20 +159,31 @@ impl Studio {
         Ok(CaptureResult { path: req.out_path.clone(), width: req.width, height: req.height, pass: req.pass, sha256: sha256_hex(&png) })
     }
 
-    /// T-060: renders the mask pass of every visible placement, and again for each alone (its silhouette, un-occluded),
-    /// and reads the evaluated landmark bones from the full render. `visible_px / silhouette_px` is the visible fraction.
-    /// shortcut: N+1 mask renders; share one render with a depth-sorted mask if crowds make this slow.
+    /// T-060: renders the mask pass of every visible placement, and alone (its un-occluded silhouette) each one that is hidden or
+    /// has another colour within 1 px of its visible bounds. Landmark bones come from the full render. Visible fraction: visible / silhouette px.
+    /// shortcut: a silhouette broken into pieces (thin parts) could be occluded away from its visible bounds and read as clear;
+    /// render every placement alone if that shows up.
     pub fn observe(&mut self, state: &AppState, width: u32, height: u32) -> Result<Vec<PlacementObservation>, RuntimeError> {
+        let placements: Vec<_> = state.effective_placements().into_iter().filter(|p| p.visible).collect();
+        if let Some((a, b)) = mask_collision(placements.iter().map(|p| p.id.as_str())) {
+            return Err(RuntimeError::MaskCollision(a.into(), b.into()));
+        }
         let req = CaptureRequest { width, height, pass: RenderPassMode::SemanticMask, out_path: Default::default() };
         let all = tally(&self.render(state, &req)?)?;
         let mut landmarks = self.landmarks();
         let mut out = Vec::new();
-        for p in state.effective_placements().into_iter().filter(|p| p.visible) {
+        for p in placements {
             let rgb = mask_rgb(&p.id);
-            self.only = Some(p.id.clone());
-            let alone = self.render(state, &req).and_then(|png| tally(&png));
-            self.only = None;
-            let (silhouette_px, bounds) = alone?.get(&rgb).map_or((0, None), |&(n, b)| (n, Some(b)));
+            let touches = |b: [u32; 4], o: [u32; 4]| o[0] <= b[2] && b[0] <= o[2] && o[1] <= b[3] && b[1] <= o[3];
+            let (silhouette_px, bounds) = match all.get(&rgb) {
+                Some(&(n, b)) if !all.iter().any(|(c, &(_, o))| *c != rgb && touches(b, o)) => (n, Some(b)),
+                _ => {
+                    self.only = Some(p.id.clone());
+                    let alone = self.render(state, &req).and_then(|png| tally(&png));
+                    self.only = None;
+                    alone?.get(&rgb).map_or((0, None), |&(n, b)| (n, Some(b)))
+                }
+            };
             let visible_px = all.get(&rgb).map_or(0, |t| t.0);
             out.push(PlacementObservation { landmarks: landmarks.remove(&p.id), id: p.id, visible_px, silhouette_px, bounds });
         }
@@ -187,11 +198,15 @@ impl Studio {
             .into_iter()
             .map(|(root, id, nodes)| {
                 let all = util::descendants(world, root);
-                let found = nodes.into_iter().map(|(bone, node)| {
-                    let at = all.iter().find(|&&e| world.get::<Name>(e).is_some_and(|n| n.as_str() == node));
-                    (bone.to_string(), at.and_then(|&e| world.get::<GlobalTransform>(e)).map(|g| g.translation().to_array()))
-                });
-                (id, found.collect())
+                let mut found = Landmarks::new();
+                for (bone, node) in nodes {
+                    let at = all.iter().copied().find(|&e| world.get::<Name>(e).is_some_and(|n| n.as_str() == node));
+                    found.insert(bone.to_string(), at.and_then(|e| world.get::<GlobalTransform>(e)).map(|g| g.translation().to_array()));
+                    if let Some(top) = at.filter(|_| bone == "head").and_then(|e| util::mesh_top(world, e)) {
+                        found.insert(HEAD_TOP.into(), Some(top));
+                    }
+                }
+                (id, found)
             })
             .collect()
     }

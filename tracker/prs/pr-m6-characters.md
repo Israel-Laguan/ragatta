@@ -9,3 +9,5 @@ After m6-poses and m6-sockets, before S-012. Estimate 30–45 files and
    using the `rebind_skinned_mesh` + `SkinnedMeshInverseBindposes` validation pattern in `crates/ragatta-runtime/tests/modular_skinning.rs` (plus Option A single-glTF visibility fast path), preferring clean Y-up T-pose rigs over `-90°` `Rig` parent rigs (`SUIT`). Verify skin compatibility, independent swaps, sockets and reload via MCP. Require author, source, version and license evidence for each mesh and texture. Reject unknown terms.
 
 Require demonstrated support for both tasks before the stress retest.
+
+From m6-preview (T-060): the closed-loop `headClipped == false` and torso checks can read `frame_report` (`headClipped`, `headTopMargin`, `torsoHeightFraction`) instead of the spike script. Rig profiles must map `head`, `neck`, `hand.L/R`, `upper_arm.L/R` and `thigh.L/R` in `boneMap`, or those values report `missingBone` (`chest`/`neck` and `pelvis`/`spine` are torso fallbacks).

@@ -422,7 +422,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Read-only frame report for cut_id at anchor (start by default, or end) or frame (width, height default to the scene's). Returns {cutId, frame, width, height, placements:[{id, visible, screen:[u,v], bounds:{left,top,right,bottom}, height, visibleFraction, landmarks:{head,neck,hand.L,hand.R:{world,screen}}, headClipped, headTopMargin, torsoHeightFraction, unavailable}]} in normalized viewport units, origin top-left. Unavailable values are null with the reason in `unavailable`."
+        description = "Read-only frame report for cut_id at anchor (start by default, or end) or frame (width, height default to the scene's). Returns {cutId, frame, width, height, placements:[{id, visible, screen:[u,v], bounds:{left,top,right,bottom}, height, visibleFraction, landmarks:{head,neck,hand.L,hand.R:{world,screen}}, headClipped, headTopMargin, headTopSource, torsoHeightFraction, unavailable}]} in normalized viewport units, origin top-left. Unavailable values are null with the reason in `unavailable`."
     )]
     async fn frame_report(&self, Parameters(r): Parameters<FrameReportReq>) -> Result<CallToolResult, ErrorData> {
         self.blocking(move |s| s.frame_report(r)).await

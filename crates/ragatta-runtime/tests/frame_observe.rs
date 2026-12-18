@@ -59,6 +59,13 @@ fn observation_reports_occlusion_silhouettes_and_bones() {
     assert_eq!(before, shot("b.png"), "capture hash is unchanged after an observation");
     let again = engine.observe(state(&boxes, Some(2.5)), 320, 240).expect("observe");
     let bad_size = engine.observe(state(&boxes, None), 8, 8);
+    // `clear` skips its solo render; rendering it truly alone must give the same silhouette.
+    let solo = engine.observe(state(&boxes[3..], None), 320, 240).expect("observe");
+    // Straight down (Bevy's look_to fallback): `project` lands the box's top centre inside its rendered silhouette.
+    let mut down = state(&[("off", [0.0, 0.0, -1.5], 1.0)], None);
+    (down.active_camera.pos, down.active_camera.target) = ([0.0, 8.0, 0.0], [0.0, 0.0, 0.0]);
+    let cam = down.active_camera.clone();
+    let below = engine.observe(down, 320, 240).expect("observe");
     engine.shutdown();
     assert_eq!(obs, again, "observation is deterministic");
     assert!(matches!(bad_size, Err(RuntimeError::InvalidSize(8, 8))));
@@ -78,5 +85,9 @@ fn observation_reports_occlusion_silhouettes_and_bones() {
     let man = get("man").landmarks.as_ref().expect("a glTF placement reports landmarks");
     assert_eq!(man["head"], None, "head names no node");
     let neck = man["neck"].expect("neck is mapped");
+    assert_eq!((solo[0].silhouette_px, solo[0].bounds), (get("clear").silhouette_px, get("clear").bounds));
+    let [x0, y0, x1, y1] = below[0].bounds.expect("box seen from above").map(|n| n as f32);
+    let [u, v] = ragatta_capture::frame::project(&cam, 320, 240, [0.0, 1.0, -1.5]).unwrap().map(|n| n * 320.0);
+    assert!(x0 < u && u < x1 && y0 < v * 0.75 && v * 0.75 < y1, "({u}, {}) outside {:?}", v * 0.75, below[0].bounds);
     assert!((neck[0] - 2.5).abs() < 1.0 && neck[1] > 0.8 && neck[1] < 2.2, "neck {neck:?} sits above the placement");
 }

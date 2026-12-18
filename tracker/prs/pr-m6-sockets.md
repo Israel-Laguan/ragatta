@@ -15,3 +15,5 @@ Extend the core placement model, runtime bone evaluation and MCP tools using cal
 Verify prop alignment against reported hand coordinates and target direction across two frames. Cover missing joints, cycles, unreachable targets and undo. Require working bone transforms first. Exclude full-body motion synthesis.
 
 Check hand attachment separately under body rotation, pose overrides and clip playback. Verify head and neck lookAt and limb aimAt for point and moving bone targets with body facing unchanged.
+
+**From m6-preview (T-060):** the runtime already evaluates bone world positions: `Placed` and `Studio::landmarks` in `crates/ragatta-runtime/src/studio.rs` resolve canonical names through the asset's `boneMap` (unmapped names are used as node names) and read `GlobalTransform`. Extend that lookup for sockets rather than adding a second one. `ragatta_capture::frame::project` gives world-to-screen for lookAt/aimAt checks. "Reported hand coordinates" means `frame_report` `landmarks["hand.L"/"hand.R"].world`, so verify prop alignment against it.

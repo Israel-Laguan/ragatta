@@ -6,10 +6,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
-/// Canonical bones the renderer reports: the four named by the report, plus the shoulder and hip joints that define torso height.
-pub const LANDMARKS: [&str; 8] = ["head", "neck", "hand.L", "hand.R", "upper_arm.L", "upper_arm.R", "thigh.L", "thigh.R"];
-/// S-013: the head counts as clipped when its landmark is closer than this to the top edge (fraction of image height).
+/// Canonical bones the renderer reports: the four named by the report, the shoulder and hip joints that define torso height,
+/// and `chest`, `pelvis`, `spine` as the torso fallback for rigs without arm or leg joints.
+pub const LANDMARKS: [&str; 11] = ["head", "neck", "hand.L", "hand.R", "upper_arm.L", "upper_arm.R", "thigh.L", "thigh.R", "chest", "pelvis", "spine"];
+/// Extra landmark key: the top of the meshes parented under the head node, when the rig has any.
+pub const HEAD_TOP: &str = "head.top";
+/// S-013: the head counts as clipped when its top is closer than this to the top edge (fraction of image height).
 const HEAD_CLIP_MARGIN: f32 = 0.04;
+/// Head top above the head bone (skull base) when no head mesh is found. shortcut: world +Y for an upright adult; scale with the rig if children get framed.
+const HEAD_TOP_OFFSET_M: f32 = 0.2;
 const NEAR_M: f32 = 0.05;
 
 /// What the renderer saw for one visible placement. Pixel counts come from the semantic-mask pass.
@@ -36,16 +41,19 @@ fn dot(a: V3, b: V3) -> f32 {
 fn cross(a: V3, b: V3) -> V3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
-fn norm(a: V3) -> V3 {
-    let l = dot(a, a).sqrt().max(1e-9);
-    [a[0] / l, a[1] / l, a[2] / l]
+/// glam's `try_normalize`.
+fn norm(a: V3) -> Option<V3> {
+    let r = 1.0 / dot(a, a).sqrt();
+    (r.is_finite() && r > 0.0).then(|| a.map(|x| x * r))
 }
 
 /// Projects a world point through the capture camera (same look-at, roll, FOV and aspect as the renderer).
-/// `None` when the point is behind the near plane. shortcut: a camera looking straight up or down has no defined roll origin; the renderer's fallback is not mirrored.
+/// `None` when the point is behind the near plane.
 pub fn project(cam: &CameraDef, width: u32, height: u32, p: V3) -> Option<[f32; 2]> {
-    let f = norm(sub(cam.target, cam.pos));
-    let right = norm(cross(f, [0.0, 1.0, 0.0]));
+    // Bevy's `Transform::look_to`: forward -Z when target == pos; looking straight up or down, right is
+    // `Vec3::Y.any_orthonormal_vector()`, which is -Z.
+    let f = norm(sub(cam.target, cam.pos)).unwrap_or([0.0, 0.0, -1.0]);
+    let right = norm(cross(f, [0.0, 1.0, 0.0])).unwrap_or([0.0, 0.0, -1.0]);
     let up = cross(right, f);
     let (s, c) = (-cam.roll_deg.to_radians()).sin_cos();
     let (right, up) = ([0, 1, 2].map(|i| c * right[i] + s * up[i]), [0, 1, 2].map(|i| -s * right[i] + c * up[i]));
@@ -107,17 +115,26 @@ fn record(cam: &CameraDef, width: u32, height: u32, o: &PlacementObservation) ->
         landmarks.insert(name.into(), entry);
     }
 
-    let (head_top_margin, head_clipped) = match screen_of("head") {
-        Ok([_, v]) => (json!(r4(v)), json!(v < HEAD_CLIP_MARGIN)),
-        Err(reason) => (gone("headTopMargin", reason), gone("headClipped", reason)),
+    // Head top: the higher of the head meshes' top and the bone plus a fixed offset (never more optimistic than the bone estimate).
+    let bone_top = world("head").map(|h| [h[0], h[1] + HEAD_TOP_OFFSET_M, h[2]]);
+    let (top, source) = match (world(HEAD_TOP), bone_top) {
+        (Ok(mesh), Ok(bone)) if mesh[1] > bone[1] => (Ok(mesh), "mesh"),
+        (_, bone) => (bone, "bone"),
+    };
+    let (head_top_margin, head_clipped, head_top_source) = match top.and_then(|p| project(cam, width, height, p).ok_or("behindCamera")) {
+        Ok([_, v]) => (json!(r4(v)), json!(v < HEAD_CLIP_MARGIN), json!(source)),
+        Err(reason) => (gone("headTopMargin", reason), gone("headClipped", reason), gone("headTopSource", reason)),
     };
 
-    // Torso: projected shoulder midpoint to hip midpoint, in pixels, over image height.
+    // Torso: projected shoulder midpoint to hip midpoint, in pixels, over image height. Rigs without arm or leg joints fall back
+    // to chest (else neck) and pelvis (else spine); the reason stays the primary pair's.
     let mid = |a: &str, b: &str| -> Result<[f32; 2], &'static str> {
         let (a, b) = (world(a)?, world(b)?);
         project(cam, width, height, [0, 1, 2].map(|i| (a[i] + b[i]) / 2.0)).ok_or("behindCamera")
     };
-    let torso = match (mid("upper_arm.L", "upper_arm.R"), mid("thigh.L", "thigh.R")) {
+    let shoulders = mid("upper_arm.L", "upper_arm.R").or_else(|e| screen_of("chest").or_else(|_| screen_of("neck")).map_err(|_| e));
+    let hips = mid("thigh.L", "thigh.R").or_else(|e| screen_of("pelvis").or_else(|_| screen_of("spine")).map_err(|_| e));
+    let torso = match (shoulders, hips) {
         (Ok(s), Ok(h)) => json!(r4(((s[0] - h[0]) * wf).hypot((s[1] - h[1]) * hf) / hf)),
         (Err(reason), _) | (_, Err(reason)) => gone("torsoHeightFraction", reason),
     };
@@ -132,6 +149,7 @@ fn record(cam: &CameraDef, width: u32, height: u32, o: &PlacementObservation) ->
         "landmarks": landmarks,
         "headClipped": head_clipped,
         "headTopMargin": head_top_margin,
+        "headTopSource": head_top_source,
         "torsoHeightFraction": torso,
         "unavailable": why,
     })
@@ -180,7 +198,10 @@ fn line(img: &mut image::RgbaImage, (x0, y0): (i64, i64), (x1, y1): (i64, i64), 
     }
 }
 
+/// Draws `s` from `(x, y)`, shifted left and up as far as needed to keep it inside the image (a label wider than the image is cut).
 fn text(img: &mut image::RgbaImage, (x, y): (i64, i64), s: &str, scale: i64, c: [u8; 4]) {
+    let (w, h) = (img.width() as i64, img.height() as i64);
+    let (x, y) = (x.min(w - (s.chars().count() as i64 * 4 - 1) * scale).max(0), y.min(h - 5 * scale).max(0));
     for (n, ch) in s.chars().enumerate() {
         let glyph = GLYPH_CHARS.find(ch.to_ascii_uppercase()).map(|i| GLYPHS[i]);
         for row in 0..5 {

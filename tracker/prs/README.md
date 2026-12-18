@@ -22,6 +22,7 @@ A plan file (items, order, file estimate) lives here only while its PR is planne
 | [#13](https://github.com/Israel-Laguan/ragatta/pull/13) | m6-ai-api | F-023, B-012 | merged 2026-12-17 |
 | [#14](https://github.com/Israel-Laguan/ragatta/pull/14) | m6-capture | F-024, F-031, T-046, B-013, B-020 | merged 2026-12-17. 25 files, 1,016 changed lines (+905 / −111), 16 over the 1,000-line cap after final review fixes. |
 | [#15](https://github.com/Israel-Laguan/ragatta/pull/15) | m6-assets | F-032, F-030 | merged 2026-12-17. 33 files, 1,935 changed lines (+1,785 / −150); owner-authorized single-PR size waiver. |
+| [#16](https://github.com/Israel-Laguan/ragatta/pull/16) | m6-cuts | F-029, F-034 | merged 2026-12-18. 27 files, 1,176 changed lines (+1,066 / −110); owner-authorized line-cap waiver. |
 
 ## Planned PRs
 
@@ -29,9 +30,8 @@ Estimates include tests, docs and mechanical changes. Each row owns its listed i
 
 | Plan | Branch | Items in order | Dependencies and estimates |
 |---|---|---|---|
-| [Plan](pr-m6-cuts.md) | m6-cuts | F-029, F-034 | Planned after #14. Opened as [#16](https://github.com/Israel-Laguan/ragatta/pull/16); measured size and the owner line-cap waiver are recorded in the plan. |
-| [Plan](pr-m6-preview.md) | m6-preview | T-060, T-064 | Planned after m6-assets and #14. 15–23 files, 500–750 lines. Bundle before opening. |
-| [Plan](pr-m6-framing.md) | m6-framing | F-033, T-056, T-058 | Planned after m6-cuts, m6-preview. 19–28 files, 650–900 lines. Bundle if below 25 files. |
+| [Plan](pr-m6-preview.md) | m6-preview | T-060, T-064 | In progress on branch m6-preview: T-060 and T-064 done and hardened. Recheck size before opening. |
+| [Plan](pr-m6-framing.md) | m6-framing | F-033, T-056, T-058 | Planned after m6-cuts (merged, #16) and m6-preview. 19–28 files, 650–900 lines. Bundle if below 25 files. |
 | [Plan](pr-m6-poses.md) | m6-poses | T-059, T-065, T-063 | Planned after m6-assets, m6-authoring. 18–27 files, 600–850 lines. Bundle if below 25 files. |
 | [Plan](pr-m6-sockets.md) | m6-sockets | T-057, T-062 | Planned after m6-poses, m6-preview. 19–28 files, 700–950 lines. Bundle if below 25 files. |
 | [Plan](pr-m6-fx.md) | m6-fx | T-066, B-021, B-015 (conditional) | Planned after m6-sockets. 16–24 files, 550–850 lines. Bundle before opening. |

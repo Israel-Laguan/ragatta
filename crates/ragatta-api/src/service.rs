@@ -51,7 +51,7 @@ impl From<DispatchError> for ApiError {
 impl From<RuntimeError> for ApiError {
     fn from(e: RuntimeError) -> Self {
         let status = match e {
-            RuntimeError::UnsupportedPass(_) | RuntimeError::InvalidSize(..) | RuntimeError::NoActiveScene => 400,
+            RuntimeError::UnsupportedPass(_) | RuntimeError::InvalidSize(..) | RuntimeError::NoActiveScene | RuntimeError::MaskCollision(..) => 400,
             _ => 500,
         };
         Self::new(status, "capture", e.to_string())
