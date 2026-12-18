@@ -91,7 +91,7 @@ fn group_diffs(scene: &SceneDoc, sel: &[Sel], id: &str) -> Vec<Diff> {
         let w = scene.world_transform(&p.id).unwrap_or_default().pos;
         (0..3).for_each(|i| pos[i] += w[i] / n);
     }
-    let group = GroupDef { id: id.into(), name: id.into(), transform: Transform3D { pos, ..Default::default() }, visible: true };
+    let group = GroupDef { id: id.into(), name: id.into(), transform: Transform3D { pos, ..Default::default() }, visible: true, pose_variation: None };
     let mut diffs = vec![Diff::UpsertGroup { scene_id: scene.id.clone(), group }];
     diffs.extend(members.iter().map(|p| Diff::SetPlacementGroup { scene_id: scene.id.clone(), placement_id: p.id.clone(), group_id: Some(id.into()) }));
     diffs

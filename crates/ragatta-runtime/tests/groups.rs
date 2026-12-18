@@ -19,7 +19,10 @@ fn scene(local: [f32; 3], group_at: Option<[f32; 3]>) -> AppState {
     (p.transform.pos, p.transform.scale) = (local, [0.6, 0.8, 0.6]);
     if let Some(pos) = group_at {
         p.group = Some("g".into());
-        scene.groups.insert("g".into(), GroupDef { id: "g".into(), name: "g".into(), transform: Transform3D { pos, ..Default::default() }, visible: true });
+        scene.groups.insert(
+            "g".into(),
+            GroupDef { id: "g".into(), name: "g".into(), transform: Transform3D { pos, ..Default::default() }, visible: true, pose_variation: None },
+        );
     }
     scene.placements.insert("pl_box".into(), p);
     reconcile(&state, Diff::LoadScene { scene }).unwrap().0

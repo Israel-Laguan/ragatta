@@ -1,0 +1,177 @@
+//! Scene-local poses (T-065) and seeded standing variation (T-063).
+//! A scene's `poseOverrides` shadow library poses of the same id, so pose edits travel with the session file and never touch
+//! the library. A `poseVariation` on a placement or group adds deterministic per-joint Euler offsets on top of whatever the
+//! placement shows (a pose, a clip, or the rest pose); clip sample times are not touched.
+
+use crate::diff::{ReconcileError, SideEffect};
+use crate::model::{AppState, AssetDef, AssetId, NamedPose, Placement, SceneDoc, Vec3Arr};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Largest allowed `maxDeg`: a bigger offset would wrap past a half turn.
+pub const MAX_VARIATION_DEG: f32 = 180.0;
+
+/// Seeded random offsets for some joints: each listed joint gets an independent signed offset in `-maxDeg..=maxDeg` on each
+/// local axis, drawn from `seed` and the placement's id (so reordering a crowd keeps every placement's result).
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PoseVariation {
+    pub seed: u64,
+    /// Degrees, in `0..=180`.
+    pub max_deg: f32,
+    /// Canonical bone names (mapped through each asset's `boneMap`); a joint a rig does not have is skipped.
+    pub joints: Vec<String>,
+}
+
+impl PoseVariation {
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.max_deg.is_finite() || !(0.0..=MAX_VARIATION_DEG).contains(&self.max_deg) {
+            return Err(format!("poseVariation: maxDeg must be finite and in 0..={MAX_VARIATION_DEG}"));
+        }
+        if self.joints.iter().any(|j| j.trim().is_empty()) {
+            return Err("poseVariation: joint names must not be empty".into());
+        }
+        Ok(())
+    }
+
+    /// Joint -> Euler XYZ degrees for `placement_id`. `layer` keeps a group's and a placement's offsets independent when they
+    /// share a seed.
+    pub fn offsets(&self, layer: &str, placement_id: &str) -> BTreeMap<String, Vec3Arr> {
+        self.joints.iter().map(|j| (j.clone(), std::array::from_fn(|axis| unit(self.seed, [layer, placement_id, j], axis as u64) * self.max_deg))).collect()
+    }
+}
+
+/// A stable value in `-1..1` (std's hashers may change between Rust releases; a saved scene must render the same later).
+fn unit(seed: u64, parts: [&str; 3], axis: u64) -> f32 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325; // FNV-1a
+    for b in parts.iter().flat_map(|p| p.bytes().chain([0])) {
+        h = (h ^ b as u64).wrapping_mul(0x0100_0000_01b3);
+    }
+    let mut z = h ^ seed.rotate_left(29) ^ axis.wrapping_mul(0x9e37_79b9_7f4a_7c15); // splitmix64 finalizer
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^= z >> 31;
+    (z >> 40) as f32 / (1u64 << 23) as f32 - 1.0
+}
+
+impl SceneDoc {
+    /// Pose `id` of `asset`: this scene's override, else the library's.
+    pub fn pose<'a>(&'a self, asset: &'a AssetDef, id: &str) -> Option<&'a NamedPose> {
+        self.pose_overrides.get(&asset.id).and_then(|m| m.get(id)).or_else(|| asset.poses.get(id))
+    }
+
+    /// `AssetDef::plays_clip` with this scene's pose overrides.
+    pub fn plays_clip(&self, asset: &AssetDef, selection: &str) -> bool {
+        asset.plays_clip_with(self.pose(asset, selection), selection)
+    }
+
+    /// Pose ids a placement of `asset` can select: library and scene poses, then clips.
+    pub fn pose_ids<'a>(&'a self, asset: &'a AssetDef) -> impl Iterator<Item = &'a String> {
+        let scene = self.pose_overrides.get(&asset.id).into_iter().flat_map(|m| m.keys()).filter(|id| !asset.poses.contains_key(*id));
+        asset.poses.keys().chain(scene).chain(&asset.clips)
+    }
+
+    /// Canonical joint -> summed offsets of `p`'s group variation and its own.
+    pub fn pose_variation(&self, p: &Placement) -> BTreeMap<String, Vec3Arr> {
+        let group = p.group.as_ref().and_then(|g| self.groups.get(g)).and_then(|g| g.pose_variation.as_ref()).map(|v| v.offsets("group", &p.id));
+        let own = p.pose_variation.as_ref().map(|v| v.offsets("placement", &p.id));
+        let mut out = BTreeMap::new();
+        for (joint, r) in group.into_iter().chain(own).flatten() {
+            let e: &mut Vec3Arr = out.entry(joint).or_default();
+            (0..3).for_each(|i| e[i] += r[i]);
+        }
+        out
+    }
+}
+
+pub(crate) fn validate_variation(v: Option<&PoseVariation>) -> Result<(), ReconcileError> {
+    v.map_or(Ok(()), |v| v.validate().map_err(ReconcileError::Invalid))
+}
+
+/// Checks a scene pose against its asset the way a library pose is checked (finite values, rig conflicts, clip membership).
+fn check_pose(asset: &AssetDef, pose: &NamedPose) -> Result<(), ReconcileError> {
+    let finite = pose.root_offset.iter().chain(pose.bone_overrides.values().flatten()).chain(pose.sample_time_sec.iter()).all(|v| v.is_finite());
+    if !finite {
+        return Err(ReconcileError::Invalid(format!("pose `{}`: non-finite value", pose.id)));
+    }
+    let mut probe = AssetDef { poses: BTreeMap::new(), ..asset.clone() };
+    probe.poses.insert(pose.id.clone(), pose.clone());
+    probe.validate_rigging().map_err(ReconcileError::Invalid)
+}
+
+/// Every scene pose of a known asset must pass `check_pose`; poses of a missing asset are kept (the asset may come back).
+pub(crate) fn validate_scene_poses(scene: &SceneDoc, library: &BTreeMap<AssetId, AssetDef>) -> Result<(), ReconcileError> {
+    for (asset_id, poses) in &scene.pose_overrides {
+        if let Some(asset) = library.get(asset_id) {
+            check_poses(asset, poses)?;
+        }
+    }
+    Ok(())
+}
+
+/// `Diff::ImportAsset`: scene poses kept for this asset id must still fit the incoming asset (its clips and rig), or a
+/// saved scene would stop loading.
+pub(crate) fn validate_import(s: &AppState, asset: &AssetDef) -> Result<(), ReconcileError> {
+    s.scenes.values().filter_map(|scene| scene.pose_overrides.get(&asset.id)).try_for_each(|poses| check_poses(asset, poses))
+}
+
+fn check_poses(asset: &AssetDef, poses: &BTreeMap<String, NamedPose>) -> Result<(), ReconcileError> {
+    for (id, pose) in poses {
+        if *id != pose.id {
+            return Err(ReconcileError::Invalid(format!("poseOverrides `{}`: key `{id}` differs from pose id `{}`", asset.id, pose.id)));
+        }
+        check_pose(asset, pose)?;
+    }
+    Ok(())
+}
+
+/// `Diff::UpsertPose`: the pose lands in the active scene; the library is never written.
+pub(crate) fn upsert(s: &mut AppState, asset_id: AssetId, pose: NamedPose) -> Result<Vec<SideEffect>, ReconcileError> {
+    let asset = s.library.get(&asset_id).ok_or_else(|| ReconcileError::UnknownAsset(asset_id.clone()))?;
+    check_pose(asset, &pose)?;
+    let scene_id = s.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;
+    let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::NoActiveScene)?;
+    scene.pose_overrides.entry(asset_id).or_default().insert(pose.id.clone(), pose);
+    Ok(vec![SideEffect::RebuildProjection])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(seed: u64, joints: &[&str]) -> PoseVariation {
+        PoseVariation { seed, max_deg: 10.0, joints: joints.iter().map(|j| j.to_string()).collect() }
+    }
+
+    #[test]
+    fn offsets_are_repeatable_bounded_and_vary_by_id_seed_and_layer() {
+        let a = v(7, &["head", "neck"]);
+        let one = a.offsets("placement", "p1");
+        assert_eq!(one, a.offsets("placement", "p1"));
+        assert_ne!(one, a.offsets("placement", "p2"));
+        assert_ne!(one, v(8, &["head", "neck"]).offsets("placement", "p1"));
+        assert_ne!(one, a.offsets("group", "p1"));
+        assert!(one.values().flatten().all(|d| d.abs() <= 10.0));
+        // Axes are independent draws.
+        assert!(one.values().all(|r| r[0] != r[1] && r[1] != r[2]));
+    }
+
+    #[test]
+    fn offsets_spread_over_the_whole_range() {
+        let a = PoseVariation { seed: 1, max_deg: 1.0, joints: vec!["head".into()] };
+        let draws: Vec<f32> = (0..400).flat_map(|i| a.offsets("placement", &format!("p{i}"))["head"]).collect();
+        let neg = draws.iter().filter(|d| **d < 0.0).count();
+        assert!((500..700).contains(&neg), "signs are balanced: {neg}/1200 negative");
+        assert!(draws.iter().any(|d| *d > 0.9) && draws.iter().any(|d| *d < -0.9));
+    }
+
+    #[test]
+    fn validation_rejects_bad_ranges_and_names() {
+        assert!(v(1, &["head"]).validate().is_ok());
+        assert!(PoseVariation { max_deg: f32::NAN, ..v(1, &["head"]) }.validate().is_err());
+        assert!(PoseVariation { max_deg: 181.0, ..v(1, &["head"]) }.validate().is_err());
+        assert!(PoseVariation { max_deg: -1.0, ..v(1, &["head"]) }.validate().is_err());
+        assert!(v(1, &[" "]).validate().is_err());
+    }
+}

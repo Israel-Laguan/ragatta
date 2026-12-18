@@ -59,3 +59,54 @@ fn a_pose_on_a_clip_layers_its_bones_and_freezes_only_with_a_sample_time() {
     assert_ne!(play_a, play_b, "without sampleTimeSec the clip keeps playing under the override");
     assert_eq!(play_a, head_a, "same time and same overrides: playing and frozen agree");
 }
+
+/// T-065 / T-063: a scene pose renders like the library pose it copies, and a seeded variation adds to the clip pose
+/// repeatably (same seed, same image) without changing the clip time.
+#[test]
+fn scene_poses_render_and_seeded_variation_layers_on_the_clip() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = CaptureEngine::spawn(24);
+    let mut n = 0;
+    let mut shot = |state: AppState| {
+        n += 1;
+        let req = CaptureRequest { width: 200, height: 150, pass: RenderPassMode::PbrLit, out_path: dir.path().join(format!("{n}.png")) };
+        engine.capture(state, req)
+    };
+    let library = state("frozen_head", 0.5);
+    let first = shot(library.clone());
+    if let Err(RuntimeError::EngineUnavailable(m)) = &first {
+        eprintln!("SKIP: no render engine: {m}");
+        return engine.shutdown();
+    }
+    let library_hash = first.expect("capture").sha256;
+    // The same pose under another id, from the scene instead of the library.
+    let mut scene_pose = library.library["TEST-CESIUMMAN"].poses["frozen_head"].clone();
+    scene_pose.id = "scene_head".into();
+    let s = reconcile(&library, Diff::UpsertPose { asset_id: "TEST-CESIUMMAN".into(), pose: scene_pose }).unwrap().0;
+    let set_pose = Diff::SetPose {
+        scene_id: s.active_scene_id.clone().unwrap(),
+        placement_id: "pl_man".into(),
+        pose_or_anim: "scene_head".into(),
+        anim_time_sec: Some(0.5),
+    };
+    let s = reconcile(&s, set_pose).unwrap().0;
+    let mut h = |s: &AppState| shot(s.clone()).expect("capture").sha256;
+    let scene_hash = h(&s);
+    let varied = |seed: u64, seconds: f32| {
+        let v = ragatta_core::PoseVariation { seed, max_deg: 40.0, joints: vec!["Skeleton_neck_joint_1".into()] };
+        let mut s = state("play_head", seconds);
+        let scene_id = s.active_scene_id.clone().unwrap();
+        s = reconcile(&s, Diff::SetPoseVariation { scene_id, placement_id: "pl_man".into(), variation: Some(v) }).unwrap().0;
+        s
+    };
+    let plain = h(&state("play_head", 0.5));
+    let (a, a_again, b, a_later) = (h(&varied(1, 0.5)), h(&varied(1, 0.5)), h(&varied(2, 0.5)), h(&varied(1, 1.1)));
+    let plain_later = h(&state("play_head", 1.1));
+    engine.shutdown();
+    assert_eq!(scene_hash, library_hash, "a scene pose renders exactly like the same library pose");
+    assert_ne!(a, plain, "the variation turns the neck on top of the clip pose");
+    assert_eq!(a, a_again, "same seed, same image");
+    assert_ne!(a, b, "another seed, another offset");
+    assert_ne!(a_later, a, "the clip still plays under the variation");
+    assert_ne!(a_later, plain_later, "...with the offset at the later time too");
+}

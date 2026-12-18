@@ -2,6 +2,8 @@
 
 Planned after m6-assets, m6-authoring. Estimated 18–27 files and 600–850 changed lines including tests, docs and tracker updates. **Bundle if below 25 files.** See [sizing and completion rules](README.md#sizing-and-completion).
 
+**Measured (2026-12-18):** 34 files, 887 changed lines (+801 / −86) for the feature commit; 38 files, 934 changed lines (+815 / −119) with the bundled #18 closeout commit, within both caps. Persistence decision (T-065): scene-local `poseOverrides`, not `save_library`.
+
 Build on the pose contracts, current bone maps and the S-011 crowd_wait_poses prototype in the generator.
 
 ## Implementation order

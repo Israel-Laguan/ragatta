@@ -60,7 +60,7 @@ pub(super) fn cut_warnings(state: &AppState, scene: &SceneDoc, cut: &CutDef) -> 
             // Matches state_at: a one-frame cut is only its start anchor.
             let message = if anchor == CutAnchorMode::End && cut.duration_frames <= 1 {
                 "anim_time_sec has no effect: a one-frame cut shows only its start anchor."
-            } else if !selection.is_some_and(|name| asset.plays_clip(name)) {
+            } else if !selection.is_some_and(|name| scene.plays_clip(asset, name)) {
                 "anim_time_sec has no effect: the selection at this anchor is not a playing clip."
             } else {
                 continue;

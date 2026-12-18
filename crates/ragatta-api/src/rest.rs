@@ -192,6 +192,10 @@ pub fn router(svc: Arc<Service>) -> Router {
             "/api/v1/capture/contact-sheet",
             post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| blocking(s, move |s| s.export_contact_sheet(r)).await) }),
         )
+        .route(
+            "/api/v1/capture/pose-test-sheet",
+            post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| blocking(s, move |s| s.pose_test_sheet(r)).await) }),
+        )
         .route("/api/v1/camera", put(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.set_camera(r))) }))
         .route(
             "/api/v1/cuts/{id}/activate",

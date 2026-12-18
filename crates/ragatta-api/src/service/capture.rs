@@ -49,6 +49,7 @@ impl CaptureStillReq {
 // Check after evaluation and group visibility so only this shot's dependencies count.
 fn dependency_warnings(state: &AppState) -> Vec<Value> {
     let mut warnings = Vec::new();
+    let Some(scene) = state.active_scene() else { return warnings };
     for p in state.effective_placements().into_iter().filter(|p| p.visible) {
         let mut warn = |reason: &str, value: &str| {
             warnings.push(json!({"placementId":p.id,"assetId":p.asset_id,"reason":reason,"value":value}));
@@ -64,8 +65,7 @@ fn dependency_warnings(state: &AppState) -> Vec<Value> {
         }
         // Asset import and pose edits already validate each named pose's source clip.
         if let Some(id) = &p.pose_or_anim
-            && !asset.poses.contains_key(id)
-            && !asset.clips.contains(id)
+            && !scene.pose_ids(asset).any(|known| known == id)
         {
             warn("missingPoseOrClip", id);
         }

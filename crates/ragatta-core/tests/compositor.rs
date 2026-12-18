@@ -122,7 +122,7 @@ fn re_importing_the_same_asset_content_is_not_charged_again() {
 }
 
 fn grp(id: &str, t: Transform3D) -> GroupDef {
-    GroupDef { id: id.into(), name: id.into(), transform: t, visible: true }
+    GroupDef { id: id.into(), name: id.into(), transform: t, visible: true, pose_variation: None }
 }
 
 fn near(a: [f32; 3], b: [f32; 3]) {

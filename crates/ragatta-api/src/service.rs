@@ -67,6 +67,7 @@ mod facing;
 mod frame;
 mod framing;
 mod groups;
+mod pose_sheet;
 mod poses;
 mod scene;
 mod sessions;
@@ -79,6 +80,7 @@ pub use facing::{FaceCameraReq, FacePlacementReq, FaceScope};
 pub use frame::FrameReportReq;
 pub use framing::{FrameCutReq, FrameTarget};
 pub use groups::{RemoveGroupReq, RemovePlacementsReq, UpsertGroupReq};
+pub use pose_sheet::PoseTestSheetReq;
 pub use poses::UpsertPoseReq;
 pub use scene::InspectSceneReq;
 pub use sessions::{DuplicateSessionReq, SessionReq};
@@ -177,6 +179,13 @@ pub struct AddPlacementReq {
     pub pose_or_anim: Option<String>,
     #[serde(default)]
     pub material_overrides: BTreeMap<String, String>,
+    /// Seeded joint offsets layered on the pose or clip: `{ seed, maxDeg, joints }` (degrees, canonical bone names).
+    pub pose_variation: Option<PoseVariation>,
+}
+
+/// Keeps an explicit `null` apart from an omitted field: omitted is `None`, `null` is `Some(None)`.
+pub(crate) fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -188,6 +197,9 @@ pub struct UpdatePlacementReq {
     pub visible: Option<bool>,
     #[serde(default)]
     pub material_overrides: BTreeMap<String, String>,
+    /// Set the seeded pose variation `{ seed, maxDeg, joints }`, or `null` to clear it. Omitted: unchanged.
+    #[serde(default, deserialize_with = "present")]
+    pub pose_variation: Option<Option<PoseVariation>>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -216,7 +228,7 @@ fn placement_patch_diffs(state: &AppState, scene_id: &str, id: &str, r: UpdatePl
         }
         let asset = state.library.get(&placement.asset_id).ok_or_else(|| rejected(ReconcileError::UnknownAsset(placement.asset_id.clone())))?;
         selection = selection.or_else(|| placement.pose_or_anim.clone());
-        if !selection.as_ref().is_some_and(|name| asset.plays_clip(name)) {
+        if !selection.as_ref().is_some_and(|name| scene.plays_clip(asset, name)) {
             return Err(ApiError::bad(format!(
                 "anim_time_sec requires a playing clip on placement `{id}`. Set pose_or_anim to a clip or an unfrozen clip pose."
             )));
@@ -227,6 +239,9 @@ fn placement_patch_diffs(state: &AppState, scene_id: &str, id: &str, r: UpdatePl
     }
     if let Some(visible) = r.visible {
         diffs.push(Diff::SetVisible { scene_id: scene_id.to_owned(), placement_id: id.to_owned(), visible });
+    }
+    if let Some(variation) = r.pose_variation {
+        diffs.push(Diff::SetPoseVariation { scene_id: scene_id.to_owned(), placement_id: id.to_owned(), variation });
     }
     for (slot, value) in r.material_overrides {
         diffs.push(Diff::SetMaterialOverride { scene_id: scene_id.to_owned(), placement_id: id.to_owned(), slot, value });
@@ -625,6 +640,7 @@ impl Service {
             material_overrides: r.material_overrides,
             active_tags: vec![],
             group: None,
+            pose_variation: r.pose_variation,
         };
         let effects = self.dispatch_with(|state| {
             let scene_id = state.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;

@@ -462,18 +462,22 @@ fn mcp_cut_override_tool() {
     assert_eq!(start(&mut call), json!({}));
 }
 
-/// T-052 over REST on library assets (CHAR-SKETCHFAB-A has clips; CHAR-STUDENT-A has none).
+/// T-052 over REST on library assets (CHAR-SKETCHFAB-A has clips; CHAR-STUDENT-A has none). T-065: edits are scene-local,
+/// survive `save_session` and a restart, and leave the library (file and in-memory poses) untouched.
 #[test]
 fn rest_upsert_pose_route() {
     let d = tempfile::tempdir().unwrap();
-    let mut srv = spawn(d.path(), &["--rest", "127.0.0.1:0"]);
-    let mut err = BufReader::new(srv.0.stderr.take().unwrap());
-    let mut line = String::new();
-    err.read_line(&mut line).unwrap();
-    let addr = line.trim().strip_prefix("ragatta-api REST listening on http://").map(str::to_owned).unwrap_or_else(|| panic!("startup: {line}"));
-    let pose_of = |addr: &str, asset: &str, pose: &str| {
-        http(addr, "GET", "/api/v1/assets", None).1["assets"].as_array().unwrap().iter().find(|a| a["id"] == asset).unwrap()["poses"][pose].clone()
+    let dir = d.path().join("sessions");
+    let library_file = std::fs::read(std::path::Path::new(ROOT).join("assets/library.json")).unwrap();
+    let mut srv = spawn(d.path(), &["--rest", "127.0.0.1:0", "--sessions-dir", dir.to_str().unwrap()]);
+    let addr = rest_addr(&mut srv);
+    let library_of = |addr: &str, asset: &str| {
+        http(addr, "GET", "/api/v1/assets", None).1["assets"].as_array().unwrap().iter().find(|a| a["id"] == asset).unwrap()["poses"].clone()
     };
+    let pose_of = |addr: &str, asset: &str, pose: &str| http(addr, "GET", "/api/v1/scene", None).1["scene"]["poseOverrides"][asset][pose].clone();
+    let library_before = library_of(&addr, "CHAR-STUDENT-A");
+    assert_eq!(http(&addr, "PUT", "/api/v1/assets/CHAR-STUDENT-A/poses/wave", Some(json!({}))).0, 409, "a pose edit needs an active scene");
+    assert_eq!(http(&addr, "POST", "/api/v1/sessions", Some(json!({ "name": "poses" }))).0, 200);
 
     let url = "/api/v1/assets/CHAR-STUDENT-A/poses/wave";
     let (st, v) = http(&addr, "PUT", url, Some(json!({ "bone_overrides": { "Arm.R": [10, 0, 20], "Head": [0, 30, 0] }, "root_offset": [0, -0.5, 0] })));
@@ -510,6 +514,23 @@ fn rest_upsert_pose_route() {
     assert_eq!(http(&addr, "PUT", url, Some(json!({ "replace": true }))).0, 200);
     assert_eq!(pose_of(&addr, "CHAR-SKETCHFAB-A", "stride")["label"], "Stride", "replace keeps the label");
     assert_eq!(http(&addr, "PUT", "/api/v1/assets/NOPE/poses/x", Some(json!({}))).0, 404);
+
+    // Editing a library pose id starts from the library pose and shadows it in the scene only.
+    let (st, v) = http(&addr, "PUT", "/api/v1/assets/CHAR-STUDENT-A/poses/seated_sketching", Some(json!({ "bone_overrides": { "Head": [0, 5, 0] } })));
+    assert_eq!(st, 200, "{v}");
+    let library_pose = &library_before["seated_sketching"];
+    assert_eq!(v["pose"]["rootOffset"], library_pose["rootOffset"], "the edit merged onto the library pose");
+    assert_eq!(library_of(&addr, "CHAR-STUDENT-A"), library_before, "library poses are unchanged");
+    let scene_poses = http(&addr, "GET", "/api/v1/scene", None).1["scene"]["poseOverrides"].clone();
+    assert_eq!(http(&addr, "PUT", "/api/v1/sessions/poses", None).0, 200);
+    drop(srv);
+
+    let mut srv = spawn(d.path(), &["--rest", "127.0.0.1:0", "--sessions-dir", dir.to_str().unwrap(), "--session", "poses"]);
+    let addr = rest_addr(&mut srv);
+    assert_eq!(http(&addr, "GET", "/api/v1/scene", None).1["scene"]["poseOverrides"], scene_poses, "pose edits survive save and restart");
+    assert_eq!(library_of(&addr, "CHAR-STUDENT-A"), library_before);
+    assert!(library_of(&addr, "CHAR-STUDENT-A").get("wave").is_none());
+    assert_eq!(std::fs::read(std::path::Path::new(ROOT).join("assets/library.json")).unwrap(), library_file, "the library file is never written");
 }
 
 fn rest_addr(srv: &mut Server) -> String {

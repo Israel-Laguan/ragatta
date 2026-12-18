@@ -202,9 +202,9 @@ impl ScenePanel {
                     self.select(live, sel.clone());
                 }
             });
-            let library = &live.state.library;
+            let (library, scene) = (&live.state.library, live.state.active_scene());
             egui::ScrollArea::vertical().show(ui, |ui| match self.draft.as_mut() {
-                Some(Draft::Placement(p)) => edit_placement(ui, p, library),
+                Some(Draft::Placement(p)) => edit_placement(ui, p, library, scene),
                 Some(Draft::Light(l)) => edit_light(ui, l),
                 Some(Draft::Group(g)) => edit_group(ui, g),
                 None => {}
@@ -240,7 +240,7 @@ fn edit_group(ui: &mut egui::Ui, g: &mut GroupDef) {
     ui.weak("Members keep their own transform, relative to the group.");
 }
 
-fn edit_placement(ui: &mut egui::Ui, p: &mut Placement, library: &std::collections::BTreeMap<String, ragatta_core::AssetDef>) {
+fn edit_placement(ui: &mut egui::Ui, p: &mut Placement, library: &std::collections::BTreeMap<String, ragatta_core::AssetDef>, scene: Option<&SceneDoc>) {
     egui::Grid::new("placement").num_columns(2).show(ui, |ui| {
         ui.label("Name");
         ui.text_edit_singleline(&mut p.name);
@@ -257,7 +257,7 @@ fn edit_placement(ui: &mut egui::Ui, p: &mut Placement, library: &std::collectio
             if library.get(&before).is_some_and(|old| old.name == p.name) {
                 p.name = library.get(&p.asset_id).map(|a| a.name.clone()).unwrap_or_default();
             }
-            retarget(p, library.get(&p.asset_id));
+            retarget(p, library.get(&p.asset_id), scene);
         }
         ui.end_row();
         ui.label("Position (m)");
@@ -287,12 +287,12 @@ fn edit_placement(ui: &mut egui::Ui, p: &mut Placement, library: &std::collectio
         let current = p.pose_or_anim.clone().unwrap_or_else(|| "(rest)".into());
         egui::ComboBox::from_id_salt("pl_pose").selected_text(current).show_ui(ui, |ui| {
             ui.selectable_value(&mut p.pose_or_anim, None, "(rest)");
-            for id in asset.poses.keys().chain(&asset.clips) {
+            for id in selectable(asset, scene) {
                 ui.selectable_value(&mut p.pose_or_anim, Some(id.clone()), id);
             }
         });
     });
-    if p.pose_or_anim.as_ref().is_some_and(|id| asset.plays_clip(id)) {
+    if p.pose_or_anim.as_ref().is_some_and(|id| scene.map_or_else(|| asset.plays_clip(id), |s| s.plays_clip(asset, id))) {
         ui.horizontal(|ui| {
             ui.label("Clip time (s)");
             let mut t = p.anim_time_sec.unwrap_or(0.0);
@@ -325,10 +325,18 @@ fn edit_placement(ui: &mut egui::Ui, p: &mut Placement, library: &std::collectio
     });
 }
 
+/// Library poses, the scene's own poses (T-065), then clips.
+fn selectable<'a>(asset: &'a ragatta_core::AssetDef, scene: Option<&'a SceneDoc>) -> Box<dyn Iterator<Item = &'a String> + 'a> {
+    match scene {
+        Some(s) => Box::new(s.pose_ids(asset)),
+        None => Box::new(asset.poses.keys().chain(&asset.clips)),
+    }
+}
+
 /// After an asset swap, drops the pose/clip and material overrides the new asset does not have.
-fn retarget(p: &mut Placement, asset: Option<&ragatta_core::AssetDef>) {
+fn retarget(p: &mut Placement, asset: Option<&ragatta_core::AssetDef>, scene: Option<&SceneDoc>) {
     let Some(a) = asset else { return };
-    if p.pose_or_anim.as_ref().is_some_and(|id| !a.poses.contains_key(id) && !a.clips.contains(id)) {
+    if p.pose_or_anim.as_ref().is_some_and(|id| !selectable(a, scene).any(|s| s == id)) {
         (p.pose_or_anim, p.anim_time_sec) = (None, None);
     }
     p.material_overrides.retain(|slot, _| a.material_slots.contains_key(slot));
@@ -374,11 +382,11 @@ mod tests {
         let mut p: Placement = serde_json::from_value(serde_json::json!({ "id": "p", "assetId": "A", "poseOrAnim": "sit", "animTimeSec": 1.0,
             "materialOverrides": { "Skin": "#000000", "Hair": "#111111" } }))
         .unwrap();
-        retarget(&mut p, Some(&asset));
+        retarget(&mut p, Some(&asset), None);
         assert_eq!((p.pose_or_anim.as_deref(), p.anim_time_sec), (None, None));
         assert_eq!(p.material_overrides.keys().collect::<Vec<_>>(), ["Skin"]);
         p.pose_or_anim = Some("walk".into());
-        retarget(&mut p, Some(&asset));
+        retarget(&mut p, Some(&asset), None);
         assert_eq!(p.pose_or_anim.as_deref(), Some("walk"), "a clip the asset has stays");
     }
 

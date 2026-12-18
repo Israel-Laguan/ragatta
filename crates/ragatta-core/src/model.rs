@@ -157,7 +157,12 @@ impl BoneTarget {
 impl AssetDef {
     /// True when `selection` keeps playing over time: a baked clip, or a clip pose without `sampleTimeSec` (T-051).
     pub fn plays_clip(&self, selection: &str) -> bool {
-        match self.poses.get(selection) {
+        self.plays_clip_with(self.poses.get(selection), selection)
+    }
+
+    /// `plays_clip` where `pose` is what `selection` resolves to (a scene's pose override may shadow the library pose).
+    pub fn plays_clip_with(&self, pose: Option<&NamedPose>, selection: &str) -> bool {
+        match pose {
             Some(pose) => pose.source_clip.is_some() && pose.sample_time_sec.is_none(),
             None => self.clips.iter().any(|c| c == selection),
         }
@@ -291,6 +296,9 @@ pub struct Placement {
     /// Group this placement belongs to; `transform` is then local to the group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<GroupId>,
+    /// Seeded joint offsets on top of the pose or clip (T-063), added to the group's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pose_variation: Option<crate::pose::PoseVariation>,
 }
 
 /// A named transform that holds placements (one level deep: groups do not nest).
@@ -305,6 +313,9 @@ pub struct GroupDef {
     /// A hidden group hides its members, whatever their own `visible`.
     #[serde(default = "yes")]
     pub visible: bool,
+    /// Seeded joint offsets for every member, drawn per member id and added to the member's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pose_variation: Option<crate::pose::PoseVariation>,
 }
 
 fn one() -> f32 {
@@ -494,6 +505,10 @@ pub struct SceneDoc {
     pub lights: BTreeMap<String, LightDef>,
     #[serde(default)]
     pub cuts: Vec<CutDef>,
+    /// Scene-local poses (T-065): asset id -> pose id -> pose. They shadow the library pose of the same id and are saved with
+    /// the scene; the library file is never written.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pose_overrides: BTreeMap<AssetId, BTreeMap<String, NamedPose>>,
     /// The cut selected when this scene was last saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_cut_id: Option<CutId>,

@@ -217,13 +217,15 @@ impl RagattaMcp {
         self.blocking(move |s| s.export_scene(r)).await
     }
 
-    #[tool(description = "Instantiate a library asset into the active scene (asset_id, transform, pose_or_anim, material_overrides).")]
+    #[tool(
+        description = "Instantiate a library asset into the active scene (asset_id, transform, pose_or_anim, material_overrides, pose_variation?). pose_variation { seed, maxDeg, joints } adds seeded per-axis Euler offsets (degrees, canonical bone names) on top of the pose or clip, drawn from the seed and the placement id."
+    )]
     async fn add_placement(&self, Parameters(r): Parameters<AddPlacementReq>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.add_placement(r))
     }
 
     #[tool(
-        description = "Edit a base placement transform, pose, visibility or materials. anim_time_sec alone seeks its current clip in seconds modulo duration. Static or frozen poses cannot be sought."
+        description = "Edit a base placement transform, pose, visibility, materials or pose_variation. anim_time_sec alone seeks its current clip in seconds modulo duration. Static or frozen poses cannot be sought. pose_variation { seed, maxDeg (0..=180), joints (canonical bones) } sets seeded per-axis Euler offsets drawn from the seed and the placement id, added to its group's and layered on the pose or clip without changing clip time; null clears it."
     )]
     async fn update_placement(&self, Parameters(r): Parameters<UpdatePlacementTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.update_placement(r.id, r.update))
@@ -259,7 +261,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Create or update a group (id, name?, transform?, visible?, members?). A group is one level deep: it holds placements, whose own transform becomes local to it, so moving the group moves them. members is the full member list; joining and leaving keep each placement's world transform. A hidden group (visible=false) hides its members. Atomic, one undo step."
+        description = "Create or update a group (id, name?, transform?, visible?, members?). A group is one level deep: it holds placements, whose own transform becomes local to it, so moving the group moves them. members is the full member list; joining and leaving keep each placement's world transform. A hidden group (visible=false) hides its members. pose_variation { seed, maxDeg, joints } gives every member seeded joint offsets drawn per member id and added to the member's own (null clears it; a joint a member's rig lacks is skipped). Atomic, one undo step."
     )]
     async fn upsert_group(&self, Parameters(r): Parameters<UpsertGroupTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.upsert_group(r.id, r.group))
@@ -340,7 +342,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Create or edit a named pose of a library asset (id = asset id, pose_id, label?, bone_overrides?, root_offset?, source_clip?, sample_time_sec?, replace?). bone_overrides maps a bone name (through the asset's boneMap) to local Euler XYZ degrees [x,y,z]: listed bones are set, others keep their value, null removes one. source_clip names one of the asset's clips: the pose is that clip with the overrides layered on top; add sample_time_sec to freeze it. Omitted, a new or replaced pose keeps playing, changing source_clip unfreezes an edited pose, and any other edit keeps the current value. replace=true starts from an empty pose (the label is kept). root_offset is in the root node's local space. A placement shows the pose through pose_or_anim. Validated against the rig and undoable; the edit lives in the session and is not written to the library file."
+        description = "Create or edit a named pose of a library asset (id = asset id, pose_id, label?, bone_overrides?, root_offset?, source_clip?, sample_time_sec?, replace?). bone_overrides maps a bone name (through the asset's boneMap) to local Euler XYZ degrees [x,y,z]: listed bones are set, others keep their value, null removes one. source_clip names one of the asset's clips: the pose is that clip with the overrides layered on top; add sample_time_sec to freeze it. Omitted, a new or replaced pose keeps playing, changing source_clip unfreezes an edited pose, and any other edit keeps the current value. replace=true starts from an empty pose (the label is kept). root_offset is in the root node's local space. A placement shows the pose through pose_or_anim. The edit is a scene-local pose in the active scene (poseOverrides): it starts from the scene's pose of that id, else the library's, shadows the library pose, is saved with the session (autosave when attached, else save_session) and is never written to the library file. Validated against the rig and undoable; needs an active scene."
     )]
     async fn upsert_pose(&self, Parameters(r): Parameters<UpsertPoseTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.upsert_pose(r.id, r.pose_id, r.pose))
@@ -450,6 +452,13 @@ impl RagattaMcp {
     )]
     async fn export_contact_sheet(&self, Parameters(r): Parameters<ContactSheetReq>) -> Result<CallToolResult, ErrorData> {
         self.blocking(move |s| s.export_contact_sheet(r)).await
+    }
+
+    #[tool(
+        description = "Render a rig's axis test sheet (asset_id, bones?, angle_deg? = 45, width?, height?, out_dir?). Each canonical bone (default: every boneMap entry) is rotated by -angle and +angle about local X, Y and Z, through the boneMap exactly as a pose would be, one pbr render per probe of the asset alone at a 3/4 view. Rows are bone.axis, columns neg | pos. The active scene, library and undo history are unchanged. Returns html and png paths and probes [{ bone, axis, node, nodeAxes, neg, pos }] (nodeAxes: where the canonical unit axis lands on the rig's node)."
+    )]
+    async fn pose_test_sheet(&self, Parameters(r): Parameters<PoseTestSheetReq>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.pose_test_sheet(r)).await
     }
 
     #[tool(

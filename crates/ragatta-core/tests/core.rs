@@ -145,7 +145,8 @@ fn library_diffs() {
     let s = loaded();
     let pose: NamedPose = serde_json::from_value(serde_json::json!({ "id": "standing", "label": "Standing" })).unwrap();
     let (s, _) = reconcile(&s, Diff::UpsertPose { asset_id: "CHAR-STUDENT-A".into(), pose }).unwrap();
-    assert!(s.library["CHAR-STUDENT-A"].poses.contains_key("standing"));
+    assert!(s.active_scene().unwrap().pose_overrides["CHAR-STUDENT-A"].contains_key("standing"), "T-065: pose edits are scene-local");
+    assert!(!s.library["CHAR-STUDENT-A"].poses.contains_key("standing"));
     let tag: BoneTag = serde_json::from_value(serde_json::json!({
         "id": "collar_prop", "boneName": "spine.004", "shape": "band", "colorHex": "#f00", "offset": [0,0,0], "scale": [1,1,1]
     }))

@@ -1334,7 +1334,8 @@
         "2026-12-15: S-011 evidence: matching four film frames took 3-6 render iterations per shot, mostly to get screen order right (who is left/right, who occludes whom). The framing helper should take a desired screen position per placement, not only 'fit these placements'.",
         "2026-12-15: Theater language alignment: support composition framing targets (e.g. centering a prop/bone at u=0.5, OTS, medium/waist-up) in addition to eye-level POV.",
         "2026-12-18: Delivered in m6-framing: MCP frame_cut / POST /api/v1/cuts/{id}/frame. Screen targets (screen_u/v, landmark, torso_height_frac), margins, optional eye-level POV (eyes, else head, else 400), solved through ragatta_capture::frame::project and re-measured with frame reports (max 4 rounds), saved as one undoable SetCutCamera. Mesh head tops are a clearance guard; bone estimates report unverified. Unmet constraints save best effort with diagnostics. Frame report gains eye.L/eye.R. Evidence: crates/ragatta-api/tests/framing.rs (camera-dependent fake renderer), frame/solve.rs unit tests. Not checked on a GPU render.",
-        "2026-12-18: Checked against real renders over REST, stdio MCP and Streamable HTTP (tests/common/timeline.rs): the actor silhouette lands within 0.02 of the target in under 4 rounds, and a fresh frame_report agrees. Found and fixed a T-060 renderer bug on the way: a clip-playing placement lost its silhouette after any render that left it out (the clip handle was not resident, so the glTF reloaded and the capture beat the mesh upload). Regression test: ragatta-runtime tests/frame_observe.rs."
+        "2026-12-18: Checked against real renders over REST, stdio MCP and Streamable HTTP (tests/common/timeline.rs): the actor silhouette lands within 0.02 of the target in under 4 rounds, and a fresh frame_report agrees. Found and fixed a T-060 renderer bug on the way: a clip-playing placement lost its silhouette after any render that left it out (the clip handle was not resident, so the glTF reloaded and the capture beat the mesh upload). Regression test: ragatta-runtime tests/frame_observe.rs.",
+        "2026-12-18: Delivered and merged in PR #18 on 2026-12-18 (merge commit f12d7343111ad11068e1bdbe3d3aa0e434afefed). Final PR size: 29 files, 1,756 changed lines (+1,665 / -91); the owner's merge of PR #18 is recorded as acceptance of the over-cap size (waiver documented retrospectively)."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-18"
@@ -1602,7 +1603,8 @@
       "notes": [
         "S-011: 'Morpheus faces camera' and 'Neo turns to the agent' were hand-computed atan2 yaw values.",
         "2026-12-15: Theater/Pose boundary: T-056 rotates the whole placement body (rot.y, e.g. parallel to a wall or facing a target), while T-062 independently solves head/neck lookAt and limb aimAt for body-vs-head twist.",
-        "2026-12-18: Delivered in m6-framing: MCP face_placement / POST /api/v1/placements/{id}/face. Faces a world point, placement or cut-frame camera; scope base or cut anchor; world yaw only (Transform3D::yawed_to), group-local pos/scale kept; asset forwardAxis else +Z with forwardAxisFallback. Evidence: crates/ragatta-api/tests/cut_edits.rs, core group.rs unit test."
+        "2026-12-18: Delivered in m6-framing: MCP face_placement / POST /api/v1/placements/{id}/face. Faces a world point, placement or cut-frame camera; scope base or cut anchor; world yaw only (Transform3D::yawed_to), group-local pos/scale kept; asset forwardAxis else +Z with forwardAxisFallback. Evidence: crates/ragatta-api/tests/cut_edits.rs, core group.rs unit test.",
+        "2026-12-18: Delivered and merged in PR #18 on 2026-12-18 (merge commit f12d7343111ad11068e1bdbe3d3aa0e434afefed). Final PR size: 29 files, 1,756 changed lines (+1,665 / -91); the owner's merge of PR #18 is recorded as acceptance of the over-cap size (waiver documented retrospectively)."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-18"
@@ -1629,7 +1631,8 @@
       "notes": [
         "S-011 freeze: 245 walkers x 2 anchors = 490 identical poseOrAnim overrides; hiding the 50-person waiting crowd needed 100 more.",
         "2026-12-15: Editor/Theater alignment: include moving/repositioning a whole group together across cuts alongside bulk pose and visibility overrides.",
-        "2026-12-18: Delivered in m6-framing: MCP apply_cut_overrides / PUT /api/v1/cuts/{id}/overrides/bulk. placement_ids or group_id; world translate stored group-local, pose_or_anim, visible; one atomic Batch (one undo step). Evidence: crates/ragatta-api/tests/cut_edits.rs and the shared REST/stdio/HTTP transport script."
+        "2026-12-18: Delivered in m6-framing: MCP apply_cut_overrides / PUT /api/v1/cuts/{id}/overrides/bulk. placement_ids or group_id; world translate stored group-local, pose_or_anim, visible; one atomic Batch (one undo step). Evidence: crates/ragatta-api/tests/cut_edits.rs and the shared REST/stdio/HTTP transport script.",
+        "2026-12-18: Delivered and merged in PR #18 on 2026-12-18 (merge commit f12d7343111ad11068e1bdbe3d3aa0e434afefed). Final PR size: 29 files, 1,756 changed lines (+1,665 / -91); the owner's merge of PR #18 is recorded as acceptance of the over-cap size (waiver documented retrospectively)."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-18"
@@ -1638,14 +1641,15 @@
       "id": "T-059",
       "type": "task",
       "title": "Pose authoring aid: per-rig bone-axis preview, or an MCP tool that renders a pose test sheet for one asset",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
         "S-011: Mixamo and the business-man rig disagree on arm/leg axes and signs; every pose took 2-4 lab renders. Mixamo arm X alone swings arms behind the back.",
-        "2026-12-15: Synergy with S-013 and S-015: once modular characters share one canonical skeleton, bone-axis inspection becomes a one-time rig calibration step on import rather than per-pose guesswork."
+        "2026-12-15: Synergy with S-013 and S-015: once modular characters share one canonical skeleton, bone-axis inspection becomes a one-time rig calibration step on import rather than per-pose guesswork.",
+        "2026-12-18: Delivered in m6-poses: MCP pose_test_sheet / POST /api/v1/capture/pose-test-sheet renders -angle/+angle probes about X/Y/Z for each canonical bone through the boneMap (asset alone, framed on its rendered head landmark), labelled HTML + PNG sheet; scene, library and history untouched. Verified knee flexion: CITIZEN-M and CITIZEN-F -X (Mixamo), SUIT +X (axes [2,1,0]). Both families sit under a -90 deg X x100 parent; SUIT is flagged for its Rig parent and leg-joint local frames (~91 deg Y on Lower_Leg). S-011 crowd_wait_poses gives citizens positive shin X (slight hyperextension). Details: docs/spikes/013-pose.md#rig-axis-test-sheets-t-059."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-18"
     },
     {
       "id": "B-021",
@@ -1670,7 +1674,8 @@
         "2026-12-15: S-011 retro: include evaluated world-space key bone positions (head, neck, hand.L, hand.R) alongside screen [u,v], height_pct, and occlusion so the AI can align props and verify perspective heights before rendering.",
         "2026-12-18: frame_report (MCP + POST /api/v1/capture/frame-report): per-placement visibility, normalized screen/bounds/height, visibleFraction (mask pass vs. each placement alone, N+1 mask renders), evaluated head/neck/hand world+screen positions, headClipped/headTopMargin/torsoHeightFraction (S-013), explicit unavailable reasons. Headless fixtures in ragatta-capture; GPU fixtures (boxes: clear, hidden, partially occluded; CesiumMan bones) in ragatta-runtime. headTopMargin uses the head bone position, not the skull top. Verified by cargo test --workspace and workspace Clippy.",
         "2026-12-18: Hardened: head top from head meshes or bone +0.2 m (headTopSource), solo mask render skipped when unoccluded, mask colour collisions rejected (400), straight-down camera mirrors Bevy look_to, torso falls back to chest/neck and pelvis/spine, overlay IDs kept inside the image.",
-        "2026-12-18: Review correction (supersedes earlier T-060 notes on N+1 renders and head top): every placement is rendered alone for its silhouette (only a lone placement skips it), because a skip based on surviving bounds misreads silhouettes in separate pieces. Head top is the higher of the head meshes' top and the head bone + 0.2 m (headTopSource: mesh|bone); the bone estimate is unscaled and can understate. Non-rigged glTFs report noSkeleton; overlay failures keep dependency warnings."
+        "2026-12-18: Review correction (supersedes earlier T-060 notes on N+1 renders and head top): every placement is rendered alone for its silhouette (only a lone placement skips it), because a skip based on surviving bounds misreads silhouettes in separate pieces. Head top is the higher of the head meshes' top and the head bone + 0.2 m (headTopSource: mesh|bone); the bone estimate is unscaled and can understate. Non-rigged glTFs report noSkeleton; overlay failures keep dependency warnings.",
+        "2026-12-18: Renderer clip-residency fix found during m6-framing merged in PR #18 on 2026-12-18 (merge commit f12d7343111ad11068e1bdbe3d3aa0e434afefed). Retest stays in m6-retests."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-18"
@@ -1720,13 +1725,14 @@
       "id": "T-063",
       "type": "task",
       "title": "Procedural seeded pose variation (head yaw/pitch, arm bend, stance shift) for standing/idle crowds",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
-        "S-011 retro: CROSSWALK needed 16 generated pose variants (crowd_wait_poses) so 90 standing characters didn't look identical. A seeded poseJitter/variation parameter on placements or groups avoids boilerplate pose tables."
+        "S-011 retro: CROSSWALK needed 16 generated pose variants (crowd_wait_poses) so 90 standing characters didn't look identical. A seeded poseJitter/variation parameter on placements or groups avoids boilerplate pose tables.",
+        "2026-12-18: Delivered in m6-poses: optional poseVariation { seed, maxDeg, joints } on placements and groups (add_placement, update_placement with null to clear, upsert_group, list_groups). Per-axis offsets come from FNV-1a + splitmix64 over seed, layer and placement id; group and placement layers add, then add to the pose's bone rotation or layer on a clip or rest pose without touching clip time. Evidence: core tests/poses.rs (repeatable, distinct ids, reorder-stable, composition, reload, unchanged clip sample times), MCP pose_variation_is_set_kept_and_cleared_on_placements_and_groups, runtime render test (same seed same sha, different seed differs, clip still plays)."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-18"
     },
     {
       "id": "T-064",
@@ -1745,13 +1751,15 @@
       "id": "T-065",
       "type": "task",
       "title": "Persist MCP upsert_pose edits (save_library or scene-local pose overrides) so interactive tuning survives reload",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
-        "S-011 retro: upsert_pose edits currently live only in memory and are not written back to library.json, splitting interactive MCP exploration from checked-in manifests."
+        "S-011 retro: upsert_pose edits currently live only in memory and are not written back to library.json, splitting interactive MCP exploration from checked-in manifests.",
+        "2026-12-18: Persistence decision: scene-local pose overrides, not save_library. SceneDoc.poseOverrides (asset id -> pose id -> NamedPose) shadows library poses of the same id, so edits travel with the session file, save through save_session or autosave, and can never overwrite library.json or unrelated library entries. schemaVersion stays 1; the field is optional.",
+        "2026-12-18: Delivered in m6-poses: upsert_pose writes the active scene (Diff::UpsertPose -> poseOverrides), merges onto the scene pose, else the library pose, and is validated against the rig and clips; render, plays_clip, cut and capture checks all resolve the scene pose first. Evidence: smoke rest_upsert_pose_route (edit, save_session, restart with --session, pose persists, library poses and assets/library.json unchanged), core tests/poses.rs, runtime pose_clip scene_poses_render_and_seeded_variation_layers_on_the_clip (scene pose renders byte-identical to the same library pose)."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-18"
     },
     {
       "id": "S-014",

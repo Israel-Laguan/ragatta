@@ -27,3 +27,17 @@ Ran `extract_rtmw3d.py` (`Wholebody3d(mode='balanced', backend='onnxruntime', de
 - **2D `±yaw` mirror-twin ambiguity:** In 2D projection, `camera_yaw ± θ` produces the same `cos(θ)` shoulder foreshortening (`2.356 ± 0.65 rad`). When monocular RTMW3D shoulder `z` flips sign on dark/occluded clothing, 2D+3D IK can pick the mirror-twin yaw; `T-068` should disambiguate using arm/hand occlusion or an optional SMPL/VLM check.
 - **Closed-loop pose-diff requirement (`T-068`):** Extract the same Canonical Pose JSON on both reference and generated render, compute actionable angular deltas (`rootYawDeltaDeg`, `headYawDeltaDeg`, limb deltas) instead of passive 2D point distances alone, disambiguate `±yaw` mirror twins via limb occlusion or an optional SMPL/VLM check, and iterate `apply → render → re-extract → diff` until angular deltas are `< 5°`.
 - **Hands-free `f-048.png` (`closed_loop.py`):** On `HERO-TPOSE` with viewport-matched camera framing, `headClipped: false` (`headTopFracRag: 0.193`), `scaleRatio: 0.979`, `screenCenterErr: 0.01`, `sw/th`: `0.492` (ref) vs. `0.508` (Ragatta), `meanDistTh: 0.1538`, `PCK@0.15th: 75.0%`.
+
+## Rig axis test sheets (T-059)
+
+`pose_test_sheet` (MCP, `POST /api/v1/capture/pose-test-sheet`) rotates each canonical bone by ±45° about local X, Y and Z through the asset's `boneMap` and renders one probe per sign. Sheets for the S-011 rigs were rendered on 2026-12-18 with `--library spikes/s011-matrix-stress/library.json`. They are in `renders/m6-poses/pose-test-<asset>/`, which is not committed.
+
+| Rig | Family | Knee (`shin.L`) flexion | `boneMap` legs | Parent hierarchy |
+|---|---|---|---|---|
+| `CITIZEN-M` | Mixamo (`mixamorig:*`) | **−X** bends the knee (foot goes behind). +X hyperextends it. | plain node names | `Armature`: −90° about X, scale 100 |
+| `CITIZEN-F` | Mixamo (`mixamorig:*`) | **−X** bends the knee. +X hyperextends it. | plain node names | `Armature`: −90° about X, scale 100 |
+| `SUIT` | Blender `Rig` export | **+X** bends the knee (foot goes behind). −X hyperextends it. | `axes: [2, 1, 0]` (canonical X is node Z) | **Flagged:** `Rig`: −90° about X, scale 100; `Lower_Leg_*` carries a ~91° local Y turn and `Upper_Leg_*` a ~173° turn |
+
+- Both families sit under a −90° X, ×100 parent (FBX Z-up to glTF Y-up). That parent alone does not change the sign. The SUIT leg joints' own local frames do: they are why its legs need the axis permutation and why its flexion sign is the opposite of the Mixamo rigs.
+- Hip (`thigh.L`) at −X swings the leg forward on all three rigs.
+- **Consequence for S-011 crowd poses:** `crowd_wait_poses` in [gen_scenes.py](../../spikes/s011-matrix-stress/gen_scenes.py) gives citizens `shin` X in `0..18` (slight hyperextension) and suits `0..12` (slight flexion). Use the signed `poseVariation` or a negative citizen knee value instead.
