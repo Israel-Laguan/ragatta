@@ -2,6 +2,8 @@
 
 Planned after m6-cuts (merged in #16) and m6-preview. Estimated 19–28 files and 650–900 changed lines including tests, docs and tracker updates. **Bundle if below 25 files.** See [sizing and completion rules](README.md#sizing-and-completion).
 
+**Measured (2026-12-18):** 26 files, 1,465 changed lines (+1,411 / −54), including the m6-preview closeout commit (20 lines) and a T-060 renderer fix found while checking framing against real renders. That is over the 1,000-line cap, so it needs an owner waiver before opening (pending). No deferred items were pulled in.
+
 Use evaluated frame reports in core camera and transform helpers exposed through ragatta-api.
 
 ## Implementation order

@@ -200,6 +200,9 @@ fn mcp_stdio_lists_tools_and_captures() {
         "save_camera_to_cut",
         "capture_photo",
         "frame_report",
+        "frame_cut",
+        "face_placement",
+        "apply_cut_overrides",
         "get_resource_status",
     ] {
         assert!(names.contains(&t), "missing tool {t}: {names:?}");

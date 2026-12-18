@@ -30,4 +30,45 @@ pub fn run(mut call: impl FnMut(&str, &str, &str, Value, u16) -> Value) {
     assert_eq!(upsert["warnings"][0]["anchors"], json!(["start", "end"]));
     let removed = call("remove_beat", "DELETE", "cuts/close/beats/walk", json!({"cut_id":"close","beat_id":"walk"}), 200);
     assert_eq!(removed["warnings"], json!([]));
+
+    // T-058, T-056 and F-033 contracts; `overrides/bulk` must not be taken for a placement id.
+    let before = call("get_scene", "GET", "scene", json!({}), 200);
+    let args = json!({"id":"wide","placement_ids":["actor","partner"],"anchor":"end","visible":false});
+    let bulk = call("apply_cut_overrides", "PUT", "cuts/wide/overrides/bulk", args, 200);
+    assert_eq!(bulk["placementIds"], json!(["actor", "partner"]));
+    assert!(call("get_scene", "GET", "scene", json!({}), 200)["scene"]["placements"]["bulk"].is_null());
+    call("apply_cut_overrides", "PUT", "cuts/wide/overrides/bulk", json!({"id":"wide","placement_ids":["actor","ghost"],"visible":false}), 404);
+    call("undo", "POST", "undo", json!({}), 200);
+    let faced = call("face_placement", "POST", "placements/partner/face", json!({"id":"partner","scope":"base","point":[5,0,0]}), 200);
+    assert_eq!(faced["placementId"], "partner");
+    call("face_placement", "POST", "placements/partner/face", json!({"id":"partner","scope":"base","point":[2,9,0]}), 400);
+    call("undo", "POST", "undo", json!({}), 200);
+    // A placement named `bulk` still takes a single override (REST resolves the shadowed path by the missing selection).
+    call("clone_placement", "POST", "placements/actor/clone", json!({"id":"actor","new_id":"bulk"}), 200);
+    call(
+        "set_cut_override",
+        "PUT",
+        "cuts/wide/overrides/bulk",
+        json!({"id":"wide","placement_id":"bulk","anchor":"end","visible":false,"placement_ids":null,"group_id":null}),
+        200,
+    );
+    assert_eq!(call("get_scene", "GET", "scene", json!({}), 200)["scene"]["cuts"][0]["end"]["placements"]["bulk"], json!({"visible":false}));
+    call("undo", "POST", "undo", json!({}), 200);
+    call("undo", "POST", "undo", json!({}), 200);
+
+    call("frame_cut", "POST", "cuts/wide/frame", json!({"id":"wide","targets":[]}), 400);
+    // Against real renders: the solved camera puts the actor's silhouette centre where asked, and a fresh report agrees.
+    let ask = json!({"id":"wide","anchor":"end","targets":[{"placement_id":"actor","screen_u":0.4,"screen_v":0.5}],"width":160,"height":90});
+    let framed = call("frame_cut", "POST", "cuts/wide/frame", ask, 200);
+    let fit = &framed["diagnostics"]["residuals"][0];
+    assert!(fit["error"].as_f64().is_some_and(|e| e < 0.02), "{framed}");
+    assert!(framed["diagnostics"]["rounds"].as_u64().unwrap() < 4, "converges within a pixel: {framed}");
+    let report = call("frame_report", "POST", "capture/frame-report", json!({"cut_id":"wide","anchor":"end","width":160,"height":90}), 200);
+    let actor = report["placements"].as_array().unwrap().iter().find(|p| p["id"] == "actor").unwrap();
+    assert_eq!(actor["screen"], fit["screen"]);
+    // The test rigs map no eye or head bone, so a POV from one fails without changes.
+    let pov = json!({"id":"wide","pov_placement_id":"partner","targets":[{"placement_id":"actor","screen_u":0.5,"screen_v":0.5}],"width":160,"height":90});
+    call("frame_cut", "POST", "cuts/wide/frame", pov, 400);
+    call("undo", "POST", "undo", json!({}), 200);
+    assert_eq!(call("get_scene", "GET", "scene", json!({}), 200), before);
 }

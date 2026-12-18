@@ -100,6 +100,12 @@ pub enum Diff {
         cut_id: CutId,
         anchor: CutAnchorMode,
     },
+    /// Replace one anchor's camera of a cut with a given camera (computed framing); the live camera is untouched.
+    SetCutCamera {
+        cut_id: CutId,
+        anchor: CutAnchorMode,
+        camera: CameraDef,
+    },
     /// Add a timeline beat to a cut, or replace the one with the same id.
     UpsertBeat {
         cut_id: CutId,
@@ -423,6 +429,12 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
                 CutAnchorMode::Start => cut.start.camera = camera,
                 CutAnchorMode::End => cut.end.camera = camera,
             }
+            vec![]
+        }
+        Diff::SetCutCamera { cut_id, anchor, camera } => {
+            validate_camera(&camera)?;
+            let cut = active_cut_mut(&mut s, &cut_id)?;
+            *if anchor == CutAnchorMode::Start { &mut cut.start.camera } else { &mut cut.end.camera } = camera;
             vec![]
         }
         Diff::UpsertBeat { cut_id, beat } => {
