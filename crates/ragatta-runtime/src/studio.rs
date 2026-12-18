@@ -145,12 +145,14 @@ impl Studio {
     }
 
     fn update(&mut self) {
+        let _vulkan = crate::device_use();
         self.apps.update();
         let _ = self.apps.main.world().resource::<RenderDevice>().wgpu_device().poll(PollType::Wait { submission_index: None, timeout: None });
     }
 
     /// Device-local GPU memory in bytes `(used, budget)`; see `gpu_budget`.
     pub fn gpu_memory(&mut self) -> Option<(u64, u64)> {
+        let _vulkan = crate::device_use();
         crate::gpu_budget::read(self.apps.main.world().resource::<RenderDevice>())
     }
 
