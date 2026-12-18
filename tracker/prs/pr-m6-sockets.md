@@ -1,6 +1,6 @@
 # PR plan for m6-sockets
 
-Planned after m6-poses, m6-preview. Estimated 19–28 files and 700–950 changed lines including tests, docs and tracker updates. **Bundle if below 25 files.** See [sizing and completion rules](README.md#sizing-and-completion).
+Planned after [#19](https://github.com/Israel-Laguan/ragatta/pull/19), m6-preview. Estimated 19–28 files and 700–950 changed lines including tests, docs and tracker updates. **Bundle if below 25 files.** See [sizing and completion rules](README.md#sizing-and-completion).
 
 Extend the core placement model, runtime bone evaluation and MCP tools using calibrated rigs and frame reports.
 
