@@ -30,7 +30,7 @@ Estimates include tests, docs and mechanical changes. Each row owns its listed i
 
 | Plan | Branch | Items in order | Dependencies and estimates |
 |---|---|---|---|
-| [Plan](pr-m6-preview.md) | m6-preview | T-060, T-064 | In progress on branch m6-preview: T-060 and T-064 done and hardened. Recheck size before opening. |
+| [Plan](pr-m6-preview.md) | m6-preview | T-060, T-064 | In progress on branch m6-preview: T-060 and T-064 done and hardened. 25 files, about 1,013 changed lines; owner waived the line cap (2026-12-18). |
 | [Plan](pr-m6-framing.md) | m6-framing | F-033, T-056, T-058 | Planned after m6-cuts (merged, #16) and m6-preview. 19–28 files, 650–900 lines. Bundle if below 25 files. |
 | [Plan](pr-m6-poses.md) | m6-poses | T-059, T-065, T-063 | Planned after m6-assets, m6-authoring. 18–27 files, 600–850 lines. Bundle if below 25 files. |
 | [Plan](pr-m6-sockets.md) | m6-sockets | T-057, T-062 | Planned after m6-poses, m6-preview. 19–28 files, 700–950 lines. Bundle if below 25 files. |
