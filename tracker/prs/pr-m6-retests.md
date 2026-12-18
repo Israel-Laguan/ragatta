@@ -2,7 +2,7 @@
 
 Merges the former m6-forest-retest (S-010) and m6-stress-retest (S-012) plans. Both retests share one regression and manual QA pass over the M-006 tools.
 
-**Prerequisites.** Planned after m6-framing, m6-assets, [#14](https://github.com/Israel-Laguan/ragatta/pull/14), m6-cuts, m6-preview, m6-characters and m6-sockets.
+**Prerequisites.** Planned after [#18](https://github.com/Israel-Laguan/ragatta/pull/18), m6-assets, [#14](https://github.com/Israel-Laguan/ragatta/pull/14), m6-cuts, m6-preview, m6-characters and m6-sockets.
 
 **Estimate.** 16–28 files and 600–950 changed lines, including regression tests, docs and tracker updates. **Bundle if below 25 files**, with the next compatible planned item in dependency order. See [sizing and completion rules](README.md#sizing-and-completion).
 
@@ -38,7 +38,7 @@ Add these to the workspace tests. Mark a test `#[ignore]` with a documented comm
   - A mesh-sourced head top reports `headClipped: false` after `frame_cut`.
   - A bone-sourced one reports `headClearance: "unverified"`.
   - Record how far the bone estimate is off at each scale. This decides whether bone clearance can become a guard.
-- **Clip residency (T-060 fix from m6-framing).** Alternate the visible clip-playing characters across two cuts through `frame_report`, `render_sequence` and `export_contact_sheet`. Each character's silhouette pixels must match at the same frame no matter what rendered before it.
+- **Clip residency (T-060 fix from #18).** Alternate the visible clip-playing characters across two cuts through `frame_report`, `render_sequence` and `export_contact_sheet`. Each character's silhouette pixels must match at the same frame no matter what rendered before it.
 - **Bulk edits at crowd scale (T-058).**
   - Rebuild the S-011 freeze: 245 walkers × 2 anchors, and hide the 50-person waiting crowd. Use `apply_cut_overrides` with `group_id`: four calls instead of 590 per-placement overrides.
   - `state_at` must match the per-placement scene on every frame.

@@ -24,6 +24,7 @@ A plan file (items, order, file estimate) lives here only while its PR is planne
 | [#15](https://github.com/Israel-Laguan/ragatta/pull/15) | m6-assets | F-032, F-030 | merged 2026-12-17. 33 files, 1,935 changed lines (+1,785 / −150); owner-authorized single-PR size waiver. |
 | [#16](https://github.com/Israel-Laguan/ragatta/pull/16) | m6-cuts | F-029, F-034 | merged 2026-12-18. 27 files, 1,176 changed lines (+1,066 / −110); owner-authorized line-cap waiver. |
 | [#17](https://github.com/Israel-Laguan/ragatta/pull/17) | m6-preview | T-060, T-064 | merged 2026-12-18. 25 files, 1,042 changed lines (+982 / −60). Owner waived the line cap. |
+| [#18](https://github.com/Israel-Laguan/ragatta/pull/18) | m6-framing | F-033, T-056, T-058, T-060 renderer fix | merged 2026-12-18. 29 files, 1,756 changed lines (+1,665 / −91). Owner's merge recorded as acceptance of the over-cap size (waiver documented retrospectively). |
 
 ## Planned PRs
 
@@ -31,13 +32,12 @@ Estimates include tests, docs and mechanical changes. Each row owns its listed i
 
 | Plan | Branch | Items in order | Dependencies and estimates |
 |---|---|---|---|
-| [Plan](pr-m6-framing.md) | m6-framing | F-033, T-056, T-058 | Built on branch m6-framing: 26 files, 1,465 lines measured; line-cap waiver pending. |
 | [Plan](pr-m6-poses.md) | m6-poses | T-059, T-065, T-063 | Planned after m6-assets, m6-authoring. 18–27 files, 600–850 lines. Bundle if below 25 files. |
 | [Plan](pr-m6-sockets.md) | m6-sockets | T-057, T-062 | Planned after m6-poses, m6-preview. 19–28 files, 700–950 lines. Bundle if below 25 files. |
 | [Plan](pr-m6-fx.md) | m6-fx | T-066, B-021, B-015 (conditional) | Planned after m6-sockets. 16–24 files, 550–850 lines. Bundle before opening. |
-| [Plan](pr-m6-retests.md) | m6-retests | S-010, S-012, regression and manual QA | After m6-framing, m6-assets, #14, m6-cuts, m6-preview, m6-characters and m6-sockets. S-010 may run as soon as its gate passes. 16–28 files, 600–950 lines. Bundle if below 25 files. |
+| [Plan](pr-m6-retests.md) | m6-retests | S-010, S-012, regression and manual QA | After #18, m6-assets, #14, m6-cuts, m6-preview, m6-characters and m6-sockets. S-010 may run as soon as its gate passes. 16–28 files, 600–950 lines. Bundle if below 25 files. |
 | [Plan](pr-m6-characters.md) | m6-characters | T-068, T-069 | After m6-poses and m6-sockets. 30–45 files, 850–1,000 lines. |
-| [Plan](pr-m6-motion.md) | m6-motion | T-055, T-061 | Planned after m6-cuts, m6-framing. 15–23 files, 500–800 lines. Bundle before opening. |
+| [Plan](pr-m6-motion.md) | m6-motion | T-055, T-061 | Planned after m6-cuts, #18. 15–23 files, 500–800 lines. Bundle before opening. |
 | [Plan](pr-m6-visual.md) | m6-visual | S-008, T-043, S-007, T-067 | Independent after #10. 26–31 files, 840–960 lines. |
 | [Plan](pr-m7-reactive.md) | m7-reactive | F-025, F-026 | After M-006 closes. 28–36 files, 850–1,000 lines. |
 | [Plan](pr-m7-recovery.md) | m7-recovery | F-027, F-028 | After m7-reactive. 25–32 files, 700–950 lines. Closes M-007. |

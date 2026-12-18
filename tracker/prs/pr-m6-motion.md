@@ -1,6 +1,6 @@
 # PR plan for m6-motion
 
-Planned after m6-cuts, m6-framing. Estimated 15–23 files and 500–800 changed lines including tests, docs and tracker updates. **Bundle before opening.** See [sizing and completion rules](README.md#sizing-and-completion).
+Planned after m6-cuts, #18. Estimated 15–23 files and 500–800 changed lines including tests, docs and tracker updates. **Bundle before opening.** See [sizing and completion rules](README.md#sizing-and-completion).
 
 Extend core beat and camera evaluation plus MCP authoring after the static composition work.
 
