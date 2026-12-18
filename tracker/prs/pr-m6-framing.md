@@ -1,6 +1,6 @@
 # PR plan for m6-framing
 
-Planned after m6-cuts, m6-preview. Estimated 19–28 files and 650–900 changed lines including tests, docs and tracker updates. **Bundle if below 25 files.** See [sizing and completion rules](README.md#sizing-and-completion).
+Planned after m6-cuts (merged in #16) and m6-preview. Estimated 19–28 files and 650–900 changed lines including tests, docs and tracker updates. **Bundle if below 25 files.** See [sizing and completion rules](README.md#sizing-and-completion).
 
 Use evaluated frame reports in core camera and transform helpers exposed through ragatta-api.
 
@@ -17,3 +17,5 @@ Use evaluated frame reports in core camera and transform helpers exposed through
 Check projected margins, target order, missing eye data, coincident targets and atomic undo. Confirm a cut edit leaves the base and other cuts intact. Defer continuous tracking and independent head aiming.
 
 Use viewport-matched camera framing (`screen_u`, `screen_v`, `torso_height_frac` with a top-of-head clearance guard `headClipped == false`, as proven in `spikes/s013-pose-retarget/closed_loop.py`) for `F-033`, and distinguish camera-relative vs. world-space `facing` for `T-056`.
+
+**From m6-preview (T-060, T-064):** use the shipped `frame_report` instead of re-deriving projection. Per placement it gives `screen`, `bounds`, `height`, `visibleFraction`, head/neck/hand `world` and `screen`, `headTopMargin`, `headClipped` (true below 0.04) and `torsoHeightFraction`, with `null` plus an `unavailable` reason for missing data (`missingBone`, `noSkeleton`, `behindCamera`, `noInFrameSilhouette`). Reuse `ragatta_capture::frame::project` for margins and screen targets; it matches the renderer's camera. The overlay flag on `capture_still` is available for checking framing visually. `headTopMargin` uses `headTopSource`: `mesh` (head meshes' top through their evaluated transforms) or `bone` (head bone + an unscaled, untilted 0.2 m). The `bone` estimate can understate the head top on scaled rigs, so do not use `headClipped == false` as a clearance guard for `bone`-sourced heads until a scaled or mesh-based check exists.

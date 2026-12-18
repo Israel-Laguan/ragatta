@@ -11,3 +11,5 @@ Use [S-011](../../docs/spikes/011-json-packs-crowds-stress.md) and spikes/s011-m
 ## Acceptance and limits
 
 Compare the four compositions to the local references using frame reports, occlusion, pose and socket alignment. Record unavailable fixtures and workarounds explicitly. Open follow-ups for missing capabilities. Keep generated scenes, reference frames and local renders out of Git.
+
+**From m6-preview:** T-060 is delivered, so it is no longer a missing capability. Record `visibleFraction`, `headClipped`, `headTopMargin`, `torsoHeightFraction` and each `unavailable` reason from `frame_report` as the occlusion and framing evidence, and use the `capture_still` `overlay` flag for the review images.

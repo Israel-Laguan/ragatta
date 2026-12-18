@@ -422,6 +422,13 @@ impl RagattaMcp {
     }
 
     #[tool(
+        description = "Read-only frame report for cut_id at anchor (start by default, or end) or frame (width, height default to the scene's). Returns {cutId, frame, width, height, placements:[{id, visible, screen:[u,v], bounds:{left,top,right,bottom}, height, visibleFraction, landmarks:{head,neck,hand.L,hand.R:{world,screen}}, headClipped, headTopMargin, headTopSource, torsoHeightFraction, unavailable}]} in normalized viewport units, origin top-left. Unavailable values are null with the reason in `unavailable`."
+    )]
+    async fn frame_report(&self, Parameters(r): Parameters<FrameReportReq>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.frame_report(r)).await
+    }
+
+    #[tool(
         description = "Render the frames of a cut, interpolated between its start and end anchors (cut_id, passes: pbr|cel|depth|mask, from/to frame, width, height, out_dir relative). At most 600 images per call; per-frame progress goes to the log. Returns {cutId, frames:[{path,width,height,sha256}]}."
     )]
     async fn render_sequence(&self, Parameters(r): Parameters<RenderSequenceReq>) -> Result<CallToolResult, ErrorData> {

@@ -51,7 +51,7 @@ impl From<DispatchError> for ApiError {
 impl From<RuntimeError> for ApiError {
     fn from(e: RuntimeError) -> Self {
         let status = match e {
-            RuntimeError::UnsupportedPass(_) | RuntimeError::InvalidSize(..) | RuntimeError::NoActiveScene => 400,
+            RuntimeError::UnsupportedPass(_) | RuntimeError::InvalidSize(..) | RuntimeError::NoActiveScene | RuntimeError::MaskCollision(..) => 400,
             _ => 500,
         };
         Self::new(status, "capture", e.to_string())
@@ -63,6 +63,7 @@ mod beats;
 mod capture;
 mod cuts;
 mod export;
+mod frame;
 mod groups;
 mod poses;
 mod scene;
@@ -72,6 +73,7 @@ pub use authoring::*;
 pub use capture::CaptureStillReq;
 pub(crate) use capture::Shot;
 pub use cuts::{OverrideField, SetCutOverrideReq};
+pub use frame::FrameReportReq;
 pub use groups::{RemoveGroupReq, RemovePlacementsReq, UpsertGroupReq};
 pub use poses::UpsertPoseReq;
 pub use scene::InspectSceneReq;
