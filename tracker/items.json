@@ -1376,10 +1376,11 @@
       "notes": [
         "Follow-up to S-006. Keep blocked until all listed prerequisites are done; the tracker does not auto-unblock. Run the real-agent acceptance procedure in docs/spikes/010-mcp-composition-retest.md and record outcomes per client/transport.",
         "2026-12-16: F-021 and F-022 merged in #10. Recheck all 13 prerequisites in docs/spikes/010-mcp-composition-retest.md before unblocking. T-046 alone does not establish real-agent coverage.",
-        "2026-12-17: T-070 is an additional prerequisite for this retest; verify target-height unitScale recommendations during the acceptance run."
+        "2026-12-17: T-070 is an additional prerequisite for this retest; verify target-height unitScale recommendations during the acceptance run.",
+        "2026-12-18: Plan merged with S-012 into tracker/prs/pr-m6-retests.md (branch m6-retests), with shared regression tests and a manual QA checklist for the M-006 tools. S-010 may still run as soon as its own gate passes."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-17"
+      "updated": "2026-12-18"
     },
     {
       "id": "T-047",
@@ -1559,10 +1560,11 @@
         "2026-12-15: Re-blocked against 4 film reference frames (crowd at the crossing, bump OTS, woman in red POV, frozen three-shot); compare in renders/matrix-ref (local). New authoring finding: placement_path beats apply after anchor overrides, so a cut's transform override is silently ignored for a placement that also has a path in that cut.",
         "2026-12-15: Updated scope: validate the 3-language MCP workflow (S-014) end-to-end once pose JSON (S-013), modular glTF characters (S-015), sockets (T-057), frame report (T-060), and lookAt/aimAt (T-062) land.",
         "2026-12-16: PR #9 landed the stress fixes including B-019. The full retest remains blocked by the expanded workflow. Track any missing implementations separately after the spikes. B-015 has a guard test and remains unconfirmed.",
-        "2026-12-16: Blocked pending T-068 and T-069 plus T-057, T-060 and T-062. Require working MCP demonstrations before retest."
+        "2026-12-16: Blocked pending T-068 and T-069 plus T-057, T-060 and T-062. Require working MCP demonstrations before retest.",
+        "2026-12-18: Plan merged with S-010 into tracker/prs/pr-m6-retests.md (branch m6-retests). Adds regressions for real-rig POV, scaled-rig head clearance, clip residency, crowd-scale bulk overrides and S-011 facing yaws."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-16"
+      "updated": "2026-12-18"
     },
     {
       "id": "B-020",
