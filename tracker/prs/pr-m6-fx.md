@@ -1,6 +1,6 @@
 # PR plan for m6-fx
 
-Planned after m6-sockets. Estimated 16–24 files and 550–850 changed lines including tests, docs and tracker updates. **Bundle before opening.** See [sizing and completion rules](README.md#sizing-and-completion).
+Planned after [#20](https://github.com/Israel-Laguan/ragatta/pull/20), m6-sockets. Estimated 16–24 files and 550–850 changed lines including tests, docs and tracker updates. **Bundle before opening.** See [sizing and completion rules](README.md#sizing-and-completion).
 
 Update runtime material and sprite projection with core placement and cut controls.
 
