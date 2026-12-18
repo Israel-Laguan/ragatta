@@ -181,6 +181,7 @@ fn malformed_gltf_reinspection_falls_back_without_poisoning_scene_edits() {
     let snapped = svc.snap_to_ground(SnapToGroundReq { id: "p".into() }).unwrap();
     assert!(snapped["boundsWarning"].as_str().unwrap().contains("using stored node bounds"));
     svc.add_placement(serde_json::from_value(json!({"id":"still-editable","asset_id":"CACHED"})).unwrap()).unwrap();
+    assert!(svc.get_scene().unwrap()["scene"]["placements"].get("still-editable").is_some());
 }
 
 #[test]
