@@ -57,10 +57,15 @@ pub(super) fn cut_warnings(state: &AppState, scene: &SceneDoc, cut: &CutDef) -> 
             let Some(p) = o.anim_time_sec.and(scene.placements.get(placement_id)) else { continue };
             let Some(asset) = state.library.get(&p.asset_id) else { continue };
             let selection = o.pose_or_anim.as_ref().or(p.pose_or_anim.as_ref());
-            if !selection.is_some_and(|name| asset.plays_clip(name)) {
-                warnings.push(json!({"reason":"animSampleIgnored","cutId":cut.id,"placementId":placement_id,"anchor":anchor,
-                    "message":"anim_time_sec has no effect: the selection at this anchor is not a playing clip."}));
-            }
+            // Matches state_at: a one-frame cut is only its start anchor.
+            let message = if anchor == CutAnchorMode::End && cut.duration_frames <= 1 {
+                "anim_time_sec has no effect: a one-frame cut shows only its start anchor."
+            } else if !selection.is_some_and(|name| asset.plays_clip(name)) {
+                "anim_time_sec has no effect: the selection at this anchor is not a playing clip."
+            } else {
+                continue;
+            };
+            warnings.push(json!({"reason":"animSampleIgnored","cutId":cut.id,"placementId":placement_id,"anchor":anchor,"message":message}));
         }
     }
     warnings

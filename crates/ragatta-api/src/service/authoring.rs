@@ -50,9 +50,11 @@ impl Service {
     pub fn list_cuts(&self) -> ApiResult {
         let state = self.bus.state();
         let scene = state.active_scene().ok_or_else(|| ApiError::new(409, "noActiveScene", "load a scene first"))?;
-        let cuts: Vec<_> = scene
-            .cuts
-            .iter()
+        // A loaded manifest keeps its array order; only edits re-sort, so sort here.
+        let mut sorted: Vec<_> = scene.cuts.iter().collect();
+        sorted.sort_by_key(|cut| cut.order);
+        let cuts: Vec<_> = sorted
+            .into_iter()
             .map(|cut| {
                 json!({
                     "id": cut.id,

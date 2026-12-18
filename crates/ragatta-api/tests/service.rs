@@ -1366,3 +1366,44 @@ fn anchor_fields_unset_individually_and_ignored_samples_warn() {
     assert_eq!(emptied["override"], json!(null), "unsetting the last field removes the override");
     assert!(svc.inspect_cut("C").unwrap()["cut"]["start"]["placements"].as_object().unwrap().is_empty());
 }
+
+#[test]
+fn override_unsets_validate_the_merged_selection_and_unchanged_edits_keep_history() {
+    let (svc, _d) = service(Fake::default());
+    let asset = serde_json::from_value(json!({ "id":"A", "name":"a", "sourceUri":"fixture.glb", "clips":["walk"], "poses": {
+        "frozen":{"id":"frozen","label":"Frozen","sourceClip":"walk","sampleTimeSec":0.5}
+    }}))
+    .unwrap();
+    svc.dispatch(Diff::ImportAsset { asset }).unwrap();
+    let cam = json!({ "pos":[0,1,4], "target":[0,1,0], "focalLengthMm":35 });
+    let anchor = |placements: serde_json::Value| json!({ "camera":cam, "placements":placements });
+    let cut = |id: &str, order: u32, frames: u32, end: serde_json::Value| json!({"id":id,"order":order,"name":id,"durationFrames":frames,"deterministicSeed":1,"start":anchor(json!({})),"end":anchor(end)});
+    // Listed out of order on purpose; the one-frame cut's end sample can never show.
+    let scene = json!({ "schemaVersion":1, "id":"S", "name":"s", "fps":24,
+        "placements": { "p":{"id":"p","assetId":"A"}, "q":{"id":"q","assetId":"A","poseOrAnim":"walk"}, "k":{"id":"other","assetId":"A"} },
+        "cuts":[cut("B", 2, 1, json!({ "q": { "animTimeSec": 0.2 } })), cut("C", 1, 5, json!({}))] });
+    svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
+    assert_eq!(svc.list_cuts().unwrap()["cuts"][0]["id"], "C", "listing follows order, not the manifest array");
+    assert_eq!(svc.inspect_cut("B").unwrap()["warnings"][0]["reason"], "animSampleIgnored");
+    let mismatch = svc.inspect_scene(InspectSceneReq { placement_ids: vec!["k".into()], ..Default::default() }).unwrap();
+    assert_eq!(mismatch["placements"][0]["effective"]["id"], "other", "a map key that differs from Placement.id still resolves, no panic");
+
+    let req = |v: serde_json::Value| serde_json::from_value::<SetCutOverrideReq>(v).unwrap();
+    let set = |v| svc.set_cut_override("C".into(), "p".into(), req(v));
+    set(json!({ "pose_or_anim": "walk", "anim_time_sec": 0.4 })).unwrap();
+    assert_eq!(set(json!({ "unset": ["pose_or_anim"] })).unwrap_err().status, 400, "the base p has no clip to keep the sample playing");
+    set(json!({ "pose_or_anim": "frozen", "unset": ["anim_time_sec"] })).unwrap();
+    let q = |v| svc.set_cut_override("C".into(), "q".into(), req(v));
+    q(json!({ "pose_or_anim": "frozen" })).unwrap();
+    // Unsetting the frozen anchor pose exposes q's playing base clip, so the sample is valid.
+    assert_eq!(q(json!({ "anim_time_sec": 0.5, "unset": ["pose_or_anim"] })).unwrap()["override"], json!({ "animTimeSec": 0.5 }));
+    assert_eq!(q(json!({ "clear": true, "visible": true, "unset": ["visible"] })).unwrap()["override"], json!(null), "clear ignores the other fields");
+
+    set(json!({ "visible": false })).unwrap();
+    svc.undo().unwrap();
+    let after_undo = svc.bus.state();
+    let same = set(json!({ "unset": ["transform"] })).unwrap();
+    assert_eq!(same["override"], json!({ "poseOrAnim": "frozen" }));
+    assert_eq!(svc.bus.state(), after_undo, "an unchanged override is not dispatched");
+    assert_eq!(svc.redo().unwrap()["changed"], true, "so redo survives");
+}

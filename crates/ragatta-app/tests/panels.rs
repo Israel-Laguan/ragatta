@@ -136,6 +136,23 @@ fn cuts_panel_adds_a_cut() {
 }
 
 #[test]
+fn cuts_panel_duplicates_the_selected_cut() {
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(700.0, 400.0))
+        .build_ui_state(|ui, (panel, live): &mut (CutsPanel, LiveScene)| panel.ui(ui, live), (CutsPanel::default(), live()));
+    h.run();
+    assert!(h.query_by_label("Duplicate cut").is_none(), "nothing selected yet");
+    h.get_by_label("Add cut").click(); // adds and selects the new cut
+    h.run();
+    let added = h.state().1.state.active_scene().unwrap().cuts.iter().max_by_key(|c| c.order).unwrap().clone();
+    h.get_by_label("Duplicate cut").click();
+    h.run();
+    let cuts = &h.state().1.state.active_scene().unwrap().cuts;
+    let copy = cuts.iter().find(|c| c.id == format!("{}_1", added.id)).expect("the copy gets the first free id");
+    assert_eq!((copy.order, &copy.start, &copy.beats), (added.order + 1, &added.start, &added.beats));
+}
+
+#[test]
 fn photo_panel_draws_its_capture_controls() {
     let mut h = Harness::builder()
         .with_size(egui::vec2(700.0, 400.0))

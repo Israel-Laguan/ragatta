@@ -58,8 +58,9 @@ impl Service {
         }
         let state = self.bus.state();
         let scene = scene_or_error(state.active_scene())?;
-        let effective_placements = state.effective_placements();
-        let effective_lights = scene.effective_lights(state.active_cut(), state.active_anchor);
+        // Project only what was requested.
+        let effective_placements = if r.placement_ids.is_empty() { vec![] } else { state.effective_placements() };
+        let effective_lights = if r.light_ids.is_empty() { Default::default() } else { scene.effective_lights(state.active_cut(), state.active_anchor) };
 
         let mut seen = std::collections::HashSet::new();
         let mut placements = Vec::new();
@@ -69,7 +70,11 @@ impl Service {
             }
             let base =
                 scene.placements.get(&id).ok_or_else(|| ApiError::from(ragatta_bus::DispatchError::Rejected(ReconcileError::UnknownPlacement(id.clone()))))?;
-            let effective = effective_placements.iter().find(|p| p.id == id).expect("base placement has effective projection");
+            // The projection carries `Placement.id`, which a loaded manifest may not keep equal to its map key.
+            let effective = effective_placements
+                .iter()
+                .find(|p| p.id == base.id)
+                .ok_or_else(|| ApiError::new(422, "inconsistentPlacement", format!("placement `{id}` has id `{}`; fix the manifest so they match", base.id)))?;
             placements.push(json!({ "base": base, "effective": effective }));
         }
 

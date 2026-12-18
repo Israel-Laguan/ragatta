@@ -429,6 +429,33 @@ fn cut_anchor_animation_samples_interpolate_and_fall_back_without_leaking_betwee
 }
 
 #[test]
+fn anchor_samples_on_non_playing_selections_are_ignored_and_far_samples_stay_finite() {
+    let base = loaded();
+    let walker: AssetDef = serde_json::from_value(serde_json::json!({ "id": "WALKER", "name": "walker", "sourceUri": "walker.glb", "clips": ["walk"],
+        "poses": { "frozen": { "id": "frozen", "label": "Frozen", "sourceClip": "walk", "sampleTimeSec": 0.5 } } }))
+    .unwrap();
+    let base = reconcile(&base, Diff::ImportAsset { asset: walker }).unwrap().0;
+    let mut manifest = serde_json::to_value(base.active_scene().unwrap()).unwrap();
+    manifest["placements"]["pl_subject"]["assetId"] = serde_json::json!("WALKER");
+    manifest["placements"]["pl_subject"]["poseOrAnim"] = serde_json::json!("walk");
+    manifest["placements"]["pl_subject"]["animTimeSec"] = serde_json::json!(0.3);
+    manifest["cuts"][0]["durationFrames"] = serde_json::json!(5);
+    // The start anchor freezes the pose, so its sample is ignored and the start falls back to the base time.
+    manifest["cuts"][0]["start"]["placements"]["pl_subject"] = serde_json::json!({ "poseOrAnim": "frozen", "animTimeSec": 0.9 });
+    manifest["cuts"][0]["end"]["placements"]["pl_subject"] = serde_json::json!({ "animTimeSec": 0.5 });
+    manifest["cuts"][1]["durationFrames"] = serde_json::json!(3);
+    manifest["cuts"][1]["start"]["placements"]["pl_subject"] = serde_json::json!({ "animTimeSec": -3.0e38 });
+    manifest["cuts"][1]["end"]["placements"]["pl_subject"] = serde_json::json!({ "animTimeSec": 3.0e38 });
+    let scene: SceneDoc = serde_json::from_value(manifest).unwrap();
+    let state = reconcile(&base, Diff::LoadScene { scene }).unwrap().0;
+    let time_at = |cut: &str, frame: u32| state_at(&state, cut, frame).unwrap().active_scene().unwrap().placements["pl_subject"].anim_time_sec.unwrap();
+    assert!((time_at("CUT-01", 4) - 0.5).abs() < 1e-6);
+    assert!((time_at("CUT-01", 2) - 0.4).abs() < 1e-6, "interpolates from the base 0.3, not the ignored 0.9");
+    assert!((0..3).all(|f| time_at("CUT-02", f).is_finite()), "far-apart finite samples do not overflow");
+    assert_eq!(time_at("CUT-02", 1), 0.0);
+}
+
+#[test]
 fn batch_is_all_or_nothing_and_one_undo_step() {
     let s = loaded();
     let sid = "classroom_demo".to_string();

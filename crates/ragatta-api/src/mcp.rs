@@ -206,7 +206,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Apply typed updates to several placements in one atomic edit. `updates` contains objects with `id` and the same optional fields as update_placement. A failed update changes nothing; a successful call is one undo step."
+        description = "Apply typed updates to several placements in one atomic edit. `updates` contains objects with `id` and the same optional fields as update_placement. A failed update changes nothing; a successful call that changes anything is one undo step."
     )]
     async fn update_placements(&self, Parameters(r): Parameters<UpdatePlacementsReq>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.update_placements(r))
@@ -273,7 +273,9 @@ impl RagattaMcp {
         out(self.svc.list_cuts())
     }
 
-    #[tool(description = "Inspect one cut by id. Returns its complete authored definition and placement-path conflict warnings.")]
+    #[tool(
+        description = "Inspect one cut by id. Returns its complete authored definition and warnings: placement-path conflicts and `animSampleIgnored` for anchor clip samples that have no effect."
+    )]
     async fn inspect_cut(&self, Parameters(r): Parameters<IdReq>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.inspect_cut(&r.id))
     }
