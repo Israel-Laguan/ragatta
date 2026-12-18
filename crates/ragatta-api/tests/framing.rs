@@ -178,6 +178,11 @@ fn margins_dolly_back_when_distance_is_free() {
     let r = frame(&svc, "wide", json!({"targets":[{"placement_id":"actor","screen_u":0.5,"screen_v":0.5}],"margin":0.1,"width":160,"height":90})).unwrap();
     assert_eq!(r["diagnostics"]["marginViolations"], json!([]), "{}", r["diagnostics"]);
     assert!(residual(&r, 0) < 0.02);
+    // Off centre: a box narrower than the room still needs to dolly when its near side crosses the margin.
+    svc.undo().unwrap();
+    let r = frame(&svc, "wide", json!({"targets":[{"placement_id":"actor","screen_u":0.15,"screen_v":0.5}],"margin":0.05,"width":160,"height":90})).unwrap();
+    assert_eq!(r["diagnostics"]["marginViolations"], json!([]), "{}", r["diagnostics"]);
+    assert!(residual(&r, 0) < 0.02, "{}", r["diagnostics"]);
 }
 
 #[test]

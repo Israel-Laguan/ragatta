@@ -156,9 +156,9 @@ Check `warnings` before treating a still as complete. Each dependency warning id
 
 Without a POV, the camera moves and keeps the destination anchor's view direction. Every mode keeps the focal length, sensor height and roll.
 
-The top-of-head guard applies only when `headTopSource` is `mesh`. If that head is clipped, the solve pulls its top below the clip margin. A `bone` head top is an unscaled estimate, so it is never used as a guard, and its `headClearance` is reported as `unverified`.
+The top-of-head guard applies only when `headTopSource` is `mesh`, meaning the top of the head meshes as evaluated through the placement's pose and transforms. If that head is clipped, the solve pulls its top below the clip margin. This is a vertical-only constraint, so it does not move targets sideways. A `bone` head top is an unscaled estimate, so it is never used as a guard, and its `headClearance` is reported as `unverified`.
 
-Unmet constraints do not fail the call. The closest camera is still saved, and the problems are listed in `diagnostics`.
+Unmet constraints do not fail the call. The camera from the last round is saved, and the problems are listed in `diagnostics`.
 
 The call returns `{ cutId, anchor, frame, camera, report: {width, height, placements}, diagnostics }`. `diagnostics` holds:
 - `eyeSource`: `eyes`, `head` or null;

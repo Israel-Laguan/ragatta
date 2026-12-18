@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 /// and `chest`, `pelvis`, `spine` as the torso fallback for rigs without arm or leg joints.
 pub const LANDMARKS: [&str; 13] =
     ["head", "neck", "hand.L", "hand.R", "eye.L", "eye.R", "upper_arm.L", "upper_arm.R", "thigh.L", "thigh.R", "chest", "pelvis", "spine"];
+/// The landmarks a report record lists with `world` and `screen` (`landmarks.<name>`).
+pub const REPORTED_LANDMARKS: [&str; 6] = ["head", "neck", "hand.L", "hand.R", "eye.L", "eye.R"];
 /// Extra landmark key: the top of the meshes parented under the head node, when the rig has any.
 pub const HEAD_TOP: &str = "head.top";
 /// S-013: the head counts as clipped when its top is closer than this to the top edge (fraction of image height).
@@ -110,7 +112,7 @@ fn record(cam: &CameraDef, width: u32, height: u32, o: &PlacementObservation) ->
     };
     let screen_of = |name: &str| world(name).and_then(|p| project(cam, width, height, p).ok_or("behindCamera"));
     let mut landmarks = Map::new();
-    for name in ["head", "neck", "hand.L", "hand.R", "eye.L", "eye.R"] {
+    for name in REPORTED_LANDMARKS {
         let entry = match world(name) {
             Ok(p) => json!({"world":p.map(r4), "screen":screen_of(name).map_or_else(|r| gone(&format!("landmarks.{name}.screen"), r), pt2)}),
             Err(reason) => gone(&format!("landmarks.{name}"), reason),

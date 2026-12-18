@@ -307,7 +307,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Solve and save a static camera for one cut anchor (id = cut id, anchor = start (default) | end; frame selects the evaluated state and then needs anchor). targets: [{placement_id, screen_u, screen_v, torso_height_frac?, landmark?}] (normalized, origin top-left; default point is the silhouette centre). margin (default 0.05). pov_placement_id puts the camera at that character's eyes (else head; error if neither) and solves only the aim; otherwise the position is solved and the view direction kept. Lens and roll are kept. Saves the best camera even when constraints are unmet; see diagnostics {eyeSource, residuals, marginViolations, headClearance: ok|clipped|unverified (bone-estimated head top)|unavailable, rounds}. Undoable."
+        description = "Solve and save a static camera for one cut anchor (id = cut id, anchor = start (default) | end; frame selects the evaluated state and then needs anchor). targets: [{placement_id, screen_u, screen_v, torso_height_frac?, landmark?}] (normalized, origin top-left; default point is the silhouette centre). margin (default 0.05). pov_placement_id puts the camera at that character's eyes (else head; error if neither) and solves only the aim; otherwise the position is solved and the view direction kept. Lens and roll are kept. Saves the last round's camera even when constraints are unmet; see diagnostics {eyeSource, residuals, marginViolations, headClearance: ok|clipped|unverified (bone-estimated head top)|unavailable, rounds}. Undoable."
     )]
     async fn frame_cut(&self, Parameters(r): Parameters<FrameCutTool>) -> Result<CallToolResult, ErrorData> {
         self.blocking(move |s| s.frame_cut(r.id, r.frame)).await

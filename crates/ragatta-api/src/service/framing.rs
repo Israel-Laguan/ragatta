@@ -10,7 +10,6 @@ const ROUNDS: usize = 4;
 const TOLERANCE: f32 = 0.005;
 /// Clipped mesh head tops are pulled down to this margin from the top edge (the report's clip margin plus a little).
 const HEAD_TOP_V: f32 = 0.05;
-const LANDMARK_NAMES: [&str; 6] = ["head", "neck", "hand.L", "hand.R", "eye.L", "eye.R"];
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct FrameTarget {
@@ -71,7 +70,7 @@ impl Service {
             if t.torso_height_frac.is_some_and(|f| !(f > 0.0 && f <= 1.0)) {
                 return Err(ApiError::bad(format!("target `{}`: torso_height_frac must lie in (0, 1]", t.placement_id)));
             }
-            if let Some(l) = t.landmark.as_deref().filter(|l| !LANDMARK_NAMES.contains(l)) {
+            if let Some(l) = t.landmark.as_deref().filter(|l| !frame::REPORTED_LANDMARKS.contains(l)) {
                 return Err(ApiError::bad(format!("target `{}`: unknown landmark `{l}`", t.placement_id)));
             }
         }
@@ -168,8 +167,7 @@ impl Service {
                 // Only a mesh-measured head top is trusted as a clearance guard; a bone estimate is reported as unverified.
                 if rec["headTopSource"] == "mesh" && rec["headClipped"] == true {
                     let top = landmark(o, frame::HEAD_TOP).expect("mesh source implies a head top");
-                    let u = frame::project(&cam, w, h, top).map_or(t.screen_u, |p| p[0]);
-                    goals.push(Goal::Point { world: top, uv: [u, HEAD_TOP_V] });
+                    goals.push(Goal::Below { world: top, v: HEAD_TOP_V });
                     worst = 1.0;
                 }
             }
@@ -207,20 +205,28 @@ impl Service {
 }
 
 /// How much farther the camera must be for every target's silhouette to fit inside the margins (1 when it already fits).
+/// Dollying back by `k` shrinks each edge's distance from the target's requested screen point (which the solve holds) by about
+/// `1/k`, so each side needs `k >= reach / room`, measured from that point.
 fn fit_ratio(report: &[Value], targets: &[FrameTarget], margin: f32) -> f32 {
-    let room = 1.0 - 2.0 * margin as f64;
+    let m = margin as f64;
     let mut k: f64 = 1.0;
     for t in targets {
         let b = &report.iter().find(|p| p["id"] == t.placement_id.as_str()).map_or(Value::Null, |p| p["bounds"].clone());
         let (Some(l), Some(tp), Some(r), Some(bt)) = (b["left"].as_f64(), b["top"].as_f64(), b["right"].as_f64(), b["bottom"].as_f64()) else { continue };
-        let m = margin as f64;
-        // A box touching an edge may extend past it: treat it as at least 25% bigger than what is seen.
-        let clipped = |lo: f64, hi: f64| if lo <= 0.0 || hi >= 1.0 { 1.25 } else { 1.0 };
-        if l < m || r > 1.0 - m {
-            k = k.max((r - l) * clipped(l, r) / room);
-        }
-        if tp < m || bt > 1.0 - m {
-            k = k.max((bt - tp) * clipped(tp, bt) / room);
+        let (u, v) = (t.screen_u as f64, t.screen_v as f64);
+        // A box cut by an image edge may extend past it: treat that side as at least 25% longer than what is seen.
+        let cut = |edge: f64| if edge <= 0.0 || edge >= 1.0 { 1.25 } else { 1.0 };
+        // (over the margin, distance from the point to the edge, room from the point to the margin line)
+        for (over, reach, room) in [
+            (l < m, (u - l) * cut(l), u - m),
+            (r > 1.0 - m, (r - u) * cut(r), 1.0 - m - u),
+            (tp < m, (v - tp) * cut(tp), v - m),
+            (bt > 1.0 - m, (bt - v) * cut(bt), 1.0 - m - v),
+        ] {
+            // A requested point inside the margin cannot be fixed by distance; diagnostics report it.
+            if over && room > 0.0 && reach > 0.0 {
+                k = k.max(reach / room);
+            }
         }
     }
     (k.max(1.0) * if k > 1.0 { 1.02 } else { 1.0 }) as f32

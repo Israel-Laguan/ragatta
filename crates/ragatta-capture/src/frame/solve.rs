@@ -11,6 +11,8 @@ pub enum Goal {
     Point { world: V3, uv: [f32; 2] },
     /// Make the projected shoulder-to-hip distance `frac` of the image height (as the report's `torsoHeightFraction`).
     Torso { shoulders: V3, hips: V3, frac: f32 },
+    /// Keep `world` at least `v` below the top edge (vertical only, one-sided: no cost once it clears).
+    Below { world: V3, v: f32 },
 }
 
 /// What the solve may change. Lens and roll are always kept.
@@ -24,8 +26,11 @@ pub enum Mode {
     Aim,
 }
 
-/// Residual for a point behind the camera: large and flat, so the solve steps away from it.
+/// Residual for a point behind the camera: large and constant, so it has no gradient and the solve cannot step out of it.
+/// `solve` therefore starts from a camera that sees every goal point (see `seed`).
 const BEHIND: f32 = 4.0;
+/// `seed` keeps goal points at least this far in front of the camera.
+const MIN_DEPTH: f32 = 0.5;
 const MAX_PITCH: f32 = 1.5;
 
 fn residuals(cam: &CameraDef, w: u32, h: u32, goals: &[Goal]) -> Vec<f32> {
@@ -38,6 +43,7 @@ fn residuals(cam: &CameraDef, w: u32, h: u32, goals: &[Goal]) -> Vec<f32> {
                 (Some(s), Some(p)) => vec![((s[0] - p[0]) * aspect).hypot(s[1] - p[1]) - frac],
                 _ => vec![BEHIND],
             },
+            Goal::Below { world, v } => vec![project(cam, w, h, world).map_or(BEHIND, |p| (v - p[1]).max(0.0))],
         })
         .collect()
 }
@@ -74,6 +80,8 @@ fn linsolve(mut a: Vec<Vec<f32>>, mut b: Vec<f32>) -> Option<Vec<f32>> {
 /// The camera that best meets `goals`, starting from `cam`. With fewer constraints than parameters the damping keeps the
 /// unconstrained ones near the start (one point goal keeps the camera distance).
 pub fn solve(cam: &CameraDef, w: u32, h: u32, goals: &[Goal], mode: Mode) -> CameraDef {
+    let seeded = if mode == Mode::Aim { cam.clone() } else { seed(cam, goals) };
+    let cam = &seeded;
     let d = [0, 1, 2].map(|i| cam.target[i] - cam.pos[i]);
     let len = super::dot(d, d).sqrt().max(1e-3);
     let right = super::norm(super::cross(d, [0.0, 1.0, 0.0])).unwrap_or([1.0, 0.0, 0.0]);
@@ -103,7 +111,7 @@ pub fn solve(cam: &CameraDef, w: u32, h: u32, goals: &[Goal], mode: Mode) -> Cam
                 [0, 1, 2].map(|i| points.iter().map(|p| p[i]).sum::<f32>() / n - cam.pos[i])
             };
             let look = if super::dot(look, look) > 1e-8 { look } else { d };
-            vec![look[0].atan2(look[2]), look[1].atan2(look[0].hypot(look[2]))]
+            vec![look[0].atan2(look[2]), look[1].atan2(look[0].hypot(look[2])).clamp(-MAX_PITCH, MAX_PITCH)]
         }
     };
     if goals.is_empty() {
@@ -116,9 +124,11 @@ pub fn solve(cam: &CameraDef, w: u32, h: u32, goals: &[Goal], mode: Mode) -> Cam
         let eps = 1e-3 * if mode != Mode::Aim { len.max(1.0) } else { 1.0 };
         let jac: Vec<Vec<f32>> = (0..n)
             .map(|k| {
+                // At the pitch bound a forward step would be clamped to no change: difference inward instead.
+                let e = if mode == Mode::Aim && k == 1 && x[1] + eps > MAX_PITCH { -eps } else { eps };
                 let mut xp = x.clone();
-                xp[k] += eps;
-                residuals(&make(&xp), w, h, goals).iter().zip(&r).map(|(a, b)| (a - b) / eps).collect()
+                xp[k] += e;
+                residuals(&make(&xp), w, h, goals).iter().zip(&r).map(|(a, b)| (a - b) / e).collect()
             })
             .collect();
         let jtj: Vec<Vec<f32>> = (0..n).map(|i| (0..n).map(|j| jac[i].iter().zip(&jac[j]).map(|(a, b)| a * b).sum()).collect()).collect();
@@ -127,7 +137,10 @@ pub fn solve(cam: &CameraDef, w: u32, h: u32, goals: &[Goal], mode: Mode) -> Cam
         while lambda < 1e6 {
             let damped = (0..n).map(|i| (0..n).map(|j| jtj[i][j] + if i == j { lambda * (1.0 + jtj[i][i]) } else { 0.0 }).collect()).collect();
             let Some(step) = linsolve(damped, jtr.clone()) else { break };
-            let next: Vec<f32> = x.iter().zip(&step).map(|(a, b)| a + b).collect();
+            let mut next: Vec<f32> = x.iter().zip(&step).map(|(a, b)| a + b).collect();
+            if mode == Mode::Aim {
+                next[1] = next[1].clamp(-MAX_PITCH, MAX_PITCH);
+            }
             let rn = residuals(&make(&next), w, h, goals);
             if cost(&rn) < cost(&r) {
                 (x, r, lambda) = (next, rn, (lambda / 10.0).max(1e-7));
@@ -141,6 +154,21 @@ pub fn solve(cam: &CameraDef, w: u32, h: u32, goals: &[Goal], mode: Mode) -> Cam
         }
     }
     make(&x)
+}
+
+/// `cam` moved back along its view until every goal point is at least `MIN_DEPTH` in front of it.
+fn seed(cam: &CameraDef, goals: &[Goal]) -> CameraDef {
+    let Some(f) = super::norm([0, 1, 2].map(|i| cam.target[i] - cam.pos[i])) else { return cam.clone() };
+    let points = goals.iter().flat_map(|g| match *g {
+        Goal::Point { world, .. } | Goal::Below { world, .. } => vec![world],
+        Goal::Torso { shoulders, hips, .. } => vec![shoulders, hips],
+    });
+    let nearest = points.map(|p| super::dot([0, 1, 2].map(|i| p[i] - cam.pos[i]), f)).fold(f32::MAX, f32::min);
+    if nearest >= MIN_DEPTH {
+        return cam.clone();
+    }
+    let back = [0, 1, 2].map(|i| f[i] * (nearest - MIN_DEPTH));
+    CameraDef { pos: [0, 1, 2].map(|i| cam.pos[i] + back[i]), target: [0, 1, 2].map(|i| cam.target[i] + back[i]), ..cam.clone() }
 }
 
 #[cfg(test)]
@@ -186,6 +214,35 @@ mod tests {
         let c = solve(&cam(), 160, 90, &[Goal::Point { world: [0.3, 1.0, 0.0], uv: [0.5, 0.5] }], Mode::Pan);
         close(at(&c, [0.3, 1.0, 0.0]), [0.5, 0.5]);
         assert!((c.pos[2] - 5.0).abs() < 1e-5 && (c.pos[0] - 0.3).abs() < 1e-3, "{:?}", c.pos);
+    }
+
+    #[test]
+    fn a_goal_behind_the_start_camera_is_reached() {
+        let behind = [0.0, 1.5, 9.0];
+        for mode in [Mode::Position, Mode::Pan] {
+            let c = solve(&cam(), 160, 90, &[Goal::Point { world: behind, uv: [0.5, 0.5] }], mode);
+            close(at(&c, behind), [0.5, 0.5]);
+        }
+    }
+
+    #[test]
+    fn aim_reaches_a_target_near_straight_up() {
+        let eye = CameraDef { pos: [0.0, 0.0, 0.0], target: [0.0, 0.0, 1.0], ..Default::default() };
+        // Straight above the eye: the initial pitch is clamped, and the solve can still tilt to put it at v=0.2.
+        let up = [0.0, 10.0, 0.0];
+        let c = solve(&eye, 160, 90, &[Goal::Point { world: up, uv: [0.5, 0.2] }], Mode::Aim);
+        close(at(&c, up), [0.5, 0.2]);
+    }
+
+    #[test]
+    fn below_is_vertical_and_one_sided() {
+        let top = [0.4, 2.6, 0.0];
+        // Clipped (v < 0.05): pushed below the line without dragging u to any value.
+        let c = solve(&cam(), 160, 90, &[Goal::Below { world: top, v: 0.05 }], Mode::Pan);
+        assert!(at(&c, top)[1] >= 0.05 - 1e-3, "{:?}", at(&c, top));
+        // Already clear: no cost, no move.
+        let c = solve(&cam(), 160, 90, &[Goal::Below { world: [0.0, 1.5, 0.0], v: 0.05 }], Mode::Pan);
+        assert_eq!(c.pos, cam().pos);
     }
 
     #[test]

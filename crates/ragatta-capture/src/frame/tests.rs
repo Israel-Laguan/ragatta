@@ -12,7 +12,7 @@ fn cam() -> CameraDef {
     }
 }
 
-/// A standing figure facing the camera; `head_y` moves only the head.
+/// A standing figure facing the camera; `head_y` moves only the head and eyes.
 fn figure(head_y: f32) -> PlacementObservation {
     let lm = [
         ("head", [0.0, head_y, 0.0]),

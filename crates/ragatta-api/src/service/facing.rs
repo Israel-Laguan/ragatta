@@ -69,12 +69,16 @@ impl Service {
             (FaceScope::Cut, Some(id)) => Some(scene.cuts.iter().find(|c| &c.id == id).ok_or_else(|| rejected(ReconcileError::UnknownCut(id.clone())))?),
         };
         let anchor_def = cut.map(|c| c.anchor(at));
+        // Positions as that anchor renders them: a `placement_path` beat can move a placement away from its authored position.
+        let evaluated = cut.map(|c| state_at_anchor(&state, &c.id, at)).transpose().map_err(rejected)?;
+        let pos_at = |id: &str, authored: Vec3Arr| evaluated.as_ref().and_then(|s| s.active_scene()?.world_transform(id)).map_or(authored, |t| t.pos);
         let local = local_at(scene, anchor_def, &placement_id)?;
-        let world = world_of(scene, &placement_id, &local);
+        let mut world = world_of(scene, &placement_id, &local);
+        world.pos = pos_at(&placement_id, world.pos);
 
         let target = match (r.point, &r.target_placement_id, &r.camera) {
             (Some(p), ..) => p,
-            (_, Some(id), _) => world_of(scene, id, &local_at(scene, anchor_def, id)?).pos,
+            (_, Some(id), _) => pos_at(id, world_of(scene, id, &local_at(scene, anchor_def, id)?).pos),
             (.., Some(c)) => {
                 let still = CaptureStillReq { cut_id: c.cut_id.clone(), anchor: c.anchor.clone(), frame: c.frame, overlay: false, photo: Default::default() };
                 still.evaluate(&state)?.0.active_camera.pos
@@ -87,8 +91,10 @@ impl Service {
             .yawed_to(forward, target)
             .ok_or_else(|| ApiError::bad("the target is straight above or below the placement (or its forward axis is vertical): no heading to face"))?;
         let group = scene.placements[&placement_id].group.as_ref().and_then(|g| scene.groups.get(g));
-        // Only the rotation changes; position and scale stay exactly as authored in group-local space.
-        let transform = Transform3D { rot: group.map_or(turned.rot, |g| g.transform.local_of(&turned).rot), ..local };
+        // Only the rotation changes; position and scale stay exactly as authored in group-local space. The local Euler triple is
+        // kept continuous with the authored one, so a cut interpolating towards it turns rather than tumbles.
+        let rot = group.map_or(turned.rot, |g| ragatta_core::group::rot_near(g.transform.local_of(&turned).rot, local.rot));
+        let transform = Transform3D { rot, ..local };
         let scene_id = scene.id.clone();
         let fallback = asset_forward.is_none();
         let mut out = json!({"placementId":placement_id,"scope":r.scope,"transform":transform,"forwardAxis":forward,"forwardAxisFallback":fallback});

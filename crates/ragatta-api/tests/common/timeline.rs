@@ -45,7 +45,13 @@ pub fn run(mut call: impl FnMut(&str, &str, &str, Value, u16) -> Value) {
     call("undo", "POST", "undo", json!({}), 200);
     // A placement named `bulk` still takes a single override (REST resolves the shadowed path by the missing selection).
     call("clone_placement", "POST", "placements/actor/clone", json!({"id":"actor","new_id":"bulk"}), 200);
-    call("set_cut_override", "PUT", "cuts/wide/overrides/bulk", json!({"id":"wide","placement_id":"bulk","anchor":"end","visible":false}), 200);
+    call(
+        "set_cut_override",
+        "PUT",
+        "cuts/wide/overrides/bulk",
+        json!({"id":"wide","placement_id":"bulk","anchor":"end","visible":false,"placement_ids":null,"group_id":null}),
+        200,
+    );
     assert_eq!(call("get_scene", "GET", "scene", json!({}), 200)["scene"]["cuts"][0]["end"]["placements"]["bulk"], json!({"visible":false}));
     call("undo", "POST", "undo", json!({}), 200);
     call("undo", "POST", "undo", json!({}), 200);

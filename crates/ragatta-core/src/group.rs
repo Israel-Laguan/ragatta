@@ -70,18 +70,33 @@ impl Transform3D {
 }
 
 impl Transform3D {
-    /// T-056: this world transform turned about world +Y only, so `forward` (local axis) points horizontally at `target`.
-    /// Pitch, roll, position and scale are kept. `None` when the target or the turned forward has no horizontal extent.
+    /// T-056: this world transform turned about world +Y only, so `forward` (local axis, after scale) points horizontally at
+    /// `target`. Position, scale and the tilt relative to the horizon are kept; the `rot` components themselves change, picked
+    /// as the Euler triple nearest the current one so that a cut interpolating between them stays upright.
+    /// `None` when the target or the turned forward has no horizontal extent.
     pub fn yawed_to(&self, forward: Vec3Arr, target: Vec3Arr) -> Option<Transform3D> {
         let r = rot_matrix(self.rot);
-        let f = apply(&r, forward);
+        // As `compose` does: scale first (a mirrored axis flips the facing), then rotate.
+        let f = apply(&r, std::array::from_fn(|i| self.scale[i] * forward[i]));
         let (dx, dz) = (target[0] - self.pos[0], target[2] - self.pos[2]);
         if dx.hypot(dz) < 1e-4 || f[0].hypot(f[2]) < 1e-4 {
             return None;
         }
         let delta = dx.atan2(dz) - f[0].atan2(f[2]);
-        Some(Transform3D { rot: euler(&mul(&rot_matrix([0.0, delta, 0.0]), &r)), ..self.clone() })
+        Some(Transform3D { rot: rot_near(euler(&mul(&rot_matrix([0.0, delta, 0.0]), &r)), self.rot), ..self.clone() })
     }
+}
+
+/// The Euler XYZ triple for the same rotation as `rot` that is nearest `near` component-wise: either of the two equivalent
+/// branches (`[a, b, c]` and `[a+pi, pi-b, c+pi]`), each angle shifted by whole turns. Cuts interpolate components linearly,
+/// so a far branch makes an in-between frame tumble even though both endpoints are right.
+pub fn rot_near(rot: Vec3Arr, near: Vec3Arr) -> Vec3Arr {
+    use std::f32::consts::{PI, TAU};
+    let wrap = |a: f32, n: f32| a - ((a - n) / TAU).round() * TAU;
+    let fit = |e: Vec3Arr| -> Vec3Arr { std::array::from_fn(|i| wrap(e[i], near[i])) };
+    let (a, b) = (fit(rot), fit([rot[0] + PI, PI - rot[1], rot[2] + PI]));
+    let dist = |e: &Vec3Arr| (0..3).map(|i| (e[i] - near[i]).abs()).sum::<f32>();
+    if dist(&b) < dist(&a) { b } else { a }
 }
 
 impl SceneDoc {
@@ -217,6 +232,13 @@ mod tests {
         // A +X forward axis faces the target with that axis.
         let side = Transform3D::default().yawed_to([1.0, 0.0, 0.0], [0.0, 0.0, 5.0]).unwrap();
         assert!(heading(&side, [1.0, 0.0, 0.0]).abs() < 1e-5);
+        // Turning to face -Z from rest is a pure yaw in the components too, so interpolation from [0,0,0] stays upright.
+        let back = Transform3D::default().yawed_to([0.0, 0.0, 1.0], [0.0, 0.0, -5.0]).unwrap();
+        assert!(back.rot[0].abs() < 1e-5 && back.rot[2].abs() < 1e-5 && (back.rot[1].abs() - std::f32::consts::PI).abs() < 1e-5, "{:?}", back.rot);
+        // A mirrored Z scale already faces -Z: facing +Z needs a half turn.
+        let mirrored = Transform3D { scale: [1.0, 1.0, -1.0], ..Default::default() };
+        let turned = mirrored.yawed_to([0.0, 0.0, 1.0], [0.0, 0.0, 5.0]).unwrap();
+        assert!((turned.rot[1].abs() - std::f32::consts::PI).abs() < 1e-5, "{:?}", turned.rot);
         // Straight above, or a vertical forward: no heading to turn to.
         assert!(t.yawed_to([0.0, 0.0, 1.0], [1.0, 3.0, 1.0]).is_none());
         assert!(Transform3D::default().yawed_to([0.0, 1.0, 0.0], [5.0, 0.0, 0.0]).is_none());

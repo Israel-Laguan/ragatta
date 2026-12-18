@@ -375,10 +375,14 @@ impl Studio {
                         let label = bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Animation(i).to_string());
                         // Resident like the scene: a clip dropped by a render without this placement would reload the whole file,
                         // and the next render would capture before the reloaded meshes reach the GPU (T-060: lost silhouettes).
+                        // The key starts with NUL, which no file path contains, so it cannot collide with a scene or texture entry.
                         let server = world.resource::<AssetServer>().clone();
-                        let h = resident
-                            .entry(label.to_string())
-                            .or_insert_with(|| server.load_builder().with_settings(gltf_settings).load::<AnimationClip>(label).untyped());
+                        let load = || server.load_builder().with_settings(gltf_settings).load::<AnimationClip>(label.clone()).untyped();
+                        let h = resident.entry(format!("\0clip\0{label}")).or_insert_with(load);
+                        // A failed load is retried, as for textures, so a fixed file is picked up.
+                        if matches!(server.load_state(&*h), LoadState::Failed(_)) {
+                            *h = load();
+                        }
                         Some((h.clone().typed(), seconds))
                     }
                     None => None,

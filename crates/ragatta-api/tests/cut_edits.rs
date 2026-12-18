@@ -103,6 +103,28 @@ fn cut_scope_edits_only_that_anchor_override() {
 }
 
 #[test]
+fn cut_scope_faces_from_where_a_path_puts_the_placement() {
+    let (svc, _d) = service();
+    // A zero-speed path holds the actor at local [4,0,0] (world [5,0,0] in group `stage`) over the start anchor.
+    let beat =
+        json!({"kind":"placement_path","id":"hold","placementId":"actor","startFrame":0,"endFrame":12,"waypoints":[[4.0,0.0,0.0]],"speedMetersPerSec":0});
+    svc.dispatch(Diff::UpsertBeat { cut_id: "close".into(), beat: serde_json::from_value(beat).unwrap() }).unwrap();
+    let r = face(&svc, "actor", json!({"scope":"cut","cut_id":"close","point":[5.0,0.0,5.0]})).unwrap();
+    assert!(r["transform"]["rot"][1].as_f64().unwrap().abs() < 1e-4, "straight ahead from the path position: {r}");
+    assert_eq!(r["transform"]["pos"], json!([0.5, 0.0, 0.0]), "the authored override position is kept");
+    assert_eq!(r["warnings"][0]["reason"], "placementPathOverridesPosition");
+}
+
+#[test]
+fn a_half_turn_in_a_rotated_group_stays_a_yaw() {
+    let (svc, _d) = service();
+    rotate_stage(&svc, [0.0, 0.4, 0.0], [1.0; 3]);
+    let r = face(&svc, "partner", json!({"scope":"cut","cut_id":"wide","anchor":"end","point":[2.0,0.0,-9.0]})).unwrap();
+    let rot = &r["transform"]["rot"];
+    assert!(rot[0].as_f64().unwrap().abs() < 1e-4 && rot[2].as_f64().unwrap().abs() < 1e-4, "no pitch or roll components: {rot}");
+}
+
+#[test]
 fn invalid_facing_requests_change_nothing() {
     let (svc, _d) = service();
     let before = svc.bus.state();
