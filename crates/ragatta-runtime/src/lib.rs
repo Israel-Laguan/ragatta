@@ -25,6 +25,14 @@ enum Job {
     Observe(AppState, u32, u32, Reply<Vec<PlacementObservation>>),
 }
 
+/// Serialises Vulkan device creation and teardown across the engines of one process. Mesa's software driver (CI's
+/// llvmpipe) has segfaulted when several engines start or stop at once, as parallel tests do; rendering stays concurrent.
+fn device_lifecycle() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    // Init panics are caught before the guard drops, so a poisoned lock only means an earlier engine failed to start.
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Owns the headless Bevy app on its own OS thread; captures are serialized through a channel.
 #[derive(Clone)]
 pub struct CaptureEngine {
@@ -44,12 +52,14 @@ impl CaptureEngine {
             .name("ragatta-render".into())
             .spawn(move || {
                 // No GPU adapter makes Bevy panic during init; report it to every caller instead.
+                let lifecycle = device_lifecycle();
                 let mut studio = std::panic::catch_unwind(|| studio::Studio::new(fps)).map_err(|e| {
                     e.downcast_ref::<String>()
                         .cloned()
                         .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
                         .unwrap_or_else(|| "render init panicked".into())
                 });
+                drop(lifecycle);
                 let publish = |s: &mut studio::Studio| *gpu_w.lock().unwrap() = s.gpu_memory();
                 if let Ok(s) = &mut studio {
                     publish(s);
@@ -74,6 +84,8 @@ impl CaptureEngine {
                         publish(s);
                     }
                 }
+                let _teardown = device_lifecycle();
+                drop(studio);
             })
             .expect("spawn render thread");
         Self { tx, thread: Arc::new(Mutex::new(Some(thread))), gpu }
