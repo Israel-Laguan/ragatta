@@ -22,6 +22,7 @@ use bevy::{
     window::ExitCondition,
     world_serialization::WorldAssetRoot,
 };
+use ragatta_capture::frame::{LANDMARKS, PlacementObservation};
 use ragatta_core::{AppState, AssetDef, BoneTag, Placement, RenderPassMode, SceneDoc, Vec3Arr};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -36,7 +37,7 @@ mod util;
 
 use gltf_apply::PendingGltf;
 pub use gltf_apply::apply_ready_gltfs;
-use util::{box_color, hex_color, mask_color, resolve_bones, slot_values};
+use util::{box_color, hex_color, mask_color, mask_rgb, resolve_bones, slot_values};
 
 const MAX_LOAD_FRAMES: u32 = 2000;
 // S-004: the first two frames compile pipelines; one settle frame is byte-identical on every cut tested. 0 renders an empty frame.
@@ -65,6 +66,37 @@ pub type Resident = HashMap<String, UntypedHandle>;
 pub struct Studio {
     apps: SubApps,
     resident: Resident,
+    /// While set, only this placement is projected (T-060 silhouette pass).
+    only: Option<String>,
+}
+
+/// A glTF placement's id and the node behind each canonical landmark bone, so `observe` can read evaluated joint positions.
+#[derive(Component)]
+struct Placed {
+    id: String,
+    landmarks: Vec<(&'static str, String)>,
+}
+
+type Tally = HashMap<[u8; 3], (u32, [u32; 4])>;
+type Landmarks = std::collections::BTreeMap<String, Option<[f32; 3]>>;
+
+/// Pixel count and `[x0, y0, x1, y1)` bounds of every flat colour in a mask render.
+fn tally(png: &[u8]) -> Result<Tally, RuntimeError> {
+    let img = image::load_from_memory(png).map_err(|e| RuntimeError::Encode(e.to_string()))?.to_rgb8();
+    let mut out = Tally::new();
+    for (x, y, px) in img.enumerate_pixels() {
+        if px.0 == [0, 0, 0] {
+            continue;
+        }
+        let e = out.entry(px.0).or_insert((0, [x, y, x, y]));
+        e.0 += 1;
+        e.1 = [e.1[0].min(x), e.1[1].min(y), e.1[2].max(x), e.1[3].max(y)];
+    }
+    for (_, b) in out.values_mut() {
+        b[2] += 1;
+        b[3] += 1;
+    }
+    Ok(out)
 }
 
 /// Headless capture never opens a window; in a workspace build with ragatta-app, Bevy has winit compiled in.
@@ -100,7 +132,7 @@ impl Studio {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / fps.max(1) as f64)));
         app.finish();
         app.cleanup();
-        Self { apps: std::mem::take(app.sub_apps_mut()), resident: HashMap::new() }
+        Self { apps: std::mem::take(app.sub_apps_mut()), resident: HashMap::new(), only: None }
     }
 
     fn update(&mut self) {
@@ -125,6 +157,43 @@ impl Studio {
         }
         std::fs::write(&req.out_path, &png)?;
         Ok(CaptureResult { path: req.out_path.clone(), width: req.width, height: req.height, pass: req.pass, sha256: sha256_hex(&png) })
+    }
+
+    /// T-060: renders the mask pass of every visible placement, and again for each alone (its silhouette, un-occluded),
+    /// and reads the evaluated landmark bones from the full render. `visible_px / silhouette_px` is the visible fraction.
+    /// shortcut: N+1 mask renders; share one render with a depth-sorted mask if crowds make this slow.
+    pub fn observe(&mut self, state: &AppState, width: u32, height: u32) -> Result<Vec<PlacementObservation>, RuntimeError> {
+        let req = CaptureRequest { width, height, pass: RenderPassMode::SemanticMask, out_path: Default::default() };
+        let all = tally(&self.render(state, &req)?)?;
+        let mut landmarks = self.landmarks();
+        let mut out = Vec::new();
+        for p in state.effective_placements().into_iter().filter(|p| p.visible) {
+            let rgb = mask_rgb(&p.id);
+            self.only = Some(p.id.clone());
+            let alone = self.render(state, &req).and_then(|png| tally(&png));
+            self.only = None;
+            let (silhouette_px, bounds) = alone?.get(&rgb).map_or((0, None), |&(n, b)| (n, Some(b)));
+            let visible_px = all.get(&rgb).map_or(0, |t| t.0);
+            out.push(PlacementObservation { landmarks: landmarks.remove(&p.id), id: p.id, visible_px, silhouette_px, bounds });
+        }
+        Ok(out)
+    }
+
+    /// Evaluated world position of each landmark node, per glTF placement of the last render.
+    fn landmarks(&mut self) -> HashMap<String, Landmarks> {
+        let world = self.world();
+        let roots: Vec<_> = world.query::<(Entity, &Placed)>().iter(world).map(|(e, p)| (e, p.id.clone(), p.landmarks.clone())).collect();
+        roots
+            .into_iter()
+            .map(|(root, id, nodes)| {
+                let all = util::descendants(world, root);
+                let found = nodes.into_iter().map(|(bone, node)| {
+                    let at = all.iter().find(|&&e| world.get::<Name>(e).is_some_and(|n| n.as_str() == node));
+                    (bone.to_string(), at.and_then(|&e| world.get::<GlobalTransform>(e)).map(|g| g.translation().to_array()))
+                });
+                (id, found.collect())
+            })
+            .collect()
     }
 
     fn render_cel(&mut self, state: &AppState, req: &CaptureRequest) -> Result<Vec<u8>, RuntimeError> {
@@ -223,7 +292,7 @@ impl Studio {
             camera.insert(DistanceFog { color: Color::BLACK, falloff: FogFalloff::Linear { start: 0.0, end: DEPTH_FAR_M }, ..default() });
         }
 
-        spawn_content(world, &mut self.resident, state, scene, req.pass)?;
+        spawn_content(world, &mut self.resident, state, scene, req.pass, self.only.as_deref())?;
         Ok(target)
     }
 
@@ -346,6 +415,7 @@ impl Studio {
                         },
                         clip,
                     },
+                    Placed { id: p.id.clone(), landmarks: LANDMARKS.iter().map(|&b| (b, a.bone_map.get(b).map_or(b, |t| t.node()).to_string())).collect() },
                     Projected,
                 ));
             }
@@ -372,7 +442,14 @@ fn clear_projected(world: &mut World) {
 }
 
 /// Lights, placements and particles of the active scene for `pass` (the camera and target are the caller's).
-fn spawn_content(world: &mut World, resident: &mut Resident, state: &AppState, scene: &SceneDoc, pass: RenderPassMode) -> Result<(), RuntimeError> {
+fn spawn_content(
+    world: &mut World,
+    resident: &mut Resident,
+    state: &AppState,
+    scene: &SceneDoc,
+    pass: RenderPassMode,
+    only: Option<&str>,
+) -> Result<(), RuntimeError> {
     let mask = matches!(pass, RenderPassMode::SemanticMask | RenderPassMode::Depth);
     if !mask {
         for l in scene.effective_lights(state.active_cut(), state.active_anchor).values() {
@@ -386,7 +463,7 @@ fn spawn_content(world: &mut World, resident: &mut Resident, state: &AppState, s
         }
     }
 
-    for p in state.effective_placements().into_iter().filter(|p| p.visible) {
+    for p in state.effective_placements().into_iter().filter(|p| p.visible && only.is_none_or(|id| id == p.id)) {
         Studio::spawn_placement(world, resident, state.library.get(&p.asset_id), &p, pass)?;
     }
     if !mask {
@@ -401,5 +478,5 @@ pub fn project(world: &mut World, resident: &mut Resident, state: &AppState) -> 
     clear_projected(world);
     let Some(scene) = state.active_scene() else { return Ok(()) };
     world.insert_resource(GlobalAmbientLight { color: Color::WHITE, brightness: 400.0, ..default() });
-    spawn_content(world, resident, state, scene, RenderPassMode::PbrLit)
+    spawn_content(world, resident, state, scene, RenderPassMode::PbrLit, None)
 }

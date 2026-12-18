@@ -4,6 +4,7 @@
 mod gpu_budget;
 mod studio;
 
+use ragatta_capture::frame::PlacementObservation;
 use ragatta_core::AppState;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
@@ -18,7 +19,11 @@ pub mod live {
 // The contract lives in the Bevy-free `ragatta-capture`; re-exported so existing paths keep working.
 pub use ragatta_capture::{CaptureRequest, CaptureResult, Capturer, RuntimeError, blob};
 
-type Job = (AppState, CaptureRequest, mpsc::Sender<Result<CaptureResult, RuntimeError>>);
+type Reply<T> = mpsc::Sender<Result<T, RuntimeError>>;
+enum Job {
+    Capture(AppState, CaptureRequest, Reply<CaptureResult>),
+    Observe(AppState, u32, u32, Reply<Vec<PlacementObservation>>),
+}
 
 /// Owns the headless Bevy app on its own OS thread; captures are serialized through a channel.
 #[derive(Clone)]
@@ -49,15 +54,25 @@ impl CaptureEngine {
                 if let Ok(s) = &mut studio {
                     publish(s);
                 }
-                while let Ok(Some((state, req, reply))) = rx.recv() {
-                    let result = match &mut studio {
-                        Ok(s) => s.seek_and_settle(&state, &req),
-                        Err(msg) => Err(RuntimeError::EngineUnavailable(msg.clone())),
-                    };
+                while let Ok(Some(job)) = rx.recv() {
+                    let unavailable = |msg: &String| RuntimeError::EngineUnavailable(msg.clone());
+                    match job {
+                        Job::Capture(state, req, reply) => {
+                            let _ = reply.send(match &mut studio {
+                                Ok(s) => s.seek_and_settle(&state, &req),
+                                Err(msg) => Err(unavailable(msg)),
+                            });
+                        }
+                        Job::Observe(state, w, h, reply) => {
+                            let _ = reply.send(match &mut studio {
+                                Ok(s) => s.observe(&state, w, h),
+                                Err(msg) => Err(unavailable(msg)),
+                            });
+                        }
+                    }
                     if let Ok(s) = &mut studio {
                         publish(s);
                     }
-                    let _ = reply.send(result);
                 }
             })
             .expect("spawn render thread");
@@ -76,12 +91,22 @@ impl CaptureEngine {
 
     /// Blocking capture of `state` as seen through its active Photo-Mode camera.
     pub fn capture(&self, state: AppState, req: CaptureRequest) -> Result<CaptureResult, RuntimeError> {
-        if !(16..=8192).contains(&req.width) || !(16..=8192).contains(&req.height) {
-            return Err(RuntimeError::InvalidSize(req.width, req.height));
+        let (width, height) = (req.width, req.height);
+        self.request(width, height, |reply| Job::Capture(state, req, reply))
+    }
+
+    /// Blocking T-060 observation: per-placement mask pixel counts and evaluated bone positions. Writes nothing.
+    pub fn observe(&self, state: AppState, width: u32, height: u32) -> Result<Vec<PlacementObservation>, RuntimeError> {
+        self.request(width, height, |reply| Job::Observe(state, width, height, reply))
+    }
+
+    fn request<T>(&self, width: u32, height: u32, job: impl FnOnce(Reply<T>) -> Job) -> Result<T, RuntimeError> {
+        if !(16..=8192).contains(&width) || !(16..=8192).contains(&height) {
+            return Err(RuntimeError::InvalidSize(width, height));
         }
         let died = || RuntimeError::EngineDied("the render thread is gone".into());
         let (rtx, rrx) = mpsc::channel();
-        self.tx.send(Some((state, req, rtx))).map_err(|_| died())?;
+        self.tx.send(Some(job(rtx))).map_err(|_| died())?;
         rrx.recv().map_err(|_| died())?
     }
 }
@@ -89,6 +114,9 @@ impl CaptureEngine {
 impl Capturer for CaptureEngine {
     fn capture(&self, state: AppState, req: CaptureRequest) -> Result<CaptureResult, RuntimeError> {
         CaptureEngine::capture(self, state, req)
+    }
+    fn observe(&self, state: AppState, width: u32, height: u32) -> Result<Vec<PlacementObservation>, RuntimeError> {
+        CaptureEngine::observe(self, state, width, height)
     }
     fn shutdown(&self) {
         CaptureEngine::shutdown(self)

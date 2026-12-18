@@ -199,6 +199,7 @@ fn mcp_stdio_lists_tools_and_captures() {
         "duplicate_session",
         "save_camera_to_cut",
         "capture_photo",
+        "frame_report",
         "get_resource_status",
     ] {
         assert!(names.contains(&t), "missing tool {t}: {names:?}");

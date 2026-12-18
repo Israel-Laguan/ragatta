@@ -53,10 +53,15 @@ pub(super) fn hex_color(s: &str) -> Option<Color> {
 }
 
 /// Stable per-placement colour for the semantic mask pass.
-pub(super) fn mask_color(id: &str) -> Color {
+pub(super) fn mask_rgb(id: &str) -> [u8; 3] {
     let h = sha256_hex(id.as_bytes());
     let b = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap_or(0) | 0x40;
-    Color::srgb_u8(b(0), b(2), b(4))
+    [b(0), b(2), b(4)]
+}
+
+pub(super) fn mask_color(id: &str) -> Color {
+    let [r, g, b] = mask_rgb(id);
+    Color::srgb_u8(r, g, b)
 }
 
 /// Renames pose joints (and applies per-axis signs) through the asset's bone map; names without an entry are used as written.

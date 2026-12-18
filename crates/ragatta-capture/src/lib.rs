@@ -2,6 +2,7 @@
 //! so `ragatta-api` and tests can compile and run without building the renderer.
 
 pub mod blob;
+pub mod frame;
 pub mod ingest;
 pub mod sheet;
 
@@ -55,6 +56,11 @@ pub enum RuntimeError {
 pub trait Capturer: Send + Sync {
     /// Blocking capture.
     fn capture(&self, state: AppState, req: CaptureRequest) -> Result<CaptureResult, RuntimeError>;
+    /// T-060: what the renderer sees of `state` through its active camera at `width` x `height`: one entry per visible placement.
+    /// Never writes a file.
+    fn observe(&self, _state: AppState, _width: u32, _height: u32) -> Result<Vec<frame::PlacementObservation>, RuntimeError> {
+        Err(RuntimeError::EngineUnavailable("this renderer cannot observe frames".into()))
+    }
     /// Release the renderer before process exit (Vulkan teardown). Idempotent.
     fn shutdown(&self);
     /// GPU memory `(used_mb, budget_mb)` as last seen by the renderer; `None` when it cannot tell (no Vulkan memory budget).

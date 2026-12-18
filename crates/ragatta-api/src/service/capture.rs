@@ -8,6 +8,9 @@ pub struct CaptureStillReq {
     pub anchor: Option<String>,
     /// Zero-based frame within the cut.
     pub frame: Option<u32>,
+    /// Draw a centre crosshair, thirds grid and each placement's box and ID from the frame report (default false; not for the depth pass).
+    #[serde(default)]
+    pub overlay: bool,
     #[serde(flatten)]
     pub photo: CapturePhotoReq,
 }
@@ -18,7 +21,7 @@ pub(crate) enum Shot {
 }
 
 impl CaptureStillReq {
-    fn evaluate(&self, state: &AppState) -> Result<(AppState, u32), ApiError> {
+    pub(super) fn evaluate(&self, state: &AppState) -> Result<(AppState, u32), ApiError> {
         let scene = state.active_scene().ok_or_else(|| rejected(ReconcileError::NoActiveScene))?;
         if self.cut_id.trim().is_empty() || !Service::valid_cut_filename(&self.cut_id) {
             return Err(ApiError::bad("cut_id must be a single file name component"));
@@ -85,13 +88,13 @@ impl Service {
             Shot::Photo(r) => (state, r, None),
             Shot::Still(r) => {
                 let (at, frame) = r.evaluate(&state)?;
-                (at, r.photo, Some((r.cut_id, frame)))
+                (at, r.photo, Some((r.cut_id, frame, r.overlay)))
             }
         };
         let scene = state.active_scene().ok_or_else(|| rejected(ReconcileError::NoActiveScene))?;
         let pass = r.pass.as_deref().map(|p| parse_enum("pass", p)).transpose()?.unwrap_or(state.render_pass);
         let mut warnings = vec![];
-        if let Some((id, frame)) = &selection {
+        if let Some((id, frame, _)) = &selection {
             warnings = dependency_warnings(&state);
             if let Some(cut) = scene.cuts.iter().find(|c| &c.id == id) {
                 warnings.extend(beats::path_warnings(scene, cut, beats::PathScope::Frame(*frame)));
@@ -104,13 +107,22 @@ impl Service {
             pass,
             out_path: self.resolve_out(r.out_path)?,
         };
-        let result = self.engine.capture(state, req).map_err(|error| {
+        // The overlay is drawn from the report of this same evaluated state, observed before the state moves into the capture.
+        let overlay = match &selection {
+            Some((.., true)) if pass == RenderPassMode::Depth => return Err(ApiError::bad("overlay is not available for the depth pass")),
+            Some((.., true)) => Some(self.observe_frame(&state, req.width, req.height)?),
+            _ => None,
+        };
+        let mut result = self.engine.capture(state, req).map_err(|error| {
             let mut error = ApiError::from(error);
             if !warnings.is_empty() {
                 error.body["warnings"] = json!(warnings);
             }
             error
         })?;
+        if let Some(placements) = overlay {
+            result.sha256 = draw_overlay(&result.path, &placements)?;
+        }
         self.bus.log.push("info", "photo captured", json!({"path":result.path,"sha256":result.sha256}));
         let mut metadata = serde_json::to_value(&result).expect("serializable");
         // Preview readback is optional. A saved PNG remains a successful capture.
@@ -121,7 +133,7 @@ impl Service {
                 None
             }
         });
-        if let Some((id, frame)) = &selection {
+        if let Some((id, frame, _)) = &selection {
             metadata["cutId"] = json!(id);
             metadata["frame"] = json!(frame);
         }
@@ -130,6 +142,17 @@ impl Service {
         }
         Ok((metadata, png))
     }
+}
+
+/// Draws the framing overlay onto the saved capture and returns the new file's SHA-256.
+fn draw_overlay(path: &Path, placements: &[Value]) -> Result<String, ApiError> {
+    let failed = |e: String| ApiError::new(500, "capture", format!("overlay failed: {e}"));
+    let mut image = image::open(path).map_err(|e| failed(e.to_string()))?.to_rgba8();
+    ragatta_capture::frame::draw_overlay(&mut image, placements);
+    let mut png = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut png, image::ImageFormat::Png).map_err(|e| failed(e.to_string()))?;
+    std::fs::write(path, png.get_ref()).map_err(|e| failed(e.to_string()))?;
+    Ok(ragatta_capture::blob::sha256_hex(png.get_ref()))
 }
 
 fn preview_png(path: &Path, expected_sha256: &str) -> Result<Vec<u8>, String> {
