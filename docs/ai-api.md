@@ -69,6 +69,9 @@
 | `switch_cut` | `POST /api/v1/cuts/:id/activate` | Select a cut’s `start` or `end` anchor, including static placement and light overrides. |
 | `save_camera_to_cut` | `POST /api/v1/cuts/:id/save-camera` | Persist the current Photo-Mode camera into a Cut's `start` or `end` anchor. |
 | `set_cut_override` | `PUT /api/v1/cuts/:id/overrides/:placement` | Set or clear how one placement looks at one anchor of a cut (`anchor`: `start` (default) \| `end`). Give `visible`, `transform` `{pos,rot,scale}`, `pose_or_anim` and/or `anim_time_sec`; omitted fields keep their value. A transform is replaced as a whole, so omitted `rot` and `scale` default to `[0,0,0]` and `[1,1,1]`. `anim_time_sec` is a finite absolute clip sample and requires a playing clip or unfrozen clip pose at that anchor. When either anchor has a sample, the clip time interpolates across the cut; an omitted anchor falls back to the base placement time (or zero). If neither anchor has a sample, existing base-time-plus-frame playback remains. A sample whose anchor selection does not play a clip, or on the end anchor of a one-frame cut, is ignored and reported as `animSampleIgnored`. `unset` lists fields to remove (`visible`, `transform`, `pose_or_anim`, `anim_time_sec`) so they fall back to the base placement; a field cannot be both set and unset, and unsetting the last field removes the override. A sample is validated against the merged override, so unsetting a pose re-checks the remaining selection. An edit that leaves the override unchanged records no undo step. `clear: true` deletes the whole placement override at that anchor and ignores the other fields. MCP: cut id is `id`, plus `placement_id`. Undoable. Returns `{ cutId, anchor, placementId, override, warnings }` (`override` is null after a clear). |
+| `apply_cut_overrides` | `PUT /api/v1/cuts/:id/overrides/bulk` | Apply one edit to many placements at one anchor of a cut (`anchor`: `start` (default) \| `end`). Select with exactly one of `placement_ids` or `group_id` (every member). Give `translate` `[dx,dy,dz]`, `pose_or_anim` and/or `visible`. `translate` is a world-space offset added to each placement's position at that anchor (its override, else its base position) and stored group-local, so members keep their relative layout; rotation and scale are kept. Other override fields keep their value, and a changed `pose_or_anim` is checked against an existing `anim_time_sec` like `set_cut_override`. All overrides are one atomic `Batch`: one unknown placement or invalid override changes nothing (404/400), and one undo reverts the whole edit. An edit that changes nothing records no undo step. Base placements and other cuts are untouched. MCP: cut id is `id`. Returns `{ cutId, anchor, placementIds, overrides, warnings }`. |
+| `face_placement` | `POST /api/v1/placements/:id/face` | Turn a placement's body to face exactly one of `point` `[x,y,z]` (world), `target_placement_id` (its position in the same scope) or `camera` `{cut_id, anchor \| frame}` (that evaluated frame's camera position). `scope` is required: `base` edits the placement's transform; `cut` edits its override at `cut_id`'s `anchor`, merging into the existing override (the base placement is untouched). Only world yaw changes; pitch, roll, position and scale stay as authored, in group-local space for grouped placements. The asset's `forwardAxis` is the facing axis; without one, local +Z is assumed and `forwardAxisFallback` is true. A target straight above or below, or a vertical forward axis, returns 400 without changes. MCP: placement id is `id`. Undoable. Returns `{ placementId, scope, transform, forwardAxis, forwardAxisFallback }`, plus `cutId`, `anchor` and path `warnings` in cut scope. |
+| `frame_cut` | `POST /api/v1/cuts/:id/frame` | Solve and save a static camera for one anchor of a cut. See [Framing](#framing). MCP: cut id is `id`. Undoable. |
 | `list_beats` | `GET /api/v1/cuts/:id/beats` | A cut's timeline beats, its seed and length. A beat runs over `startFrame..=endFrame` of the cut on top of the start/end interpolation; outside that range it does nothing, so those frames match the cut without beats. |
 | `upsert_beat` | `POST /api/v1/cuts/:id/beats` | Add or replace (same `id`) a beat, validated and undoable. Kinds: `light` (`lightId`, `intensity: [from,to]` and/or `colorHex: ["#rrggbb","#rrggbb"]`, ramped across the range), `camera_shake` (`amplitudeM`, `amplitudeRollDeg`, `frequencyHz`; smooth noise seeded by the cut's `deterministicSeed`, no wall clock), `placement_path` (`placementId`, `waypoints`, `speedMetersPerSec`; holds at the last waypoint). `particles` (`origin`, optional `ratePerSec` 30, `lifetimeSec` 1, `speedMetersPerSec` 1, `gravityMps2` 0, `sizeM` 0.05, `colorHex`; CPU-seeded camera-facing quads in the pbr pass and the pbr layer of cel (not mask or depth), none outside the frame range; example in `docs/schemas/particles-beat.example.json`). Any other kind is stored and written back untouched but not rendered. |
 | `remove_beat` | `DELETE /api/v1/cuts/:id/beats/:beat` | Remove a beat by id. |
@@ -133,10 +136,38 @@ Check `warnings` before treating a still as complete. Each dependency warning id
 |---|---|
 | `visible`, `visibleFraction` | `visible` is true when any pixel survives occlusion. `visibleFraction` is surviving pixels over the placement's in-frame silhouette rendered alone: 0 fully hidden, 1 clear. |
 | `screen`, `bounds`, `height` | Bounds centre `[u, v]`; `{left, top, right, bottom}`; bounds height as a fraction of the image. |
-| `landmarks` | `head`, `neck`, `hand.L`, `hand.R`, each `{ world, screen }` from the evaluated pose. `screen` can lie outside 0..1. Rigs name nodes through the asset's `boneMap`; an unmapped canonical name is used as the node name. |
+| `landmarks` | `head`, `neck`, `hand.L`, `hand.R`, `eye.L`, `eye.R`, each `{ world, screen }` from the evaluated pose. `screen` can lie outside 0..1. Rigs name nodes through the asset's `boneMap`; an unmapped canonical name is used as the node name. |
 | `headTopMargin`, `headClipped`, `headTopSource` | The head top's normalized `v` (distance from the top edge); `headClipped` is true below `0.04` (S-013). The head top is the `head` bone plus 0.2 m world-up (`bone`), or the top of the meshes under the head node when that is higher (`mesh`). |
 | `torsoHeightFraction` | Projected distance from the shoulder midpoint (`upper_arm.L/R`, else `chest`, else `neck`) to the hip midpoint (`thigh.L/R`, else `pelvis`, else `spine`) over image height. |
 | `unavailable` | Reason for every `null` above: `noInFrameSilhouette`, `noSkeleton` (box, room or placeholder), `missingBone` or `behindCamera`. |
+
+### Framing
+
+`frame_cut` renders frame reports for a candidate camera, adjusts it and repeats, for up to four rounds. It then saves the result to the destination anchor only, as one undoable `setCutCamera` diff. The live camera, placements, the other anchor and other cuts are unchanged.
+
+| Input | Meaning |
+|---|---|
+| `anchor` | Anchor whose camera is replaced: `start` (default) or `end`. |
+| `frame` | Zero-based frame whose evaluated state is framed. Requires an explicit `anchor`. Without it, the destination anchor's own frame is used. |
+| `targets` | `[{placement_id, screen_u, screen_v, torso_height_frac?, landmark?}]`, in normalized screen units with the origin at the top left. The point placed is the placement's silhouette centre, or `landmark` (`head`, `neck`, `hand.L`, `hand.R`, `eye.L`, `eye.R`). `torso_height_frac` sets the camera distance through the report's `torsoHeightFraction`. |
+| `margin` | Minimum gap between each target's silhouette and the image edges (default `0.05`, must be below `0.45`). When no target has a torso fraction, the camera dollies back until the targets fit. |
+| `pov_placement_id` | Eye-level POV. The camera is placed at the midpoint of that placement's evaluated `eye.L` and `eye.R`, or at its `head` (`eyeSource: "head"`). Only the aim is solved. If the placement has neither, the call returns 400 and the cut is unchanged. |
+| `width`, `height` | Report size; defaults to the scene's. |
+
+Without a POV, the camera moves and keeps the destination anchor's view direction. Every mode keeps the focal length, sensor height and roll.
+
+The top-of-head guard applies only when `headTopSource` is `mesh`. If that head is clipped, the solve pulls its top below the clip margin. A `bone` head top is an unscaled estimate, so it is never used as a guard, and its `headClearance` is reported as `unverified`.
+
+Unmet constraints do not fail the call. The closest camera is still saved, and the problems are listed in `diagnostics`.
+
+The call returns `{ cutId, anchor, frame, camera, report: {width, height, placements}, diagnostics }`. `diagnostics` holds:
+- `eyeSource`: `eyes`, `head` or null;
+- `residuals`: per target, the `want` and seen `screen` positions, the `error` and the torso fractions;
+- `marginViolations`: `[{placementId, edges}]`;
+- `headClearance`: per target, `ok`, `clipped`, `unverified` or `unavailable`;
+- `rounds`.
+
+A request fails without changes in these cases: a target is unknown or not visible at that frame, a requested landmark or torso is unavailable, or a value is out of range.
 
 ### Local session synchronization check
 

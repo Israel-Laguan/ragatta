@@ -69,6 +69,21 @@ impl Transform3D {
     }
 }
 
+impl Transform3D {
+    /// T-056: this world transform turned about world +Y only, so `forward` (local axis) points horizontally at `target`.
+    /// Pitch, roll, position and scale are kept. `None` when the target or the turned forward has no horizontal extent.
+    pub fn yawed_to(&self, forward: Vec3Arr, target: Vec3Arr) -> Option<Transform3D> {
+        let r = rot_matrix(self.rot);
+        let f = apply(&r, forward);
+        let (dx, dz) = (target[0] - self.pos[0], target[2] - self.pos[2]);
+        if dx.hypot(dz) < 1e-4 || f[0].hypot(f[2]) < 1e-4 {
+            return None;
+        }
+        let delta = dx.atan2(dz) - f[0].atan2(f[2]);
+        Some(Transform3D { rot: euler(&mul(&rot_matrix([0.0, delta, 0.0]), &r)), ..self.clone() })
+    }
+}
+
 impl SceneDoc {
     /// Copy a placement half a metre along world X, retaining its group and local rotation/scale.
     pub fn placement_copy(&self, source: &crate::Placement, id: String) -> crate::Placement {
@@ -179,4 +194,31 @@ pub(crate) fn remove(scene: &mut SceneDoc, group_id: &GroupId, delete_members: b
     }
     scene.groups.remove(group_id);
     Ok(fx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn heading(t: &Transform3D, forward: Vec3Arr) -> f32 {
+        let f = apply(&rot_matrix(t.rot), forward);
+        f[0].atan2(f[2])
+    }
+
+    #[test]
+    fn yawed_to_turns_only_about_world_y() {
+        let t = Transform3D { pos: [1.0, 0.5, 1.0], rot: [0.2, 0.7, 0.0], scale: [2.0; 3] };
+        let turned = t.yawed_to([0.0, 0.0, 1.0], [1.0, 9.0, -3.0]).unwrap();
+        // Forward now points at -Z (the target's horizontal direction); its pitch out of the XZ plane is unchanged.
+        assert!((heading(&turned, [0.0, 0.0, 1.0]).abs() - std::f32::consts::PI).abs() < 1e-4);
+        let pitch = |t: &Transform3D| apply(&rot_matrix(t.rot), [0.0, 0.0, 1.0])[1];
+        assert!((pitch(&turned) - pitch(&t)).abs() < 1e-5);
+        assert_eq!((turned.pos, turned.scale), (t.pos, t.scale));
+        // A +X forward axis faces the target with that axis.
+        let side = Transform3D::default().yawed_to([1.0, 0.0, 0.0], [0.0, 0.0, 5.0]).unwrap();
+        assert!(heading(&side, [1.0, 0.0, 0.0]).abs() < 1e-5);
+        // Straight above, or a vertical forward: no heading to turn to.
+        assert!(t.yawed_to([0.0, 0.0, 1.0], [1.0, 3.0, 1.0]).is_none());
+        assert!(Transform3D::default().yawed_to([0.0, 1.0, 0.0], [5.0, 0.0, 0.0]).is_none());
+    }
 }

@@ -202,6 +202,18 @@ pub fn router(svc: Arc<Service>) -> Router {
             post(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.save_camera_to_cut(id, r))) }),
         )
         .route(
+            "/api/v1/cuts/{id}/overrides/bulk",
+            put(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.apply_cut_overrides(id, r))) }),
+        )
+        .route(
+            "/api/v1/cuts/{id}/frame",
+            post(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| blocking(s, move |s| s.frame_cut(id, r)).await) }),
+        )
+        .route(
+            "/api/v1/placements/{id}/face",
+            post(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.face_placement(id, r))) }),
+        )
+        .route(
             "/api/v1/cuts/{id}/overrides/{placement}",
             put(|State(s): S, Path((id, placement)): Path<(String, String)>, b: Option<Json<Value>>| async move {
                 with_body!(b, |r| reply(s.set_cut_override(id, placement, r)))

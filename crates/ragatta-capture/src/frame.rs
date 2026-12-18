@@ -6,9 +6,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
-/// Canonical bones the renderer reports: the four named by the report, the shoulder and hip joints that define torso height,
+/// Canonical bones the renderer reports: the six named by the report (eyes for F-033 POV), the shoulder and hip joints that define torso height,
 /// and `chest`, `pelvis`, `spine` as the torso fallback for rigs without arm or leg joints.
-pub const LANDMARKS: [&str; 11] = ["head", "neck", "hand.L", "hand.R", "upper_arm.L", "upper_arm.R", "thigh.L", "thigh.R", "chest", "pelvis", "spine"];
+pub const LANDMARKS: [&str; 13] =
+    ["head", "neck", "hand.L", "hand.R", "eye.L", "eye.R", "upper_arm.L", "upper_arm.R", "thigh.L", "thigh.R", "chest", "pelvis", "spine"];
 /// Extra landmark key: the top of the meshes parented under the head node, when the rig has any.
 pub const HEAD_TOP: &str = "head.top";
 /// S-013: the head counts as clipped when its top is closer than this to the top edge (fraction of image height).
@@ -31,7 +32,9 @@ pub struct PlacementObservation {
     pub landmarks: Option<BTreeMap<String, Option<[f32; 3]>>>,
 }
 
-type V3 = [f32; 3];
+pub mod solve;
+
+pub type V3 = [f32; 3];
 fn sub(a: V3, b: V3) -> V3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
@@ -107,7 +110,7 @@ fn record(cam: &CameraDef, width: u32, height: u32, o: &PlacementObservation) ->
     };
     let screen_of = |name: &str| world(name).and_then(|p| project(cam, width, height, p).ok_or("behindCamera"));
     let mut landmarks = Map::new();
-    for name in ["head", "neck", "hand.L", "hand.R"] {
+    for name in ["head", "neck", "hand.L", "hand.R", "eye.L", "eye.R"] {
         let entry = match world(name) {
             Ok(p) => json!({"world":p.map(r4), "screen":screen_of(name).map_or_else(|r| gone(&format!("landmarks.{name}.screen"), r), pt2)}),
             Err(reason) => gone(&format!("landmarks.{name}"), reason),

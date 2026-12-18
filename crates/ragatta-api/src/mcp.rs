@@ -76,6 +76,30 @@ pub struct SetCutOverrideTool {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct CutBulkTool {
+    /// The cut's id.
+    pub id: String,
+    #[serde(flatten)]
+    pub bulk: BulkCutOverrideReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct FrameCutTool {
+    /// The cut's id.
+    pub id: String,
+    #[serde(flatten)]
+    pub frame: FrameCutReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct FacePlacementTool {
+    /// The placement to turn.
+    pub id: String,
+    #[serde(flatten)]
+    pub face: FacePlacementReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct UpsertPoseTool {
     /// The asset's id.
     pub id: String,
@@ -268,6 +292,27 @@ impl RagattaMcp {
         out(self.svc.set_cut_override(r.id, r.placement_id, r.set))
     }
 
+    #[tool(
+        description = "Apply one edit to many placements at one anchor of a cut, in one undoable step (id = cut id, anchor = start (default) | end). Select with placement_ids or group_id (exactly one). Give translate [dx,dy,dz] (world-space, added to each placement's position at that anchor; stored group-local), pose_or_anim and/or visible; other override fields keep their value. All or nothing: one bad placement changes nothing. Base placements and other cuts are untouched. Returns {cutId, anchor, placementIds, overrides, warnings}."
+    )]
+    async fn apply_cut_overrides(&self, Parameters(r): Parameters<CutBulkTool>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.apply_cut_overrides(r.id, r.bulk))
+    }
+
+    #[tool(
+        description = "Turn a placement's body (world yaw only) to face a point [x,y,z], target_placement_id, or camera {cut_id, anchor|frame}. scope: base (edit the placement) | cut (edit its override at cut_id's anchor). Uses the asset's forwardAxis, else local +Z (forwardAxisFallback=true). Pitch, roll, position and scale stay as authored. A target straight above or below fails without changes. Undoable."
+    )]
+    async fn face_placement(&self, Parameters(r): Parameters<FacePlacementTool>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.face_placement(r.id, r.face))
+    }
+
+    #[tool(
+        description = "Solve and save a static camera for one cut anchor (id = cut id, anchor = start (default) | end; frame selects the evaluated state and then needs anchor). targets: [{placement_id, screen_u, screen_v, torso_height_frac?, landmark?}] (normalized, origin top-left; default point is the silhouette centre). margin (default 0.05). pov_placement_id puts the camera at that character's eyes (else head; error if neither) and solves only the aim; otherwise the position is solved and the view direction kept. Lens and roll are kept. Saves the best camera even when constraints are unmet; see diagnostics {eyeSource, residuals, marginViolations, headClearance: ok|clipped|unverified (bone-estimated head top)|unavailable, rounds}. Undoable."
+    )]
+    async fn frame_cut(&self, Parameters(r): Parameters<FrameCutTool>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.frame_cut(r.id, r.frame)).await
+    }
+
     #[tool(description = "List cuts in order with compact metadata, beat and override counts, and the selected-cut flag.")]
     async fn list_cuts(&self) -> Result<CallToolResult, ErrorData> {
         out(self.svc.list_cuts())
@@ -422,7 +467,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Read-only frame report for cut_id at anchor (start by default, or end) or frame (width, height default to the scene's). Returns {cutId, frame, width, height, placements:[{id, visible, screen:[u,v], bounds:{left,top,right,bottom}, height, visibleFraction, landmarks:{head,neck,hand.L,hand.R:{world,screen}}, headClipped, headTopMargin, headTopSource, torsoHeightFraction, unavailable}]} in normalized viewport units, origin top-left. Unavailable values are null with the reason in `unavailable`."
+        description = "Read-only frame report for cut_id at anchor (start by default, or end) or frame (width, height default to the scene's). Returns {cutId, frame, width, height, placements:[{id, visible, screen:[u,v], bounds:{left,top,right,bottom}, height, visibleFraction, landmarks:{head,neck,hand.L,hand.R,eye.L,eye.R:{world,screen}}, headClipped, headTopMargin, headTopSource, torsoHeightFraction, unavailable}]} in normalized viewport units, origin top-left. Unavailable values are null with the reason in `unavailable`."
     )]
     async fn frame_report(&self, Parameters(r): Parameters<FrameReportReq>) -> Result<CallToolResult, ErrorData> {
         self.blocking(move |s| s.frame_report(r)).await

@@ -229,6 +229,7 @@ pub enum Diff {
     SetActiveCamera { camera: CameraDef },
     SwitchCut { cut_id: CutId, anchor: CutAnchorMode, hard_cut: bool },
     SaveCameraToCut { cut_id: CutId, anchor: CutAnchorMode },
+    SetCutCamera { cut_id: CutId, anchor: CutAnchorMode, camera: CameraDef },
     SetRenderPass { pass: RenderPassMode },
 
     // Async Runtime Feedback & Recovery

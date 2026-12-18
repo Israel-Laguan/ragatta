@@ -125,6 +125,17 @@ fn camera_validation_and_save_to_cut() {
     let (s, _) = reconcile(&s, Diff::SaveCameraToCut { cut_id: "CUT-01".into(), anchor: CutAnchorMode::End }).unwrap();
     let cut = s.active_scene().unwrap().cuts.iter().find(|c| c.id == "CUT-01").unwrap();
     assert_eq!(cut.end.camera, cam);
+    let framed = CameraDef { pos: [2.0, 1.5, 4.0], ..cam.clone() };
+    assert!(
+        reconcile(
+            &s,
+            Diff::SetCutCamera { cut_id: "CUT-01".into(), anchor: CutAnchorMode::Start, camera: CameraDef { focal_length_mm: 0.0, ..framed.clone() } }
+        )
+        .is_err()
+    );
+    let (s, _) = reconcile(&s, Diff::SetCutCamera { cut_id: "CUT-01".into(), anchor: CutAnchorMode::Start, camera: framed.clone() }).unwrap();
+    let cut = s.active_scene().unwrap().cuts.iter().find(|c| c.id == "CUT-01").unwrap();
+    assert_eq!((&cut.start.camera, &cut.end.camera, &s.active_camera), (&framed, &cam, &cam));
     let (s, _) = reconcile(&s, Diff::SetRenderPass { pass: RenderPassMode::SemanticMask }).unwrap();
     assert_eq!(s.render_pass, RenderPassMode::SemanticMask);
 }

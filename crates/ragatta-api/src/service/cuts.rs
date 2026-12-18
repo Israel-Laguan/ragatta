@@ -3,7 +3,7 @@
 
 use super::beats::{PathScope, path_warnings};
 use super::{ApiError, ApiResult, CutAnchorReq, Service, TransformReq, anchor};
-use ragatta_core::{Diff, PlacementOverride, ReconcileError};
+use ragatta_core::{AppState, Diff, PlacementOverride, ReconcileError, SceneDoc};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
@@ -38,7 +38,106 @@ pub enum OverrideField {
     AnimTimeSec,
 }
 
+/// An override's `anim_time_sec` must sample a clip that its selection (else the base placement's) plays.
+fn check_sample(state: &AppState, scene: &SceneDoc, placement_id: &str, o: &PlacementOverride) -> Result<(), ApiError> {
+    if o.anim_time_sec.is_none() {
+        return Ok(());
+    }
+    let placement = scene.placements.get(placement_id).ok_or_else(|| super::rejected(ReconcileError::UnknownPlacement(placement_id.into())))?;
+    let asset = state.library.get(&placement.asset_id).ok_or_else(|| super::rejected(ReconcileError::UnknownAsset(placement.asset_id.clone())))?;
+    if !o.pose_or_anim.as_ref().or(placement.pose_or_anim.as_ref()).is_some_and(|name| asset.plays_clip(name)) {
+        return Err(ApiError::bad(format!(
+            "anim_time_sec requires a playing clip on placement `{placement_id}`. Set pose_or_anim to a clip or an unfrozen clip pose, or unset anim_time_sec."
+        )));
+    }
+    Ok(())
+}
+
+/// T-058: one edit for many placements at one anchor. Give exactly one of `placement_ids` or `group_id`, and at least one of
+/// `translate`, `pose_or_anim` or `visible`. Other override fields keep their value.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct BulkCutOverrideReq {
+    /// start (default) | end
+    #[serde(flatten)]
+    pub at: CutAnchorReq,
+    pub placement_ids: Option<Vec<String>>,
+    /// Every placement in this group.
+    pub group_id: Option<String>,
+    /// World-space offset added to each placement's position at this anchor (its override, else its base position).
+    pub translate: Option<[f32; 3]>,
+    pub pose_or_anim: Option<String>,
+    pub visible: Option<bool>,
+}
+
 impl Service {
+    pub fn apply_cut_overrides(&self, cut_id: String, r: BulkCutOverrideReq) -> ApiResult {
+        let anchor = anchor(&r.at.anchor)?;
+        if r.translate.is_none() && r.pose_or_anim.is_none() && r.visible.is_none() {
+            return Err(ApiError::bad("give translate, pose_or_anim and/or visible"));
+        }
+        if r.translate.is_some_and(|d| !d.iter().all(|v| v.is_finite())) {
+            return Err(ApiError::bad("translate must be finite"));
+        }
+        let _transition = self.transition.lock().unwrap();
+        let state = self.bus.state();
+        let scene = state.active_scene().ok_or_else(|| super::rejected(ReconcileError::NoActiveScene))?;
+        let cut = scene.cuts.iter().find(|c| c.id == cut_id).ok_or_else(|| super::rejected(ReconcileError::UnknownCut(cut_id.clone())))?;
+        let ids: Vec<String> = match (r.placement_ids, &r.group_id) {
+            (Some(ids), None) => ids,
+            (None, Some(g)) if scene.groups.contains_key(g) => {
+                scene.placements.values().filter(|p| p.group.as_ref() == Some(g)).map(|p| p.id.clone()).collect()
+            }
+            (None, Some(g)) => return Err(super::rejected(ReconcileError::UnknownGroup(g.clone()))),
+            _ => return Err(ApiError::bad("give exactly one of placement_ids or group_id")),
+        };
+        if ids.is_empty() {
+            return Err(ApiError::bad("the selection is empty"));
+        }
+        let mut diffs = vec![];
+        let mut overrides = serde_json::Map::new();
+        let mut warnings = vec![];
+        for id in &ids {
+            let p = scene.placements.get(id).ok_or_else(|| super::rejected(ReconcileError::UnknownPlacement(id.clone())))?;
+            let current = cut.anchor(anchor).placements.get(id);
+            let old = current.cloned().unwrap_or_default();
+            let transform = match r.translate {
+                None => old.transform.clone(),
+                Some(d) => {
+                    let mut local = old.transform.clone().unwrap_or_else(|| p.transform.clone());
+                    // Move in world space, then store group-local, so members keep their place relative to each other.
+                    local.pos = match p.group.as_ref().and_then(|g| scene.groups.get(g)) {
+                        Some(g) => {
+                            let mut world = g.transform.compose(&local);
+                            world.pos = std::array::from_fn(|i| world.pos[i] + d[i]);
+                            g.transform.local_of(&world).pos
+                        }
+                        None => std::array::from_fn(|i| local.pos[i] + d[i]),
+                    };
+                    warnings.extend(path_warnings(scene, cut, PathScope::Transform(id, anchor)));
+                    Some(local)
+                }
+            };
+            let ovr = PlacementOverride {
+                visible: r.visible.or(old.visible),
+                transform,
+                pose_or_anim: r.pose_or_anim.clone().or(old.pose_or_anim),
+                anim_time_sec: old.anim_time_sec,
+            };
+            if r.pose_or_anim.is_some() {
+                check_sample(&state, scene, id, &ovr)?;
+            }
+            overrides.insert(id.clone(), json!(ovr));
+            if current != Some(&ovr) {
+                diffs.push(Diff::SetCutOverride { cut_id: cut_id.clone(), anchor, placement_id: id.clone(), ovr: Some(ovr) });
+            }
+        }
+        // All or nothing, and one undo step: a batch reconciles every override or none.
+        if !diffs.is_empty() {
+            self.dispatch_locked(Diff::Batch { diffs })?;
+        }
+        Ok(json!({ "cutId": cut_id, "anchor": anchor, "placementIds": ids, "overrides": overrides, "warnings": warnings }))
+    }
+
     pub fn set_cut_override(&self, cut_id: String, placement_id: String, r: SetCutOverrideReq) -> ApiResult {
         let anchor = anchor(&r.at.anchor)?;
         if !r.clear && r.visible.is_none() && r.transform.is_none() && r.pose_or_anim.is_none() && r.anim_time_sec.is_none() && r.unset.is_empty() {
@@ -77,14 +176,8 @@ impl Service {
                 anim_time_sec: r.anim_time_sec.or(old.anim_time_sec.filter(|_| keep(OverrideField::AnimTimeSec))),
             };
             // Validate the merged result, so an unset selection or an unset frozen pose is judged by what remains.
-            if let Some(o) = ovr.anim_time_sec.is_some().then_some(&ovr).filter(|_| changes_sample) {
-                let placement = scene.placements.get(&placement_id).ok_or_else(|| super::rejected(ReconcileError::UnknownPlacement(placement_id.clone())))?;
-                let asset = state.library.get(&placement.asset_id).ok_or_else(|| super::rejected(ReconcileError::UnknownAsset(placement.asset_id.clone())))?;
-                if !o.pose_or_anim.as_ref().or(placement.pose_or_anim.as_ref()).is_some_and(|name| asset.plays_clip(name)) {
-                    return Err(ApiError::bad(format!(
-                        "anim_time_sec requires a playing clip on placement `{placement_id}`. Set pose_or_anim to a clip or an unfrozen clip pose, or unset anim_time_sec."
-                    )));
-                }
+            if changes_sample {
+                check_sample(&state, scene, &placement_id, &ovr)?;
             }
             // Unsetting the last field removes the override rather than leaving an empty one behind.
             (ovr != PlacementOverride::default()).then_some(ovr)

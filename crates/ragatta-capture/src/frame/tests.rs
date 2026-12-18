@@ -19,6 +19,8 @@ fn figure(head_y: f32) -> PlacementObservation {
         ("neck", [0.0, 1.6, 0.0]),
         ("hand.L", [0.4, 1.0, 0.0]),
         ("hand.R", [-0.4, 1.0, 0.0]),
+        ("eye.L", [0.03, head_y + 0.08, 0.1]),
+        ("eye.R", [-0.03, head_y + 0.08, 0.1]),
         ("upper_arm.L", [0.2, 1.5, 0.0]),
         ("upper_arm.R", [-0.2, 1.5, 0.0]),
         ("thigh.L", [0.1, 0.9, 0.0]),
@@ -75,6 +77,8 @@ fn centered_figure_reports_framing_metrics() {
     near(&r["torsoHeightFraction"], 0.25);
     assert_eq!(r["landmarks"]["hand.L"]["world"], json!([0.4, 1.0, 0.0]));
     near(&r["landmarks"]["head"]["screen"][0], 0.5);
+    assert_eq!(r["landmarks"]["eye.R"]["world"], json!([-0.03, 1.88, 0.1]));
+    assert!(r["landmarks"]["eye.L"]["screen"][0].as_f64().unwrap() > 0.5);
     assert_eq!(r["unavailable"], json!({}));
 }
 

@@ -30,4 +30,19 @@ pub fn run(mut call: impl FnMut(&str, &str, &str, Value, u16) -> Value) {
     assert_eq!(upsert["warnings"][0]["anchors"], json!(["start", "end"]));
     let removed = call("remove_beat", "DELETE", "cuts/close/beats/walk", json!({"cut_id":"close","beat_id":"walk"}), 200);
     assert_eq!(removed["warnings"], json!([]));
+
+    // T-058, T-056 and F-033 contracts; `overrides/bulk` must not be taken for a placement id.
+    let before = call("get_scene", "GET", "scene", json!({}), 200);
+    let args = json!({"id":"wide","placement_ids":["actor","partner"],"anchor":"end","visible":false});
+    let bulk = call("apply_cut_overrides", "PUT", "cuts/wide/overrides/bulk", args, 200);
+    assert_eq!(bulk["placementIds"], json!(["actor", "partner"]));
+    assert!(call("get_scene", "GET", "scene", json!({}), 200)["scene"]["placements"]["bulk"].is_null());
+    call("apply_cut_overrides", "PUT", "cuts/wide/overrides/bulk", json!({"id":"wide","placement_ids":["actor","ghost"],"visible":false}), 404);
+    call("undo", "POST", "undo", json!({}), 200);
+    let faced = call("face_placement", "POST", "placements/partner/face", json!({"id":"partner","scope":"base","point":[5,0,0]}), 200);
+    assert_eq!(faced["placementId"], "partner");
+    call("face_placement", "POST", "placements/partner/face", json!({"id":"partner","scope":"base","point":[2,9,0]}), 400);
+    call("undo", "POST", "undo", json!({}), 200);
+    call("frame_cut", "POST", "cuts/wide/frame", json!({"id":"wide","targets":[]}), 400);
+    assert_eq!(call("get_scene", "GET", "scene", json!({}), 200), before);
 }
