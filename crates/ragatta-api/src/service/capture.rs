@@ -107,21 +107,22 @@ impl Service {
             pass,
             out_path: self.resolve_out(r.out_path)?,
         };
-        // The overlay is drawn from the report of this same evaluated state, observed before the state moves into the capture.
-        let overlay = match &selection {
-            Some((.., true)) if pass == RenderPassMode::Depth => return Err(ApiError::bad("overlay is not available for the depth pass")),
-            Some((.., true)) => Some(self.observe_frame(&state, req.width, req.height)?),
-            _ => None,
-        };
-        let mut result = self.engine.capture(state, req).map_err(|error| {
-            let mut error = ApiError::from(error);
+        // Every failure after this point keeps the dependency warnings: they usually explain it.
+        let with_warnings = |mut error: ApiError| {
             if !warnings.is_empty() {
                 error.body["warnings"] = json!(warnings);
             }
             error
-        })?;
+        };
+        // The overlay is drawn from the report of this same evaluated state, observed before the state moves into the capture.
+        let overlay = match &selection {
+            Some((.., true)) if pass == RenderPassMode::Depth => return Err(ApiError::bad("overlay is not available for the depth pass")),
+            Some((.., true)) => Some(self.observe_frame(&state, req.width, req.height).map_err(&with_warnings)?),
+            _ => None,
+        };
+        let mut result = self.engine.capture(state, req).map_err(|error| with_warnings(error.into()))?;
         if let Some(placements) = overlay {
-            result.sha256 = draw_overlay(&result.path, &placements)?;
+            result.sha256 = draw_overlay(&result.path, &placements).map_err(&with_warnings)?;
         }
         self.bus.log.push("info", "photo captured", json!({"path":result.path,"sha256":result.sha256}));
         let mut metadata = serde_json::to_value(&result).expect("serializable");

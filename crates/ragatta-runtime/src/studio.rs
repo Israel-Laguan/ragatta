@@ -159,10 +159,9 @@ impl Studio {
         Ok(CaptureResult { path: req.out_path.clone(), width: req.width, height: req.height, pass: req.pass, sha256: sha256_hex(&png) })
     }
 
-    /// T-060: renders the mask pass of every visible placement, and alone (its un-occluded silhouette) each one that is hidden or
-    /// has another colour within 1 px of its visible bounds. Landmark bones come from the full render. Visible fraction: visible / silhouette px.
-    /// shortcut: a silhouette broken into pieces (thin parts) could be occluded away from its visible bounds and read as clear;
-    /// render every placement alone if that shows up.
+    /// T-060: renders the mask pass of every visible placement, then each one alone (its un-occluded silhouette; a lone placement
+    /// needs no second render). Landmark bones come from the full render. Visible fraction: visible / silhouette px.
+    /// shortcut: N+1 mask renders. A skip based on surviving bounds is wrong for silhouettes in separate pieces, so none is attempted.
     pub fn observe(&mut self, state: &AppState, width: u32, height: u32) -> Result<Vec<PlacementObservation>, RuntimeError> {
         let placements: Vec<_> = state.effective_placements().into_iter().filter(|p| p.visible).collect();
         if let Some((a, b)) = mask_collision(placements.iter().map(|p| p.id.as_str())) {
@@ -172,11 +171,11 @@ impl Studio {
         let all = tally(&self.render(state, &req)?)?;
         let mut landmarks = self.landmarks();
         let mut out = Vec::new();
+        let lone = placements.len() == 1;
         for p in placements {
             let rgb = mask_rgb(&p.id);
-            let touches = |b: [u32; 4], o: [u32; 4]| o[0] <= b[2] && b[0] <= o[2] && o[1] <= b[3] && b[1] <= o[3];
             let (silhouette_px, bounds) = match all.get(&rgb) {
-                Some(&(n, b)) if !all.iter().any(|(c, &(_, o))| *c != rgb && touches(b, o)) => (n, Some(b)),
+                Some(&(n, b)) if lone => (n, Some(b)),
                 _ => {
                     self.only = Some(p.id.clone());
                     let alone = self.render(state, &req).and_then(|png| tally(&png));
@@ -206,8 +205,11 @@ impl Studio {
                         found.insert(HEAD_TOP.into(), Some(top));
                     }
                 }
-                (id, found)
+                // No skin and none of the nodes: not a rig at all, so report `noSkeleton` rather than `missingBone`.
+                let skinned = all.iter().any(|&e| world.get::<bevy::mesh::skinning::SkinnedMesh>(e).is_some());
+                (id, (skinned || found.values().any(Option::is_some)).then_some(found))
             })
+            .filter_map(|(id, found)| Some((id, found?)))
             .collect()
     }
 

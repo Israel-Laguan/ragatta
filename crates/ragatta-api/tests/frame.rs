@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 struct Fake {
     captured: Arc<Mutex<Vec<AppState>>>,
     observed: Arc<Mutex<Vec<AppState>>>,
+    fail_observe: bool,
 }
 
 impl Capturer for Fake {
@@ -24,6 +25,9 @@ impl Capturer for Fake {
     }
     /// Half of each placement's silhouette is visible; the head sits 1.7 m above its evaluated position.
     fn observe(&self, state: AppState, _w: u32, _h: u32) -> Result<Vec<PlacementObservation>, RuntimeError> {
+        if self.fail_observe {
+            return Err(RuntimeError::Asset("model failed to load".into()));
+        }
         let seen = state.effective_placements().into_iter().filter(|p| p.visible);
         let out = seen
             .map(|p| {
@@ -46,7 +50,9 @@ impl Capturer for Fake {
 fn service(fake: Fake) -> (Service, tempfile::TempDir) {
     let d = tempfile::tempdir().unwrap();
     let svc = Service::new(fake, d.path().join("out"), d.path().join("blobs")).unwrap();
-    let scene: Value = serde_json::from_str(include_str!("../../../docs/schemas/storyboard.example.json")).unwrap();
+    let mut scene: Value = serde_json::from_str(include_str!("../../../docs/schemas/storyboard.example.json")).unwrap();
+    // The two anchors must differ, or a report for the wrong one could not be told apart.
+    scene["cuts"][1]["end"]["camera"]["pos"] = json!([3.0, 1.0, 3.0]);
     svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
     (svc, d)
 }
@@ -71,9 +77,13 @@ fn report_follows_capture_still_selection_and_changes_nothing() {
     // The renderer saw the same evaluated state a capture would.
     assert_eq!(*fake.observed.lock().unwrap().last().unwrap(), state_at(&before, "close", 12).unwrap());
     // Default size is the scene's; anchors resolve like capture_still.
+    let scene = before.active_scene().unwrap();
     let d = report(json!({"cut_id":"close","anchor":"end"})).unwrap();
-    assert_eq!((d["frame"].clone(), d["width"].clone()), (json!(23), json!(before.active_scene().unwrap().render_width)));
+    assert_eq!((d["frame"].clone(), d["width"].clone(), d["height"].clone()), (json!(23), json!(scene.render_width), json!(scene.render_height)));
+    assert_eq!(*fake.observed.lock().unwrap().last().unwrap(), state_at(&before, "close", 23).unwrap());
     assert_eq!(report(json!({"cut_id":"close"})).unwrap()["frame"], 0);
+    assert_eq!(*fake.observed.lock().unwrap().last().unwrap(), state_at(&before, "close", 0).unwrap());
+    assert_ne!(state_at(&before, "close", 0).unwrap(), state_at(&before, "close", 23).unwrap(), "the anchors are distinguishable");
 
     for bad in [
         json!({"cut_id":"close","frame":24}),
@@ -123,4 +133,15 @@ fn overlay_is_opt_in_and_drawn_from_the_report() {
 
     let depth = still(json!({"overlay":true,"pass":"depth"})).unwrap_err();
     assert_eq!(depth.status, 400);
+}
+
+#[test]
+fn overlay_failures_keep_the_dependency_warnings() {
+    let (svc, _d) = service(Fake { fail_observe: true, ..Default::default() });
+    let still =
+        |overlay| svc.capture_still(serde_json::from_value(json!({"cut_id":"close","width":64,"height":48,"overlay":overlay,"out_path":"x.png"})).unwrap());
+    assert!(still(false).is_ok(), "observation is only needed for the overlay");
+    let error = still(true).unwrap_err();
+    // The fixture has no asset library, so each placement carries a missingAsset warning.
+    assert_eq!(error.body["warnings"][0]["reason"], "missingAsset");
 }

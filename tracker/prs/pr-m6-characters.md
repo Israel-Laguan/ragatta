@@ -10,4 +10,4 @@ After m6-poses and m6-sockets, before S-012. Estimate 30–45 files and
 
 Require demonstrated support for both tasks before the stress retest.
 
-From m6-preview (T-060): the closed-loop `headClipped == false` and torso checks can read `frame_report` (`headClipped`, `headTopMargin`, `torsoHeightFraction`) instead of the spike script. Rig profiles must map `head`, `neck`, `hand.L/R`, `upper_arm.L/R` and `thigh.L/R` in `boneMap`, or those values report `missingBone` (`chest`/`neck` and `pelvis`/`spine` are torso fallbacks).
+From m6-preview (T-060): the closed-loop `headClipped == false` and torso checks can read `frame_report` (`headClipped`, `headTopMargin`, `torsoHeightFraction`) instead of the spike script. Canonical nodes must be resolvable: map them in `boneMap` when the rig's node names differ (unmapped names are used as written); unresolved values report `missingBone`. Torso height uses `upper_arm.L/R` and `thigh.L/R`, falling back to `chest`/`neck` and `pelvis`/`spine`.
