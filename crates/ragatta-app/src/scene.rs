@@ -27,6 +27,8 @@ impl Sel {
 }
 
 #[derive(Clone, PartialEq)]
+// One draft lives at a time, so the size gap costs nothing worth a Box.
+#[allow(clippy::large_enum_variant)]
 enum Draft {
     Placement(Placement),
     Light(LightDef),

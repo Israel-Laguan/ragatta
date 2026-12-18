@@ -4,7 +4,7 @@ use super::util::{SlotValue, accumulated_scale, descendants, euler_deg, hex_colo
 use super::*;
 
 /// A glTF placement whose node-selection / pose / materials still need applying after spawn.
-#[derive(Component)]
+#[derive(Component, Clone)]
 pub(super) struct PendingGltf {
     pub(super) handle: UntypedHandle,
     pub(super) source_node: Option<String>,
@@ -17,6 +17,8 @@ pub(super) struct PendingGltf {
     pub(super) tags: Vec<(BoneTag, String)>,
     /// A baked clip to show and the time in seconds.
     pub(super) clip: Option<(Handle<AnimationClip>, f32)>,
+    /// The projection has a socket or lookAt/aimAt: a clip is evaluated and frozen before the rig pass reads the joints.
+    pub(super) rigged: bool,
 }
 
 /// Updates the animation system needs to show a freshly sought clip in the joints' transforms.
@@ -30,6 +32,8 @@ pub(super) struct LayerPose {
     entities: Vec<Entity>,
     /// Calls to `apply_ready_gltfs` (one update each) still to wait.
     wait: u8,
+    /// The placement's work, re-queued if the scene instance is respawned before the overrides land.
+    retry: Box<PendingGltf>,
 }
 
 /// Applies node selection, pose and materials to glTF placements whose scene has spawned.
@@ -47,6 +51,13 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             layer.wait -= 1;
             all_done = false;
             world.entity_mut(root).insert(layer);
+            continue;
+        }
+        // Loading a clip the file never had resident reloads the whole file, and the scene instance can be respawned under
+        // the same root after `play_clip` ran on the old joints. Start this placement over on the new instance.
+        if layer.entities.iter().any(|&e| world.get_entity(e).is_err()) {
+            all_done = false;
+            world.entity_mut(root).insert(*layer.retry);
             continue;
         }
         let LayerPose { pose, entities, .. } = layer;
@@ -85,20 +96,24 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             all_done = false;
             continue;
         };
-        let PendingGltf { pose, root_offset, colors, mask, source_node, bind_reset, tags, clip, .. } =
-            world.entity_mut(root).take::<PendingGltf>().expect("queried");
+        let pending = world.entity_mut(root).take::<PendingGltf>().expect("queried");
+        // A retry must not add the root offset twice to a root that survives the respawn.
+        let retry = Box::new(PendingGltf { root_offset: if node == root { [0.0; 3] } else { pending.root_offset }, ..pending.clone() });
+        let PendingGltf { pose, root_offset, colors, mask, source_node, bind_reset, tags, clip, rigged, .. } = pending;
         // Reset first: it rewrites every joint Transform, which would undo the node placement and root offset below if one is a joint.
         if bind_reset {
             super::bind::reset_to_bind_pose(world, &all);
         }
 
-        let layer = clip.is_some() && !pose.is_empty();
+        // A rigged projection also waits on a clip without overrides: the rig pass must read (and may write) evaluated joints,
+        // and the dropped player can no longer overwrite lookAt/aimAt rotations.
+        let layer = clip.is_some() && (!pose.is_empty() || rigged);
         if let Some((handle, seconds)) = clip {
             super::clip::play_clip(world, &all, handle, seconds)?;
         }
         if layer {
             all_done = false;
-            world.entity_mut(root).insert(LayerPose { pose: pose.clone(), entities: all.clone(), wait: LAYER_WAIT });
+            world.entity_mut(root).insert(LayerPose { pose: pose.clone(), entities: all.clone(), wait: LAYER_WAIT, retry });
         }
         if source_node.is_some() {
             let parent = world.get::<ChildOf>(node).map(|c| c.parent());
@@ -150,7 +165,14 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             }
         }
     }
-    first_error.map_or(Ok(all_done), Err)
+    if let Some(e) = first_error {
+        return Err(e);
+    }
+    // T-057/T-062: once every pose and clip is in the joints, solve constraints and sockets (once per projection).
+    if all_done && world.remove_resource::<super::rig::RigPending>().is_some() {
+        super::rig::apply(world)?;
+    }
+    Ok(all_done)
 }
 
 /// B-018: a marker child of the tagged joint. Its offset and size are in metres: the joint's accumulated scale is divided out.

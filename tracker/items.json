@@ -1613,14 +1613,15 @@
       "id": "T-057",
       "type": "task",
       "title": "Attach a placement to another placement's bone (socket) so props follow hands",
-      "status": "backlog",
+      "status": "review",
       "milestone": "M-006",
       "notes": [
         "S-011 gun is a separate box positioned by hand at an estimated hand point; B-018 renders bone-tag markers only, not arbitrary assets.",
-        "2026-12-15: S-011 retro: every Agent body rotation or arm tweak detached PROP-GUN in AGENT-3SHOT; bone socket attachment is one of the highest-ROI fixes."
+        "2026-12-15: S-011 retro: every Agent body rotation or arm tweak detached PROP-GUN in AGENT-3SHOT; bone socket attachment is one of the highest-ROI fixes.",
+        "2026-12-18: Implemented on branch m6-sockets. Placement sockets [{joint, placementId, offsetM, rotDeg}] stored on the parent; cut anchors set ([]) or fall back; references, joints (boneMap/nodes), double parents and cycles rejected in reconcile (crates/ragatta-core/src/rig.rs). Runtime rig pass after pose/variation/clip (crates/ragatta-runtime/src/studio/rig.rs). Evidence: crates/ragatta-runtime/tests/sockets.rs puts a 5 cm prop within 3 px of the evaluated hand.R landmark (the frame_report source) at rest, body rot.y 90, the seated pose, clip0 at 0.3 s and 0.9 s, and under a hidden parent; crates/ragatta-api/tests/rigging.rs covers set/clear/undo/invalid edits."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-18"
     },
     {
       "id": "T-058",
@@ -1715,13 +1716,14 @@
       "id": "T-062",
       "type": "task",
       "title": "Semantic lookAt (head/neck) and aimAt (limb) pose targets in world space, eliminating rig-local Euler guesswork",
-      "status": "backlog",
+      "status": "review",
       "milestone": "M-006",
       "notes": [
-        "S-011 retro: aiming Agent's right arm at Neo and turning the woman in red's head to Neo's POV took ~10+ render iterations due to rig-specific Euler axes/signs. World-space lookAt/aimAt targeting a point or placement:bone solves direction cleanly."
+        "S-011 retro: aiming Agent's right arm at Neo and turning the woman in red's head to Neo's POV took ~10+ render iterations due to rig-specific Euler axes/signs. World-space lookAt/aimAt targeting a point or placement:bone solves direction cleanly.",
+        "2026-12-18: Implemented on branch m6-sockets. lookAt {target: point | placement:bone, joints, weight} and aimAt {joint, target, axis} solved in world space after the pose, clip and variation; body transform untouched; degenerate targets fail capture/frame_report naming the placement. Evidence: crates/ragatta-runtime/tests/sockets.rs checks the neck lookAt head landmark against the expected rotation, and that body landmarks stay unchanged, for a point target and for man:head at two clip times; it checks aimAt alignment (cos > 0.999) for point and moving-bone targets, plus the degenerate error."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-18"
     },
     {
       "id": "T-063",

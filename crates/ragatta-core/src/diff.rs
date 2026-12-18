@@ -82,6 +82,14 @@ pub enum Diff {
         placement_id: PlacementId,
         variation: Option<crate::pose::PoseVariation>,
     },
+    /// Replace a placement's sockets, lookAt and aimAt (T-057, T-062).
+    SetRigging {
+        scene_id: SceneId,
+        placement_id: PlacementId,
+        sockets: Vec<crate::rig::Socket>,
+        look_at: Option<crate::rig::LookAt>,
+        aim_at: Option<crate::rig::AimAt>,
+    },
     SetVisible {
         scene_id: SceneId,
         placement_id: PlacementId,
@@ -287,6 +295,18 @@ fn active_cut_mut<'a>(s: &'a mut AppState, cut_id: &str) -> Result<&'a mut CutDe
 /// Pure state transition. Never touches the renderer; the caller applies the side effects.
 pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
     let mut s = state.clone();
+    // Edits that can add, break or retarget a socket or lookAt/aimAt reference; a Batch checks each step on its own.
+    let rig_check = matches!(
+        diff,
+        Diff::ImportAsset { .. }
+            | Diff::LoadScene { .. }
+            | Diff::AddPlacement { .. }
+            | Diff::UpsertPlacement { .. }
+            | Diff::RemovePlacement { .. }
+            | Diff::SetRigging { .. }
+            | Diff::SetCutOverride { .. }
+            | Diff::UpsertCut { .. }
+    );
     let fx = match diff {
         Diff::ImportAsset { asset } => {
             asset.validate_rigging().map_err(ReconcileError::Invalid)?;
@@ -404,6 +424,12 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
             crate::pose::validate_variation(variation.as_ref())?;
             placement_mut(&mut s, &scene_id, &placement_id)?.pose_variation = variation;
             vec![SideEffect::SyncPlacement { placement_id }]
+        }
+        Diff::SetRigging { scene_id, placement_id, sockets, look_at, aim_at } => {
+            let p = placement_mut(&mut s, &scene_id, &placement_id)?;
+            (p.sockets, p.look_at, p.aim_at) = (sockets, look_at, aim_at);
+            // A socket moves another placement, so the whole projection is rebuilt.
+            vec![SideEffect::RebuildProjection]
         }
         Diff::SetVisible { scene_id, placement_id, visible } => {
             placement_mut(&mut s, &scene_id, &placement_id)?.visible = visible;
@@ -538,5 +564,8 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
         }
         Diff::Undo | Diff::Redo => return Err(ReconcileError::NotReconcilable),
     };
+    if rig_check {
+        s.scenes.values().try_for_each(|scene| crate::rig::validate(scene, &s.library))?;
+    }
     Ok((s, fx))
 }

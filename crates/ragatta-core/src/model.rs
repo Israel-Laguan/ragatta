@@ -299,6 +299,15 @@ pub struct Placement {
     /// Seeded joint offsets on top of the pose or clip (T-063), added to the group's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pose_variation: Option<crate::pose::PoseVariation>,
+    /// Placements attached to this one's joints (T-057).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sockets: Vec<crate::rig::Socket>,
+    /// Head/neck chain turned toward a target after the pose (T-062).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look_at: Option<crate::rig::LookAt>,
+    /// One limb bone aimed at a target after the pose (T-062).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aim_at: Option<crate::rig::AimAt>,
 }
 
 /// A named transform that holds placements (one level deep: groups do not nest).
@@ -383,6 +392,15 @@ pub struct PlacementOverride {
     /// between the two anchor times, falling back to the base placement's time at an omitted anchor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anim_time_sec: Option<f32>,
+    /// Sockets at this anchor; `[]` removes the base sockets here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sockets: Option<Vec<crate::rig::Socket>>,
+    /// lookAt at this anchor; `null` removes the base lookAt here, omitted falls back to it.
+    #[serde(default, deserialize_with = "crate::rig::present", skip_serializing_if = "Option::is_none")]
+    pub look_at: Option<Option<crate::rig::LookAt>>,
+    /// aimAt at this anchor; `null` removes the base aimAt here, omitted falls back to it.
+    #[serde(default, deserialize_with = "crate::rig::present", skip_serializing_if = "Option::is_none")]
+    pub aim_at: Option<Option<crate::rig::AimAt>>,
 }
 
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
@@ -593,6 +611,7 @@ impl AppState {
                     if let Some(time) = o.anim_time_sec {
                         p.anim_time_sec = Some(time);
                     }
+                    o.apply_rig(&mut p);
                 }
                 if let Some(g) = p.group.as_ref().and_then(|g| scene.groups.get(g)) {
                     p.transform = g.transform.compose(&p.transform);
