@@ -2,6 +2,8 @@
 
 Planned after [#19](https://github.com/Israel-Laguan/ragatta/pull/19), m6-preview. Estimated 19–28 files and 700–950 changed lines including tests, docs and tracker updates. **Bundle if below 25 files.** See [sizing and completion rules](README.md#sizing-and-completion).
 
+**Measured (PR #20, after review fixes):** 23 files, 1,346 changed lines (+1,264 / −82). That is over the 1,000-line cap. T-057 and T-062 share the core contract, validation and the runtime rig pass, so splitting at the item boundary would duplicate that work. Merging needs the owner's explicit waiver, recorded here.
+
 Extend the core placement model, runtime bone evaluation and MCP tools using calibrated rigs and frame reports.
 
 ## Implementation order

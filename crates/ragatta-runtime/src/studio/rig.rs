@@ -13,14 +13,26 @@ pub(super) struct RigPending;
 
 /// Below this distance (metres) a target gives no direction.
 const DEGENERATE_M: f32 = 1e-4;
+/// lookAt passes: each re-aims from where the previous one left the last joint (a neck turn moves the head).
+const LOOK_PASSES: usize = 8;
+
+/// The last lookAt joint's gaze in its own space, captured at rest (before poses and clips land): the direction that maps to
+/// the asset's forward axis when the rig stands in its rest pose. lookAt turns this, so a posed head turn is corrected too.
+#[derive(Component)]
+pub(super) struct RestGaze(Vec3);
+
+/// Records `RestGaze` for a placement with a lookAt. A missing joint is left for the rig pass to report.
+pub(super) fn capture_rest_gaze(world: &mut World, root: Entity) {
+    let Some(placed) = world.get::<Placed>(root).cloned() else { return };
+    let Some(last) = placed.placement.look_at.as_ref().and_then(|l| l.joints.last()).and_then(|j| joint(world, root, &placed, j).ok()) else { return };
+    let forward = global(world, root).transform_vector3(placed.forward);
+    let local = global(world, last).inverse().transform_vector3(forward);
+    world.entity_mut(root).insert(RestGaze(local));
+}
 
 fn global(world: &World, e: Entity) -> Mat4 {
     let local = world.get::<Transform>(e).map_or(Mat4::IDENTITY, |t| t.to_matrix());
     world.get::<ChildOf>(e).map_or(local, |c| global(world, c.parent()) * local)
-}
-
-fn rotation_of(m: Mat4) -> Quat {
-    m.to_scale_rotation_translation().1
 }
 
 /// The node behind canonical `joint` of the placement rooted at `root` (unmapped names are node names, as for landmarks).
@@ -32,12 +44,13 @@ fn joint(world: &World, root: Entity, placed: &Placed, joint: &str) -> Result<En
         .ok_or_else(|| RuntimeError::Asset(format!("placement `{}`: the model has no node `{node}` for joint `{joint}`", placed.id)))
 }
 
-/// Turns `e` by world rotation `r` about its own origin.
-fn rotate_world(world: &mut World, e: Entity, r: Quat) {
-    let parent = world.get::<ChildOf>(e).map_or(Quat::IDENTITY, |c| rotation_of(global(world, c.parent())));
-    if let Some(mut t) = world.get_mut::<Transform>(e) {
-        // shortcut: exact for uniform scale up the chain (rigs and unit scales are); revisit for a non-uniformly scaled parent.
-        t.rotation = ((parent.inverse() * r * parent) * t.rotation).normalize();
+/// Turns `e` about its own origin so world direction `from`, carried by `e` or a descendant, points along `to`. Solved in the
+/// parent's space, so a non-uniformly scaled parent still ends up with the world directions aligned.
+fn turn(world: &mut World, e: Entity, from: Vec3, to: Vec3) {
+    let inv = world.get::<ChildOf>(e).map_or(Mat4::IDENTITY, |c| global(world, c.parent()).inverse());
+    let (a, b) = (inv.transform_vector3(from).normalize_or_zero(), inv.transform_vector3(to).normalize_or_zero());
+    if let (false, false, Some(mut t)) = (a == Vec3::ZERO, b == Vec3::ZERO, world.get_mut::<Transform>(e)) {
+        t.rotation = (Quat::from_rotation_arc(a, b) * t.rotation).normalize();
     }
 }
 
@@ -65,16 +78,27 @@ fn direction(who: &str, what: &str, from: Vec3, to: Vec3) -> Result<Vec3, Runtim
 fn look(world: &mut World, roots: &HashMap<String, (Entity, Placed)>, root: Entity, placed: &Placed, l: &LookAt) -> Result<(), RuntimeError> {
     let joints = l.joints.iter().map(|j| joint(world, root, placed, j)).collect::<Result<Vec<_>, _>>()?;
     let last = *joints.last().expect("validated: at least one joint");
-    let forward = (rotation_of(global(world, root)) * placed.forward).normalize_or_zero();
-    let to = target_pos(world, roots, &placed.id, "lookAt", &l.target)?;
-    let d = direction(&placed.id, "lookAt", global(world, last).w_axis.truncate(), to)?;
-    if forward == Vec3::ZERO {
+    // Without a rest capture (a root not spawned by the glTF pass), the evaluated head is taken to face the body's forward axis.
+    let local = match world.get::<RestGaze>(root) {
+        Some(g) => g.0,
+        None => global(world, last).inverse().transform_vector3(global(world, root).transform_vector3(placed.forward)),
+    };
+    let gaze = |world: &World| global(world, last).transform_vector3(local).normalize_or_zero();
+    let start = gaze(world);
+    if start == Vec3::ZERO {
         return Err(RuntimeError::Asset(format!("placement `{}`: lookAt has no forward axis", placed.id)));
     }
-    // Assumes the posed head faces the body's forward axis; each joint takes an equal share, so the last ends up turned by R^weight.
-    let share = Quat::IDENTITY.slerp(Quat::from_rotation_arc(forward, d), l.weight / joints.len() as f32);
-    for e in joints {
-        rotate_world(world, e, share);
+    let to = target_pos(world, roots, &placed.id, "lookAt", &l.target)?;
+    for _ in 0..LOOK_PASSES {
+        let d = direction(&placed.id, "lookAt", global(world, last).w_axis.truncate(), to)?;
+        // `weight` of the way from the evaluated gaze to the target, seen from where the last joint is now.
+        let goal = Quat::IDENTITY.slerp(Quat::from_rotation_arc(start, d), l.weight) * start;
+        // Each joint takes an equal share of what remains; the last one closes the gap.
+        for (i, &e) in joints.iter().enumerate() {
+            let g = gaze(world);
+            let step = Quat::IDENTITY.slerp(Quat::from_rotation_arc(g, goal), 1.0 / (joints.len() - i) as f32);
+            turn(world, e, g, step * g);
+        }
     }
     Ok(())
 }
@@ -83,13 +107,13 @@ fn aim(world: &mut World, roots: &HashMap<String, (Entity, Placed)>, root: Entit
     let e = joint(world, root, placed, &a.joint)?;
     let axis = axis_vec(&a.axis).ok_or_else(|| RuntimeError::Asset(format!("placement `{}`: aimAt axis `{}`", placed.id, a.axis)))?;
     let g = global(world, e);
-    let current = (rotation_of(g) * Vec3::from(axis)).normalize_or_zero();
+    let current = g.transform_vector3(Vec3::from(axis)).normalize_or_zero();
     if current == Vec3::ZERO {
         return Err(RuntimeError::Asset(format!("placement `{}`: degenerate aimAt axis", placed.id)));
     }
     let to = target_pos(world, roots, &placed.id, "aimAt", &a.target)?;
     let d = direction(&placed.id, "aimAt", g.w_axis.truncate(), to)?;
-    rotate_world(world, e, Quat::from_rotation_arc(current, d));
+    turn(world, e, current, d);
     Ok(())
 }
 
@@ -130,6 +154,15 @@ pub(super) fn apply(world: &mut World) -> Result<(), RuntimeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::f32::consts::FRAC_PI_2;
+
+    fn rotation_of(m: Mat4) -> Quat {
+        m.to_scale_rotation_translation().1
+    }
+
+    fn pos(world: &World, e: Entity) -> Vec3 {
+        global(world, e).w_axis.truncate()
+    }
 
     fn placed(id: &str, placement: Placement, bones: &[(&str, &str)]) -> Placed {
         Placed {
@@ -195,5 +228,41 @@ mod tests {
         let p = placement("a", serde_json::json!({ "lookAt": { "target": [0.0, 1.5, 0.0], "joints": ["hand"] } }));
         rig(&mut world, Quat::IDENTITY, p);
         assert!(matches!(apply(&mut world), Err(RuntimeError::Asset(m)) if m.contains("degenerate")));
+    }
+
+    #[test]
+    fn look_aims_from_the_moved_head_and_corrects_a_posed_head_turn() {
+        // The neck tilt moves the head, so the direction must be re-solved from the head's new position.
+        let mut world = World::new();
+        let p = placement("a", serde_json::json!({ "lookAt": { "target": [0.0, 2.5, 1.0], "joints": ["arm", "hand"] } }));
+        let (_, _, hand) = rig(&mut world, Quat::IDENTITY, p);
+        apply(&mut world).unwrap();
+        let gaze = rotation_of(global(&world, hand)) * Vec3::Z;
+        let want = (Vec3::new(0.0, 2.5, 1.0) - pos(&world, hand)).normalize();
+        assert!(gaze.dot(want) > 0.9999, "gaze {gaze} vs direction to the target {want}");
+
+        // A pose turned the head a quarter turn after the rest capture; weight 1 still looks straight ahead at the target.
+        let look = |weight: f32| {
+            let mut world = World::new();
+            let p = placement("a", serde_json::json!({ "lookAt": { "target": [0.0, 1.5, 5.0], "joints": ["hand"], "weight": weight } }));
+            let (root, _, hand) = rig(&mut world, Quat::IDENTITY, p);
+            capture_rest_gaze(&mut world, root);
+            world.get_mut::<Transform>(hand).unwrap().rotation = Quat::from_rotation_y(FRAC_PI_2);
+            apply(&mut world).unwrap();
+            rotation_of(global(&world, hand)) * Vec3::Z
+        };
+        assert!(look(1.0).dot(Vec3::Z) > 0.9999, "the posed head is turned back to the target: {}", look(1.0));
+        assert!(look(0.0).dot(Vec3::X) > 0.9999, "weight 0 keeps the posed head: {}", look(0.0));
+    }
+
+    #[test]
+    fn aim_keeps_world_alignment_under_a_non_uniformly_scaled_parent() {
+        let mut world = World::new();
+        let p = placement("a", serde_json::json!({ "aimAt": { "joint": "arm", "target": [1.0, 2.0, 0.0], "axis": "+Y" } }));
+        let (root, arm, hand) = rig(&mut world, Quat::IDENTITY, p);
+        world.get_mut::<Transform>(root).unwrap().scale = Vec3::new(2.0, 1.0, 1.0);
+        apply(&mut world).unwrap();
+        let along = (pos(&world, hand) - pos(&world, arm)).normalize();
+        assert!(along.dot(Vec3::new(1.0, 1.0, 0.0).normalize()) > 0.9999, "the arm points at the target: {along}");
     }
 }

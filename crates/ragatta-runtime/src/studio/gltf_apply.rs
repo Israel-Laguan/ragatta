@@ -104,6 +104,8 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
         if bind_reset {
             super::bind::reset_to_bind_pose(world, &all);
         }
+        // Before any pose or clip lands: lookAt measures its head turn from the rest gaze.
+        super::rig::capture_rest_gaze(world, root);
 
         // A rigged projection also waits on a clip without overrides: the rig pass must read (and may write) evaluated joints,
         // and the dropped player can no longer overwrite lookAt/aimAt rotations.

@@ -294,19 +294,37 @@ fn active_cut_mut<'a>(s: &'a mut AppState, cut_id: &str) -> Result<&'a mut CutDe
 
 /// Pure state transition. Never touches the renderer; the caller applies the side effects.
 pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
+    let check = needs_rig_check(&diff);
+    let (s, fx) = apply(state, diff)?;
+    // Checked on the result, so a Batch is judged by its final state whatever the order of its steps.
+    if check {
+        s.scenes.values().try_for_each(|scene| crate::rig::validate(scene, &s.library))?;
+    }
+    Ok((s, fx))
+}
+
+/// Edits that can add, break or retarget a socket or lookAt/aimAt reference (deleting placements included).
+fn needs_rig_check(diff: &Diff) -> bool {
+    match diff {
+        Diff::Batch { diffs } => diffs.iter().any(needs_rig_check),
+        d => matches!(
+            d,
+            Diff::ImportAsset { .. }
+                | Diff::LoadScene { .. }
+                | Diff::AddPlacement { .. }
+                | Diff::UpsertPlacement { .. }
+                | Diff::RemovePlacement { .. }
+                | Diff::RemoveGroup { delete_members: true, .. }
+                | Diff::SetRigging { .. }
+                | Diff::SetCutOverride { .. }
+                | Diff::UpsertCut { .. }
+        ),
+    }
+}
+
+/// `reconcile` without the rig check: a Batch applies its steps with this and is checked once at the end.
+fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
     let mut s = state.clone();
-    // Edits that can add, break or retarget a socket or lookAt/aimAt reference; a Batch checks each step on its own.
-    let rig_check = matches!(
-        diff,
-        Diff::ImportAsset { .. }
-            | Diff::LoadScene { .. }
-            | Diff::AddPlacement { .. }
-            | Diff::UpsertPlacement { .. }
-            | Diff::RemovePlacement { .. }
-            | Diff::SetRigging { .. }
-            | Diff::SetCutOverride { .. }
-            | Diff::UpsertCut { .. }
-    );
     let fx = match diff {
         Diff::ImportAsset { asset } => {
             asset.validate_rigging().map_err(ReconcileError::Invalid)?;
@@ -552,7 +570,7 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
             }
             let mut fx = vec![];
             for d in diffs {
-                let (next, f) = reconcile(&s, d)?;
+                let (next, f) = apply(&s, d)?;
                 s = next;
                 fx.extend(f);
             }
@@ -564,8 +582,5 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
         }
         Diff::Undo | Diff::Redo => return Err(ReconcileError::NotReconcilable),
     };
-    if rig_check {
-        s.scenes.values().try_for_each(|scene| crate::rig::validate(scene, &s.library))?;
-    }
     Ok((s, fx))
 }

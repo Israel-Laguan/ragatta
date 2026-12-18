@@ -196,7 +196,7 @@ T-057 and T-062 are set with `update_placement` (base) or `set_cut_override` (on
 ```
 
 - A socket stores the attached placement's id on the parent. Each frame, that placement's root follows the evaluated joint. `offsetM` is in metres along the joint's axes, `rotDeg` is applied after the joint's rotation, and the prop keeps its own scale. A placement has at most one socket parent.
-- A target is a world point or `"placement:bone"`, evaluated at the rendered frame, so a moving bone is tracked. `lookAt` aligns the asset's `forwardAxis` (else +Z) with the target. The listed joints share the turn in order, scaled by `weight`. `aimAt` points one bone's local `axis` at the target. It is one bone, not IK.
+- A target is a world point or `"placement:bone"`, evaluated at the rendered frame, so a moving bone is tracked. `lookAt` turns the evaluated head toward the target. Its gaze is the asset's `forwardAxis` (else +Z) as carried by the last joint from the rest pose, so a pose that already turned the head is corrected. The listed joints share the turn in order, the direction is re-solved from where the head ends up, and `weight` (0 keeps the pose, 1 looks straight at the target) scales it. `aimAt` points one bone's local `axis` at the target. It is one bone, not IK.
 - Constraints apply after pose, pose variation and clip evaluation, then sockets follow the resulting joints. The body transform is unchanged, so `face_placement` still owns body facing.
 - Joints are canonical names from the asset's `boneMap` (or recorded node names). Edits are rejected and change nothing for:
   - an unknown placement or joint
