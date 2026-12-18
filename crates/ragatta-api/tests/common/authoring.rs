@@ -9,6 +9,10 @@ mod timeline;
 pub fn run(mut call: impl FnMut(&str, &str, &str, Value, u16) -> Value) {
     let scene: Value = serde_json::from_str(include_str!("../../../../docs/schemas/storyboard.example.json")).unwrap();
     call("load_scene", "POST", "scene/load", json!({"scene":scene}), 200);
+    let inspected =
+        call("inspect_asset", "POST", "assets/inspect", json!({"path":concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/test/CesiumMan.glb")}), 200);
+    assert!(inspected["selectableNodes"].as_array().is_some_and(|nodes| !nodes.is_empty()));
+    assert_eq!(inspected["forwardAxisKnown"], false);
     let light = json!({"id":"fill","kind":"point","intensity":2,"colorHex":"#fff","pos":[2,2,0]});
     assert_eq!(call("upsert_light", "PUT", "lights", json!({"light":light}), 200)["lightId"], "fill");
     let mut cut = scene["cuts"][1].clone();
@@ -69,7 +73,22 @@ pub fn run(mut call: impl FnMut(&str, &str, &str, Value, u16) -> Value) {
         }
     }
     assert_eq!(call("get_scene", "GET", "scene", json!({}), 200), before);
-    timeline::run(call);
+    timeline::run(&mut call);
+    call(
+        "import_asset",
+        "POST",
+        "assets/import",
+        json!({
+            "path":concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/test/CesiumMan.glb"),
+            "id":"SNAP-PROBE",
+            "attribution":{"author":"Test author","license":"CC-BY","sourceUrl":"https://example.test/model"}
+        }),
+        200,
+    );
+    call("add_placement", "POST", "placements", json!({"id":"snap-probe","asset_id":"SNAP-PROBE"}), 200);
+    call("snap_to_ground", "POST", "placements/snap-probe/snap-to-ground", json!({"id":"snap-probe"}), 200);
+    let export = call("export_scene", "POST", "scene/export", json!({"out_dir":"authoring-export"}), 200);
+    assert!(std::path::Path::new(export["scene"].as_str().unwrap()).is_file());
 }
 
 pub fn mcp(mut rpc: impl FnMut(Value) -> Value) {

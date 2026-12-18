@@ -61,6 +61,32 @@ pub struct MemoryEstimate {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Bounds3 {
+    pub min: Vec3Arr,
+    pub max: Vec3Arr,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AssetNode {
+    pub name: String,
+    pub index: usize,
+    #[serde(default)]
+    pub selectable: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_index: Option<usize>,
+    #[serde(default)]
+    pub mesh_names: Vec<String>,
+    #[serde(default)]
+    pub armature_names: Vec<String>,
+    #[serde(default)]
+    pub bounds: Option<Bounds3>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grounding_bounds: Option<Bounds3>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NamedPose {
     pub id: String,
     pub label: String,
@@ -169,6 +195,7 @@ impl AssetDef {
 
 /// Credit owed to the author of a third-party asset (CC-BY and similar).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Attribution {
     pub author: String,
@@ -205,6 +232,14 @@ pub struct AssetDef {
     pub instancing_mode: InstancingMode,
     #[serde(default)]
     pub memory_estimate: MemoryEstimate,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bounds: Option<Bounds3>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nodes: Vec<AssetNode>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub clip_durations_sec: BTreeMap<String, f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forward_axis: Option<Vec3Arr>,
     #[serde(default)]
     pub material_slots: BTreeMap<String, String>,
     #[serde(default)]
@@ -447,6 +482,9 @@ pub struct SceneDoc {
     pub lights: BTreeMap<String, LightDef>,
     #[serde(default)]
     pub cuts: Vec<CutDef>,
+    /// The cut selected when this scene was last saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_cut_id: Option<CutId>,
 }
 
 fn default_fps() -> u32 {

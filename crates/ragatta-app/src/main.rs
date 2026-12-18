@@ -52,7 +52,8 @@ fn load(args: &Args, sessions: &mut Sessions) -> Result<AppState, String> {
     if let Some(name) = &args.session {
         let (scene, stamp) = sessions.store.load_stamped(name).map_err(|e| e.to_string())?;
         state = reconcile(&state, Diff::LoadScene { scene: scene.clone() }).map_err(|e| e.to_string())?.0;
-        sessions.attach_loaded(name, scene, stamp);
+        let active = state.active_scene().cloned().ok_or_else(|| "loaded session has no active scene".to_owned())?;
+        sessions.attach_loaded(name, active, stamp);
     }
     Ok(state)
 }

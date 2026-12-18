@@ -1,6 +1,6 @@
 # PR plan for m6-cuts
 
-Planned after m6-ai-api. B-013 and B-020 moved to [m6-capture](pr-m6-capture.md). Recalculate size for the remaining items. **Bundle if below 25 files.** See [sizing and completion rules](README.md#sizing-and-completion).
+Planned after [#14](https://github.com/Israel-Laguan/ragatta/pull/14). B-013 and B-020 shipped there. Recalculate size for the remaining items. **Bundle if below 25 files.** See [sizing and completion rules](README.md#sizing-and-completion).
 
 Extend core cut evaluation, placement edits and the API service over the existing cut and group operations.
 

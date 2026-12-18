@@ -3,8 +3,14 @@
 
 pub mod watch;
 
-use ragatta_core::{LoadError, SceneDoc, load_scene_file};
-use std::path::{Path, PathBuf};
+use fs2::FileExt;
+use ragatta_core::{LoadError, SceneDoc};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File, OpenOptions},
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
 
 /// Where sessions live unless `--sessions-dir` says otherwise.
 pub const DEFAULT_DIR: &str = ".ragatta/sessions";
@@ -18,6 +24,8 @@ pub enum SessionError {
     NotFound(String),
     #[error("a session named `{0}` already exists")]
     Exists(String),
+    #[error("stale revision for session `{name}`: expected {expected}, found {actual}", actual = .actual.as_deref().unwrap_or("missing"))]
+    RevisionConflict { name: String, expected: String, actual: Option<String> },
     #[error("{0}")]
     Load(#[from] LoadError),
     #[error("{path}: {source}")]
@@ -27,6 +35,19 @@ pub enum SessionError {
 #[derive(Debug, Clone)]
 pub struct SessionStore {
     dir: PathBuf,
+}
+
+#[derive(Debug, Clone)]
+pub struct SessionSnapshot {
+    pub scene: SceneDoc,
+    pub stamp: Option<SystemTime>,
+    pub revision: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionWrite {
+    pub stamp: SystemTime,
+    pub revision: String,
 }
 
 impl SessionStore {
@@ -72,45 +93,127 @@ impl SessionStore {
         Ok(names)
     }
 
-    /// The session and the file's mtime, stat-ed *before* it is read: a write that lands after the stat has a newer mtime
-    /// than the one returned, so it is seen as an outside change rather than silently adopted.
+    /// Loads the scene and revision from one byte snapshot. The mtime is sampled before the read so an outside write
+    /// after the stat is still seen as a later watcher change.
+    pub fn load_snapshot(&self, name: &str) -> Result<SessionSnapshot, SessionError> {
+        let path = self.path(name)?;
+        let _lock = self.lock(name, false)?;
+        let metadata = match fs::metadata(&path) {
+            Ok(metadata) if metadata.is_file() => metadata,
+            Ok(_) => return Err(SessionError::NotFound(name.into())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Err(SessionError::NotFound(name.into())),
+            Err(source) => return Err(Self::io(&path, source)),
+        };
+        let stamp = metadata.modified().ok();
+        let bytes = fs::read(&path).map_err(|source| Self::io(&path, source))?;
+        let scene = serde_json::from_slice(&bytes).map_err(|source| SessionError::Load(LoadError::Json { path: path.display().to_string(), source }))?;
+        Ok(SessionSnapshot { scene, stamp, revision: Self::hash_revision(&bytes) })
+    }
+
     pub fn load_stamped(&self, name: &str) -> Result<(SceneDoc, Option<std::time::SystemTime>), SessionError> {
-        let stamp = std::fs::metadata(self.path(name)?).and_then(|m| m.modified()).ok();
-        Ok((self.load(name)?, stamp))
+        let snapshot = self.load_snapshot(name)?;
+        Ok((snapshot.scene, snapshot.stamp))
     }
 
     pub fn load(&self, name: &str) -> Result<SceneDoc, SessionError> {
-        let path = self.path(name)?;
-        if !path.is_file() {
-            return Err(SessionError::NotFound(name.into()));
-        }
-        Ok(load_scene_file(&path)?)
+        Ok(self.load_snapshot(name)?.scene)
     }
 
     /// Writes (or replaces) the session atomically, creating the directory on first use.
     /// Returns the mtime of the file written.
     pub fn save(&self, name: &str, scene: &SceneDoc) -> Result<std::time::SystemTime, SessionError> {
+        self.save_with_revision_snapshot(name, scene, None).map(|written| written.stamp)
+    }
+
+    /// Content hash used for optimistic concurrency on explicit saves.
+    pub fn revision(&self, name: &str) -> Result<Option<String>, SessionError> {
         let path = self.path(name)?;
-        let io = |path: &Path, source| SessionError::Io { path: path.display().to_string(), source };
-        std::fs::create_dir_all(&self.dir).map_err(|e| io(&self.dir, e))?;
-        let json = serde_json::to_string_pretty(scene).expect("a SceneDoc always serializes");
-        ragatta_sysmon::checkpoint::write_atomic_stamped(&path, (json + "\n").as_bytes()).map_err(|e| io(&path, e))
+        let _lock = self.lock(name, false)?;
+        match fs::read(&path) {
+            Ok(bytes) => Ok(Some(Self::hash_revision(&bytes))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(source) => Err(Self::io(&path, source)),
+        }
+    }
+
+    pub fn check_revision(&self, name: &str, expected: Option<&str>) -> Result<(), SessionError> {
+        if let Some(expected) = expected {
+            let actual = self.revision(name)?;
+            if actual.as_deref() != Some(expected) {
+                return Err(SessionError::RevisionConflict { name: name.into(), expected: expected.into(), actual });
+            }
+        }
+        Ok(())
+    }
+
+    /// Atomically replaces a session only if its current content still has the supplied revision.
+    pub fn save_with_revision(&self, name: &str, scene: &SceneDoc, expected: Option<&str>) -> Result<std::time::SystemTime, SessionError> {
+        self.save_with_revision_snapshot(name, scene, expected).map(|written| written.stamp)
+    }
+
+    /// Compares the expected revision and atomically writes the replacement under one cross-process lock.
+    pub fn save_with_revision_snapshot(&self, name: &str, scene: &SceneDoc, expected: Option<&str>) -> Result<SessionWrite, SessionError> {
+        let path = self.path(name)?;
+        let _lock = self.lock(name, true)?;
+        let actual = self.current_revision(&path)?;
+        if let Some(expected) = expected
+            && actual.as_deref() != Some(expected)
+        {
+            return Err(SessionError::RevisionConflict { name: name.into(), expected: expected.into(), actual });
+        }
+        self.write_scene(&path, scene)
     }
 
     /// Like `save`, but never replaces an existing session, even when two callers race: the name is claimed with an
     /// exclusive create first (it exists, empty, until the atomic write replaces it a moment later).
     pub fn create(&self, name: &str, scene: &SceneDoc) -> Result<std::time::SystemTime, SessionError> {
+        self.create_snapshot(name, scene).map(|written| written.stamp)
+    }
+
+    /// Creates a session and returns the revision of the exact bytes written.
+    pub fn create_snapshot(&self, name: &str, scene: &SceneDoc) -> Result<SessionWrite, SessionError> {
         let path = self.path(name)?;
-        let io = |path: &Path, source| SessionError::Io { path: path.display().to_string(), source };
-        std::fs::create_dir_all(&self.dir).map_err(|e| io(&self.dir, e))?;
-        match std::fs::File::create_new(&path) {
+        let _lock = self.lock(name, true)?;
+        match File::create_new(&path) {
             Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(SessionError::Exists(name.into())),
-            Err(e) => return Err(io(&path, e)),
+            Err(source) => return Err(Self::io(&path, source)),
         }
-        self.save(name, scene).inspect_err(|_| {
-            let _ = std::fs::remove_file(&path); // never leave the empty claim behind
+        self.write_scene(&path, scene).inspect_err(|_| {
+            let _ = fs::remove_file(&path); // never leave the empty claim behind
         })
+    }
+
+    fn write_scene(&self, path: &Path, scene: &SceneDoc) -> Result<SessionWrite, SessionError> {
+        let json = serde_json::to_string_pretty(scene).expect("a SceneDoc always serializes");
+        let bytes = (json + "\n").into_bytes();
+        let stamp = ragatta_sysmon::checkpoint::write_atomic_stamped(path, &bytes).map_err(|source| Self::io(path, source))?;
+        Ok(SessionWrite { stamp, revision: Self::hash_revision(&bytes) })
+    }
+
+    fn current_revision(&self, path: &Path) -> Result<Option<String>, SessionError> {
+        match fs::read(path) {
+            Ok(bytes) => Ok(Some(Self::hash_revision(&bytes))),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(source) => Err(Self::io(path, source)),
+        }
+    }
+
+    fn lock(&self, name: &str, exclusive: bool) -> Result<File, SessionError> {
+        fs::create_dir_all(&self.dir).map_err(|source| Self::io(&self.dir, source))?;
+        let path = self.dir.join(format!(".{name}.lock"));
+        let file = OpenOptions::new().create(true).truncate(false).read(true).write(true).open(&path).map_err(|source| Self::io(&path, source))?;
+        let result = if exclusive { FileExt::lock_exclusive(&file) } else { FileExt::lock_shared(&file) };
+        result.map_err(|source| Self::io(&path, source))?;
+        Ok(file)
+    }
+
+    fn io(path: &Path, source: std::io::Error) -> SessionError {
+        SessionError::Io { path: path.display().to_string(), source }
+    }
+
+    fn hash_revision(bytes: &[u8]) -> String {
+        Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
     }
 
     pub fn duplicate(&self, from: &str, to: &str) -> Result<(), SessionError> {
@@ -148,7 +251,64 @@ mod tests {
         s.save("one", &scene("S1")).unwrap();
         s.save("one", &scene("S2")).unwrap(); // save replaces
         assert_eq!(s.load("one").unwrap(), scene("S2"), "every field survives, not just the id");
-        assert_eq!(std::fs::read_dir(s.dir()).unwrap().count(), 1, "only one.json");
+        assert_eq!(std::fs::read_dir(s.dir()).unwrap().filter_map(Result::ok).filter(|e| e.path().extension().is_some_and(|ext| ext == "json")).count(), 1);
+    }
+
+    #[test]
+    fn explicit_save_rejects_a_stale_revision_without_replacing_the_file() {
+        let (s, _d) = store();
+        s.save("one", &scene("S1")).unwrap();
+        let old = s.revision("one").unwrap().unwrap();
+        s.save("one", &scene("S2")).unwrap();
+        let current = s.revision("one").unwrap().unwrap();
+        assert_ne!(old, current);
+        assert!(matches!(s.save_with_revision("one", &scene("S3"), Some(&old)), Err(SessionError::RevisionConflict { .. })));
+        assert_eq!(s.load("one").unwrap(), scene("S2"));
+        assert!(s.save_with_revision("one", &scene("S3"), Some(&current)).is_ok());
+    }
+
+    #[test]
+    fn concurrent_revision_saves_across_store_instances_have_one_winner() {
+        let (store, _d) = store();
+        store.save("one", &scene("S0")).unwrap();
+        let revision = store.revision("one").unwrap().unwrap();
+        let other = SessionStore::new(store.dir().to_owned());
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(3));
+        let results = std::thread::scope(|threads| {
+            let a = threads.spawn({
+                let barrier = barrier.clone();
+                let store = store.clone();
+                let revision = revision.clone();
+                move || {
+                    barrier.wait();
+                    store.save_with_revision_snapshot("one", &scene("A"), Some(&revision))
+                }
+            });
+            let b = threads.spawn({
+                let barrier = barrier.clone();
+                move || {
+                    barrier.wait();
+                    other.save_with_revision_snapshot("one", &scene("B"), Some(&revision))
+                }
+            });
+            barrier.wait();
+            [a.join().unwrap(), b.join().unwrap()]
+        });
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+        assert_eq!(results.iter().filter(|result| matches!(result, Err(SessionError::RevisionConflict { .. }))).count(), 1);
+    }
+
+    #[test]
+    fn snapshot_and_write_revisions_match_the_exact_bytes() {
+        let (store, _d) = store();
+        let created = store.create_snapshot("one", &scene("S1")).unwrap();
+        let bytes = fs::read(store.path("one").unwrap()).unwrap();
+        assert_eq!(created.revision, SessionStore::hash_revision(&bytes));
+        let snapshot = store.load_snapshot("one").unwrap();
+        assert_eq!(snapshot.scene, scene("S1"));
+        assert_eq!(snapshot.revision, SessionStore::hash_revision(&bytes));
+        let written = store.save_with_revision_snapshot("one", &scene("S2"), Some(&snapshot.revision)).unwrap();
+        assert_eq!(written.revision, SessionStore::hash_revision(&fs::read(store.path("one").unwrap()).unwrap()));
     }
 
     #[test]

@@ -62,6 +62,7 @@ mod authoring;
 mod beats;
 mod capture;
 mod cuts;
+mod export;
 mod groups;
 mod poses;
 mod sessions;
@@ -89,6 +90,8 @@ pub struct ImportAssetReq {
     pub source_node: Option<String>,
     /// Multiplier converting file units to metres.
     pub unit_scale: Option<f32>,
+    /// Attribution supplied by the library/source author.
+    pub attribution: Option<Attribution>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -97,6 +100,39 @@ pub struct LoadSceneReq {
     pub path: Option<String>,
     /// Inline scene manifest (camelCase, see docs/schemas/scene-manifest.example.json).
     pub scene: Option<Value>,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct InspectAssetReq {
+    pub asset_id: Option<String>,
+    /// Server-local glTF path, when inspecting an asset before import.
+    pub path: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SnapToGroundReq {
+    pub id: String,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct OpenSessionReq {
+    pub name: String,
+    /// Reject unresolved library IDs, model files or glTF side files before switching sessions.
+    #[serde(default)]
+    pub strict: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SaveSessionReq {
+    pub name: String,
+    /// Revision returned by `list_sessions`, `open_session` or `save_session`.
+    pub revision: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct ExportSceneReq {
+    /// New relative directory below the configured output directory.
+    pub out_dir: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -110,6 +146,12 @@ pub struct TransformReq {
 
 fn unit() -> [f32; 3] {
     [1.0; 3]
+}
+
+fn rotate_xyz(v: [f32; 3], r: [f32; 3]) -> [f32; 3] {
+    let ((sa, ca), (sb, cb), (sc, cc)) = (r[0].sin_cos(), r[1].sin_cos(), r[2].sin_cos());
+    let m = [[cb * cc, -cb * sc, sb], [sa * sb * cc + ca * sc, -sa * sb * sc + ca * cc, -sa * cb], [-ca * sb * cc + sa * sc, ca * sb * sc + sa * cc, ca * cb]];
+    std::array::from_fn(|i| (0..3).map(|j| m[i][j] * v[j]).sum())
 }
 
 impl From<TransformReq> for Transform3D {
@@ -291,7 +333,7 @@ impl Service {
     }
 
     pub fn import_asset(&self, r: ImportAssetReq) -> ApiResult {
-        let mut asset = ingest::asset_from_gltf(Path::new(&r.path), &self.blobs).map_err(|e| match e {
+        let mut asset = ingest::asset_from_gltf_selecting(Path::new(&r.path), &self.blobs, r.source_node.as_deref()).map_err(|e| match e {
             ingest::IngestError::Invalid(m) => ApiError::bad(m),
             ingest::IngestError::Io(m) => ApiError::new(500, "io", m),
         })?;
@@ -302,8 +344,152 @@ impl Service {
         asset.name = r.name.unwrap_or(asset.name);
         asset.source_node = r.source_node;
         asset.unit_scale = r.unit_scale.unwrap_or(1.0);
+        asset.attribution = r.attribution;
         self.dispatch(Diff::ImportAsset { asset: asset.clone() })?;
         Ok(json!({ "asset": asset }))
+    }
+
+    pub fn inspect_asset(&self, r: InspectAssetReq) -> ApiResult {
+        let (inspection, attribution, asset_id, selected_node, unit_scale) = match (r.asset_id, r.path) {
+            (Some(id), None) => {
+                let state = self.bus.state();
+                let asset = state.library.get(&id).ok_or_else(|| ApiError::new(404, "notFound", format!("no asset `{id}`")))?;
+                let inspection = if asset.nodes.is_empty() && asset.bounds.is_none() {
+                    if asset.source_uri.starts_with("builtin:") {
+                        return Err(ApiError::bad("built-in assets have no glTF metadata"));
+                    }
+                    ingest::inspect_gltf(Path::new(&asset.source_uri)).map_err(|e| ApiError::bad(e.to_string()))?
+                } else {
+                    ingest::GltfInspection {
+                        nodes: asset.nodes.clone(),
+                        bounds: asset.bounds.clone(),
+                        clips: asset.clips.clone(),
+                        clip_durations_sec: asset.clip_durations_sec.clone(),
+                        forward_axis: asset.forward_axis,
+                    }
+                };
+                (inspection, asset.attribution.clone(), Some(id), asset.source_node.clone(), Some(asset.unit_scale))
+            }
+            (None, Some(path)) => (ingest::inspect_gltf(Path::new(&path)).map_err(|e| ApiError::bad(e.to_string()))?, None, None, None, None),
+            _ => return Err(ApiError::bad("pass exactly one of `asset_id` or `path`")),
+        };
+        let bounds = match selected_node.as_ref() {
+            Some(name) => inspection.nodes.iter().find(|node| node.name == *name && node.selectable).and_then(|node| node.bounds.clone()),
+            None => inspection.bounds,
+        };
+        let height = bounds.as_ref().map(|b| b.max[1] - b.min[1]);
+        let height_m = height.zip(unit_scale).map(|(h, scale)| h * scale);
+        let bounds_known = bounds.is_some();
+        let forward_axis_known = inspection.forward_axis.is_some();
+        let selectable_nodes: Vec<_> = inspection.nodes.iter().filter(|node| node.selectable).map(|node| &node.name).collect();
+        let clips_without_duration: Vec<_> = inspection.clips.iter().filter(|name| !inspection.clip_durations_sec.contains_key(*name)).collect();
+        Ok(json!({
+            "assetId": asset_id,
+            "nodes": inspection.nodes,
+            "selectableNodes": selectable_nodes,
+            "bounds": bounds,
+            "height": height,
+            "heightMeters": height_m,
+            "unitScale": unit_scale,
+            "boundsKnown": bounds_known,
+            "boundsStatus": if bounds_known { "known" } else { "positionBoundsUnavailable" },
+            "forwardAxis": inspection.forward_axis,
+            "forwardAxisKnown": forward_axis_known,
+            "forwardAxisStatus": if forward_axis_known { "known" } else { "notProvidedByGltfMetadata" },
+            "clips": inspection.clips,
+            "clipDurationsSec": inspection.clip_durations_sec,
+            "clipsWithoutDuration": clips_without_duration,
+            "attribution": attribution
+        }))
+    }
+
+    pub fn snap_to_ground(&self, r: SnapToGroundReq) -> ApiResult {
+        let _transition = self.transition.lock().unwrap();
+        let state = self.bus.state();
+        let scene = state.active_scene().ok_or_else(|| ApiError::new(409, "noActiveScene", "load a scene first"))?;
+        let placement = scene.placements.get(&r.id).ok_or_else(|| rejected(ReconcileError::UnknownPlacement(r.id.clone())))?;
+        let asset = state.library.get(&placement.asset_id).ok_or_else(|| rejected(ReconcileError::UnknownAsset(placement.asset_id.clone())))?;
+        let node_bounds;
+        let mut bounds_warning = None;
+        let bounds = if let Some(node_name) = &asset.source_node {
+            node_bounds = if asset.nodes.is_empty() {
+                ingest::inspect_gltf(Path::new(&asset.source_uri))
+                    .map_err(|e| ApiError::bad(e.to_string()))?
+                    .nodes
+                    .into_iter()
+                    .find(|node| node.name == *node_name && node.selectable)
+                    .and_then(|node| node.grounding_bounds.or(node.bounds))
+            } else {
+                let inspected = asset.nodes.iter().find(|node| node.name == *node_name && node.selectable);
+                if let Some(bounds) = inspected.and_then(|node| node.grounding_bounds.clone()) {
+                    Some(bounds)
+                } else if asset.source_uri.starts_with("builtin:") {
+                    inspected.and_then(|node| node.bounds.clone())
+                } else {
+                    match ingest::inspect_gltf(Path::new(&asset.source_uri)) {
+                        Ok(fresh) => {
+                            let fresh_bounds = fresh
+                                .nodes
+                                .into_iter()
+                                .find(|node| node.name == *node_name && node.selectable)
+                                .and_then(|node| node.grounding_bounds.or(node.bounds));
+                            if fresh_bounds.is_some() {
+                                fresh_bounds
+                            } else if let Some(bounds) = inspected.and_then(|node| node.bounds.clone()) {
+                                let warning = format!("could not re-inspect selected node `{node_name}`; using stored node bounds");
+                                self.bus.log.push("warn", "ground snap used stored bounds", json!({"assetId": asset.id, "warning": warning}));
+                                bounds_warning = Some(warning);
+                                Some(bounds)
+                            } else {
+                                None
+                            }
+                        }
+                        Err(error) => {
+                            if let Some(bounds) = inspected.and_then(|node| node.bounds.clone()) {
+                                let warning = format!("could not inspect `{}`: {error}; using stored node bounds", asset.source_uri);
+                                self.bus.log.push("warn", "ground snap used stored bounds", json!({"assetId": asset.id, "warning": warning}));
+                                bounds_warning = Some(warning);
+                                Some(bounds)
+                            } else {
+                                return Err(ApiError::bad(error.to_string()));
+                            }
+                        }
+                    }
+                }
+            };
+            node_bounds.as_ref()
+        } else if let Some(bounds) = &asset.bounds {
+            Some(bounds)
+        } else if !asset.source_uri.starts_with("builtin:") {
+            node_bounds = ingest::inspect_gltf(Path::new(&asset.source_uri)).map_err(|e| ApiError::bad(e.to_string()))?.bounds;
+            node_bounds.as_ref()
+        } else {
+            None
+        }
+        .ok_or_else(|| ApiError::new(422, "boundsUnavailable", format!("asset `{}` has no usable glTF position bounds", asset.id)))?;
+
+        let world = scene.world_transform(&r.id).ok_or_else(|| rejected(ReconcileError::UnknownPlacement(r.id.clone())))?;
+        let mut lowest = f32::INFINITY;
+        for x in [bounds.min[0], bounds.max[0]] {
+            for y in [bounds.min[1], bounds.max[1]] {
+                for z in [bounds.min[2], bounds.max[2]] {
+                    let local = [
+                        (x * asset.unit_scale - asset.pivot[0]) * world.scale[0],
+                        (y * asset.unit_scale - asset.pivot[1]) * world.scale[1],
+                        (z * asset.unit_scale - asset.pivot[2]) * world.scale[2],
+                    ];
+                    lowest = lowest.min(world.pos[1] + rotate_xyz(local, world.rot)[1]);
+                }
+            }
+        }
+        if !lowest.is_finite() {
+            return Err(ApiError::bad("asset bounds and placement transform must be finite"));
+        }
+        let mut grounded = world;
+        grounded.pos[1] -= lowest;
+        let local = placement.group.as_ref().and_then(|id| scene.groups.get(id)).map_or(grounded.clone(), |group| group.transform.local_of(&grounded));
+        self.dispatch_locked(Diff::UpdateTransform { scene_id: scene.id.clone(), placement_id: r.id.clone(), transform: local.clone() })?;
+        Ok(json!({"placementId": r.id, "transform": local, "groundOffsetY": -lowest, "boundsWarning": bounds_warning}))
     }
 
     pub fn get_scene(&self) -> ApiResult {
@@ -336,12 +522,43 @@ impl Service {
     /// The caller holds the transition lock across the flush, load and attachment update.
     fn load_scene_doc_locked(&self, scene: SceneDoc) -> ApiResult {
         let id = scene.id.clone();
-        let missing: Vec<String> = {
-            let lib = self.bus.state().library;
-            scene.placements.values().filter(|p| !lib.contains_key(&p.asset_id)).map(|p| p.asset_id.clone()).collect()
-        };
+        let unresolved = self.unresolved_dependencies(&scene);
+        let missing: Vec<String> =
+            unresolved.iter().filter(|item| item["reason"] == "missingAsset").filter_map(|item| item["assetId"].as_str().map(str::to_owned)).collect();
         self.dispatch_locked(Diff::LoadScene { scene })?;
-        Ok(json!({ "sceneId": id, "missingAssets": missing }))
+        let selected_cut_id = self.bus.state().active_cut_id;
+        Ok(json!({ "sceneId": id, "missingAssets": missing, "unresolvedDependencies": unresolved, "selectedCutId": selected_cut_id }))
+    }
+
+    pub(super) fn unresolved_dependencies(&self, scene: &SceneDoc) -> Vec<Value> {
+        let state = self.bus.state();
+        let mut used = std::collections::BTreeMap::<String, ()>::new();
+        for placement in scene.placements.values() {
+            used.insert(placement.asset_id.clone(), ());
+        }
+        let mut unresolved = Vec::new();
+        for asset_id in used.keys() {
+            let Some(asset) = state.library.get(asset_id) else {
+                unresolved.push(json!({"assetId": asset_id, "reason": "missingAsset"}));
+                continue;
+            };
+            if asset.source_uri.starts_with("builtin:") {
+                continue;
+            }
+            let path = Path::new(&asset.source_uri);
+            if !path.is_file() {
+                unresolved.push(json!({"assetId": asset_id, "reason": "missingModelFile", "path": asset.source_uri}));
+                continue;
+            }
+            if let Ok(paths) = ingest::gltf_dependency_paths(path) {
+                for dependency in paths.into_iter().filter(|path| !path.is_file()) {
+                    unresolved.push(json!({"assetId": asset_id, "reason": "missingGltfDependency", "path": dependency}));
+                }
+            } else {
+                unresolved.push(json!({"assetId": asset_id, "reason": "invalidGltfDependencies", "path": asset.source_uri}));
+            }
+        }
+        unresolved
     }
 
     pub fn add_placement(&self, r: AddPlacementReq) -> ApiResult {

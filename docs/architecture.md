@@ -110,6 +110,10 @@ pub struct AssetDef {
     pub content_hash: String,     // SHA-256 for LRU residency cache
     pub instancing_mode: InstancingMode,
     pub memory_estimate: MemoryEstimate,
+    pub bounds: Option<Bounds3>,  // transformed glTF POSITION bounds, when accessor metadata exists
+    pub nodes: Vec<AssetNode>,    // selectable named nodes and their mesh/armature relationships
+    pub clip_durations_sec: BTreeMap<String, f32>,
+    pub forward_axis: Option<Vec3Arr>, // not standardized by glTF; absent unless explicitly known
     pub material_slots: BTreeMap<String, String>, // slot -> default color hex or texture URI
     pub poses: BTreeMap<String, NamedPose>,
     pub clips: Vec<String>,
@@ -189,6 +193,8 @@ pub struct AppState {
     pub render_pass: RenderPassMode,
 }
 ```
+
+`SceneDoc.selected_cut_id` (serialized as `selectedCutId`) records the selected cut when a session is saved. Loading restores it when it still exists; otherwise the first cut by `order` is selected.
 
 ---
 

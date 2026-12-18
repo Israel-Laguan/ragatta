@@ -1141,7 +1141,8 @@
       "milestone": "M-006",
       "notes": [
         "2026-12-17: MCP stdio and HTTP tests decoded photo and still previews, including 640×360 depth → 512×288 and 360×640 mask → 288×512. Small PNG dimensions and full-file hashes matched. path_only succeeded with a renderer that wrote no file.",
-        "2026-12-17: Owner confirmed 512 px longest edge, path_only flag, and direct base64 0.23 dependency in conversation on 2026-12-17."
+        "2026-12-17: Owner confirmed 512 px longest edge, path_only flag, and direct base64 0.23 dependency in conversation on 2026-12-17.",
+        "2026-12-17: Delivered and merged in PR #14 on 2026-12-17."
       ],
       "created": "2026-11-30",
       "updated": "2026-12-17"
@@ -1153,7 +1154,8 @@
       "status": "done",
       "milestone": "M-006",
       "notes": [
-        "2026-12-17: Ran mcp_session_watcher_cold_runs explicitly on llvmpipe. Two fresh editor/watcher pairs each autosaved and reloaded a visibility edit. Disk and live scenes matched. Both processes and runs produced mask SHA-256 34d6e73af1629757cfe1e76283ffd3b5b9cac672ce2c1b009b92f7f937a516f9. Reproduction in docs/ai-api.md. Local only."
+        "2026-12-17: Ran mcp_session_watcher_cold_runs explicitly on llvmpipe. Two fresh editor/watcher pairs each autosaved and reloaded a visibility edit. Disk and live scenes matched. Both processes and runs produced mask SHA-256 34d6e73af1629757cfe1e76283ffd3b5b9cac672ce2c1b009b92f7f937a516f9. Reproduction in docs/ai-api.md. Local only.",
+        "2026-12-17: Delivered and merged in PR #14 on 2026-12-17."
       ],
       "created": "2026-11-30",
       "updated": "2026-12-17"
@@ -1275,13 +1277,17 @@
       "id": "F-030",
       "type": "feature",
       "title": "Session persistence: validate asset dependencies on open, protect saves by revision, and export portable scenes",
-      "status": "backlog",
+      "status": "review",
       "milestone": "M-006",
       "notes": [
-        "Build on F-021/F-022. Save one scene with all cuts; restore selected cut or choose first. Strict open reports unresolved IDs and backing glTF files without replacing the current session. Use atomic saves and reject stale explicit revisions. Separate export from session save; include library, assets and attribution or report external dependencies. Restrict writes to configured roots."
+        "Build on F-021/F-022. Save one scene with all cuts; restore selected cut or choose first. Strict open reports unresolved IDs and backing glTF files without replacing the current session. Use atomic saves and reject stale explicit revisions. Separate export from session save; include library, assets and attribution or report external dependencies. Restrict writes to configured roots.",
+        "2026-12-17: Implemented strict dependency preflight, cut selection fallback, revision-checked atomic saves, and portable export with dependency and attribution reporting. cargo test --workspace and workspace Clippy passed on m6-assets; awaiting review.",
+        "2026-12-17: The combined m6-assets branch is 26 files / 1,186 changed lines and exceeds the PR cap. Split at the F-032/F-030 boundary before opening PRs; F-030 follows F-032.",
+        "2026-12-17: Owner-authorized exception for one m6-assets PR despite the 1,000-line sizing cap; measured branch diff is 26 files and 1,186 changed lines (+1,099 / -87).",
+        "2026-12-17: Supersedes the earlier split-at-item-boundary note: the owner authorized F-032 and F-030 together in one PR with the recorded size waiver."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-17"
     },
     {
       "id": "F-031",
@@ -1291,7 +1297,8 @@
       "milestone": "M-006",
       "notes": [
         "Complement F-024 thumbnails and B-012. Reuse sequence evaluation for explicit frames, validate selector/range, preserve live state, and report cut/frame, output path, dimensions and hash. Report unresolved render dependencies rather than silently implying a complete shot.",
-        "2026-12-17: REST, stdio and HTTP captured the close cut at frames 0, 12 and 23 while wide/end stayed selected. PNG bytes and SHA-256 matched render_sequence. Tests cover dependency warnings, invalid requests, single-frame cuts, session attachment and undo history."
+        "2026-12-17: REST, stdio and HTTP captured the close cut at frames 0, 12 and 23 while wide/end stayed selected. PNG bytes and SHA-256 matched render_sequence. Tests cover dependency warnings, invalid requests, single-frame cuts, session attachment and undo history.",
+        "2026-12-17: Delivered and merged in PR #14 on 2026-12-17."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-17"
@@ -1300,14 +1307,17 @@
       "id": "F-032",
       "type": "feature",
       "title": "MCP asset inspection and ground snap for scene composition",
-      "status": "backlog",
+      "status": "review",
       "milestone": "M-006",
       "notes": [
         "Expose selectable glTF nodes, bounds/base height, forward axis when known, clip durations, and attribution. Reject invalid source_node early. Ground placement from transformed bounds; report unsupported or unavailable metadata explicitly.",
-        "2026-12-15: S-011 evidence: finding pack nodes took ad-hoc glTF scripts. Background People's named nodes (Man10, Woman10) are empty; the meshes live under Armature.00x siblings. unitScale (citizens 0.55) and pivots came from lineup renders. Inspection should list armatures/meshes per top-level node and suggest unitScale from a human-height bound."
+        "2026-12-15: S-011 evidence: finding pack nodes took ad-hoc glTF scripts. Background People's named nodes (Man10, Woman10) are empty; the meshes live under Armature.00x siblings. unitScale (citizens 0.55) and pivots came from lineup renders. Inspection should list armatures/meshes per top-level node and suggest unitScale from a human-height bound.",
+        "2026-12-17: Implemented glTF node/mesh/armature inspection, transformed bounds and clip metadata, early source-node validation, and undoable ground snap. REST/MCP coverage and cargo test --workspace pass on m6-assets; awaiting review.",
+        "2026-12-17: Scope decision: automatic unitScale suggestion is deferred; inspection reports source height and the existing scale, but deriving a recommendation needs an explicit target real-world height. Track this as follow-up rather than claiming it shipped.",
+        "2026-12-17: The deferred target-height unitScale recommendation is tracked in T-070; S-010's gate and acceptance run include it."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-17"
     },
     {
       "id": "F-033",
@@ -1343,7 +1353,8 @@
       "milestone": "M-006",
       "notes": [
         "Repro: set a placement to a known clip, then update only anim_time_sec and inspect the returned placement. Seek the existing clip, or return an actionable error if none is selected. Add regression coverage and document time units/wrapping.",
-        "2026-12-17: m6-capture. Timestamp-only update_placement seeks the selected base clip or playing pose. REST, MCP stdio and HTTP tests confirm the returned time and undo, plus atomic rejection without a clip. Service tests cover non-finite seconds, frozen and unknown selections, negative offsets and explicit clip selection."
+        "2026-12-17: m6-capture. Timestamp-only update_placement seeks the selected base clip or playing pose. REST, MCP stdio and HTTP tests confirm the returned time and undo, plus atomic rejection without a clip. Service tests cover non-finite seconds, frozen and unknown selections, negative offsets and explicit clip selection.",
+        "2026-12-17: Delivered and merged in PR #14 on 2026-12-17."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-17"
@@ -1356,7 +1367,8 @@
       "milestone": "M-006",
       "notes": [
         "Follow-up to S-006. Keep blocked until all listed prerequisites are done; the tracker does not auto-unblock. Run the real-agent acceptance procedure in docs/spikes/010-mcp-composition-retest.md and record outcomes per client/transport.",
-        "2026-12-16: F-021 and F-022 merged in #10. Recheck all 13 prerequisites in docs/spikes/010-mcp-composition-retest.md before unblocking. T-046 alone does not establish real-agent coverage."
+        "2026-12-16: F-021 and F-022 merged in #10. Recheck all 13 prerequisites in docs/spikes/010-mcp-composition-retest.md before unblocking. T-046 alone does not establish real-agent coverage.",
+        "2026-12-17: T-070 is an additional prerequisite for this retest; verify target-height unitScale recommendations during the acceptance run."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-17"
@@ -1552,7 +1564,8 @@
       "milestone": "M-006",
       "notes": [
         "S-011 AGENT-3SHOT: Morpheus's override position was ignored because his walk path still ran in that cut; fixed by a speed-0 path at the new spot.",
-        "2026-12-17: m6-capture. REST and both MCP transports verified warnings for path insertion, transform edits, full cut upserts and removal. The AGENT-3SHOT regression covers frame boundaries and confirms that the path sets local X to 3 before the group shifts world X to 4."
+        "2026-12-17: m6-capture. REST and both MCP transports verified warnings for path insertion, transform edits, full cut upserts and removal. The AGENT-3SHOT regression covers frame boundaries and confirms that the path sets local X to 3 before the group shifts world X to 4.",
+        "2026-12-17: Delivered and merged in PR #14 on 2026-12-17."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-17"
@@ -1808,6 +1821,18 @@
         "2026-12-17: Real CC0 Quaternius Cleric/Monk share 32/32 joints with 0.000000 IBM diff; require separate skin/hair/top/bottom material slots."
       ],
       "created": "2026-12-16",
+      "updated": "2026-12-17"
+    },
+    {
+      "id": "T-070",
+      "type": "task",
+      "title": "Suggest unit scale from target real-world height",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "Given an explicit target real-world height, derive and report a unitScale recommendation from inspected source height; do not infer intended stature."
+      ],
+      "created": "2026-12-17",
       "updated": "2026-12-17"
     }
   ]

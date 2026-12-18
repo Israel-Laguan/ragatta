@@ -18,6 +18,7 @@ impl From<SessionError> for ApiError {
             SessionError::InvalidName(_) | SessionError::Load(_) => (400, "badRequest"),
             SessionError::NotFound(_) => (404, "notFound"),
             SessionError::Exists(_) => (409, "exists"),
+            SessionError::RevisionConflict { .. } => (409, "staleRevision"),
             SessionError::Io { .. } => (500, "io"),
         };
         Self::new(status, kind, e.to_string())
@@ -85,18 +86,49 @@ impl Service {
 
     pub fn list_sessions(&self) -> ApiResult {
         let names = self.sessions.list()?;
+        let revisions =
+            names.iter().map(|name| self.sessions.revision(name).map(|rev| (name.clone(), rev))).collect::<Result<std::collections::BTreeMap<_, _>, _>>()?;
         let current = self.sync.lock().unwrap().as_ref().map(|a| a.sync.name().to_owned());
-        Ok(json!({ "dir": self.sessions.dir(), "current": current, "sessions": names }))
+        Ok(json!({ "dir": self.sessions.dir(), "current": current, "sessions": names, "revisions": revisions }))
     }
 
     /// Loads the session as the active scene (one undoable `LoadScene`).
     pub fn open_session(&self, name: String) -> ApiResult {
+        self.open_session_with_options(name, false)
+    }
+
+    pub fn open_session_with_options(&self, name: String, strict: bool) -> ApiResult {
         let _transition = self.transition.lock().unwrap();
+        if strict {
+            let preflight = match self.sessions.load_snapshot(&name) {
+                Ok(snapshot) => snapshot,
+                Err(error) => {
+                    self.flush_locked()?;
+                    return Err(error.into());
+                }
+            };
+            let unresolved = self.unresolved_dependencies(&preflight.scene);
+            if !unresolved.is_empty() {
+                return Err(ApiError::new(409, "unresolvedDependencies", json!({"session": name, "unresolvedDependencies": unresolved})));
+            }
+        }
         self.flush_locked()?;
-        let (scene, stamp) = self.sessions.load_stamped(&name)?;
-        let loaded = self.load_scene_doc_locked(scene.clone())?;
-        self.attach(&name, scene, stamp);
-        Ok(json!({ "session": name, "sceneId": loaded["sceneId"], "missingAssets": loaded["missingAssets"] }))
+        let snapshot = self.sessions.load_snapshot(&name)?;
+        let unresolved = self.unresolved_dependencies(&snapshot.scene);
+        if strict && !unresolved.is_empty() {
+            return Err(ApiError::new(409, "unresolvedDependencies", json!({"session": name, "unresolvedDependencies": unresolved})));
+        }
+        let loaded = self.load_scene_doc_locked(snapshot.scene)?;
+        let active = self.bus.state().active_scene().cloned().ok_or_else(|| ApiError::new(500, "internal", "loaded session has no active scene"))?;
+        self.attach(&name, active, snapshot.stamp);
+        Ok(json!({
+            "session": name,
+            "sceneId": loaded["sceneId"],
+            "missingAssets": loaded["missingAssets"],
+            "unresolvedDependencies": unresolved,
+            "selectedCutId": loaded["selectedCutId"],
+            "revision": snapshot.revision
+        }))
     }
 
     /// A blank scene (id and name = the session name), written to disk and made active.
@@ -104,18 +136,22 @@ impl Service {
         let scene: SceneDoc = serde_json::from_value(json!({ "schemaVersion": 1, "id": name, "name": name })).expect("a minimal scene parses");
         let _transition = self.transition.lock().unwrap();
         self.flush_locked()?;
-        let written = self.sessions.create(&name, &scene)?;
+        let written = self.sessions.create_snapshot(&name, &scene)?;
         if let Err(e) = self.load_scene_doc_locked(scene.clone()) {
             // Retrying must not hit "already exists" for a session that never became active.
             let _ = std::fs::remove_file(self.sessions.path(&name)?);
             return Err(e);
         }
-        self.attach(&name, scene, Some(written));
-        Ok(json!({ "session": name, "sceneId": name }))
+        self.attach(&name, scene, Some(written.stamp));
+        Ok(json!({ "session": name, "sceneId": name, "revision": written.revision }))
     }
 
     /// Writes the active scene to the session, replacing it if it exists, and makes it the current session.
     pub fn save_session(&self, name: String) -> ApiResult {
+        self.save_session_with_revision(name, None)
+    }
+
+    pub fn save_session_with_revision(&self, name: String, revision: Option<String>) -> ApiResult {
         let _transition = self.transition.lock().unwrap();
         self.detach_if_undone(&mut self.sync.lock().unwrap());
         if self.sync.lock().unwrap().as_ref().is_some_and(|a| a.sync.name() != name) {
@@ -124,20 +160,20 @@ impl Service {
         let state = self.bus.state();
         let scene = state.active_scene().ok_or_else(|| ApiError::new(409, "noActiveScene", "load a scene first"))?;
         let mut guard = self.sync.lock().unwrap();
-        let done = match guard.as_mut().filter(|a| a.sync.name() == name) {
-            Some(current) => current.sync.save(scene)?,
+        let (done, saved_revision) = match guard.as_mut().filter(|a| a.sync.name() == name) {
+            Some(current) => current.sync.save_with_revision(scene, revision.as_deref())?,
             None => {
-                let written = self.sessions.save(&name, scene)?;
+                let written = self.sessions.save_with_revision_snapshot(&name, scene, revision.as_deref())?;
                 // Saving under a new name keeps the same load boundary, if any.
                 let load_watch = guard.take().and_then(|old| old.load_watch);
-                let sync = SessionSync::new(self.sessions.clone(), &name, scene.clone(), Instant::now()).stamped(Some(written));
+                let sync = SessionSync::new(self.sessions.clone(), &name, scene.clone(), Instant::now()).stamped(Some(written.stamp));
                 *guard = Some(Attached { sync, load_watch });
-                Synced::Saved { path: self.sessions.path(&name)?, conflict: None }
+                (Synced::Saved { path: self.sessions.path(&name)?, conflict: None }, written.revision)
             }
         };
         drop(guard);
         self.saved(&done);
-        Ok(json!({ "session": name, "sceneId": scene.id }))
+        Ok(json!({ "session": name, "sceneId": scene.id, "revision": saved_revision }))
     }
 
     pub fn duplicate_session(&self, name: String, to: String) -> ApiResult {
@@ -169,11 +205,19 @@ impl Service {
                 let doc = *scene;
                 match self.load_scene_doc_locked(doc.clone()) {
                     Ok(_) => {
-                        if let Some(a) = self.sync.lock().unwrap().as_mut() {
-                            a.sync.reloaded(&doc);
-                            a.load_watch = self.bus.watch_undo();
+                        if let Some(active) = self.bus.state().active_scene().cloned() {
+                            if let Some(a) = self.sync.lock().unwrap().as_mut() {
+                                a.sync.reloaded(&active);
+                                a.load_watch = self.bus.watch_undo();
+                            }
+                            self.bus.announce_reloaded(path.display().to_string());
+                        } else {
+                            self.bus.log.push(
+                                "warn",
+                                "session reload rejected",
+                                json!({ "path": path.display().to_string(), "error": "loaded session has no active scene" }),
+                            );
                         }
-                        self.bus.announce_reloaded(path.display().to_string());
                     }
                     Err(e) => {
                         // Blocked by the resource policy (503) passes: look at the same outside version again. Anything else

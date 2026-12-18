@@ -221,7 +221,11 @@ fn state_at_renders_group_members_in_world_space() {
 
 #[test]
 fn a_hidden_group_hides_its_members() {
-    let s = loaded();
+    let base = loaded();
+    let mut scene = base.active_scene().unwrap().clone();
+    scene.cuts.clear();
+    scene.selected_cut_id = None;
+    let s = apply(&base, Diff::LoadScene { scene }).unwrap();
     let sid = s.active_scene_id.clone().unwrap();
     let mut g = s.active_scene().unwrap().groups["grp_window_wall"].clone();
     g.visible = false;
