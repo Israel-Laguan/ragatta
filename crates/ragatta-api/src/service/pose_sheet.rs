@@ -31,6 +31,20 @@ impl Service {
         if let Some(b) = bones.iter().find(|b| !Self::valid_cut_filename(b) || b.contains(' ')) {
             return Err(ApiError::bad(format!("bone `{b}` cannot name a file: use canonical names without spaces or path separators")));
         }
+        // The renderer skips a node the model lacks, which would pass rest-pose renders off as probes. Raw node names stay
+        // valid; only an unreadable model (whose render fails anyway) goes unchecked.
+        let inspected;
+        let nodes = if asset.nodes.is_empty() && !asset.source_uri.starts_with("builtin:") {
+            inspected = ingest::inspect_gltf(Path::new(&asset.source_uri)).map(|i| i.nodes).unwrap_or_default();
+            &inspected
+        } else {
+            &asset.nodes
+        };
+        let node_of = |b: &str| asset.bone_map.get(b).map_or(b.to_string(), |t| t.node().to_string());
+        let missing: Vec<String> = bones.iter().map(|b| node_of(b)).filter(|n| !nodes.is_empty() && !nodes.iter().any(|x| &x.name == n)).collect();
+        if !missing.is_empty() {
+            return Err(ApiError::bad(format!("asset `{}` has no node(s) {missing:?}; check `bones` and the boneMap", asset.id)));
+        }
         let angle = r.angle_deg.unwrap_or(45.0);
         if !angle.is_finite() || angle <= 0.0 || angle > 180.0 {
             return Err(ApiError::bad("angle_deg must be finite and in 0 < angle <= 180"));

@@ -93,7 +93,8 @@ fn rig_service(dir: &std::path::Path, seen: Arc<std::sync::Mutex<Vec<ragatta_cor
     std::fs::create_dir_all(dir.join("out")).unwrap();
     let asset = serde_json::from_value(json!({
         "id": "RIG", "name": "rig", "sourceUri": "missing.glb",
-        "boneMap": { "head": "Head_06", "shin.L": { "node": "Shin_L", "axes": [2, 1, 0] } }
+        "boneMap": { "head": "Head_06", "shin.L": { "node": "Shin_L", "axes": [2, 1, 0] } },
+        "nodes": [{ "name": "Head_06", "index": 0 }, { "name": "Shin_L", "index": 1 }]
     }))
     .unwrap();
     service.dispatch(ragatta_core::Diff::ImportAsset { asset }).unwrap();
@@ -161,6 +162,12 @@ async fn pose_test_sheet_renders_every_probe_without_touching_the_session() {
     assert_eq!(probe(1), [("head".to_string(), [30.0, 0.0, 0.0])].into());
     assert_eq!(probe(11), [("shin.L".to_string(), [0.0, 0.0, 30.0])].into());
 
+    let raw = serde_json::from_value(json!({ "asset_id": "RIG", "bones": ["Head_06"], "out_dir": "raw" })).unwrap();
+    assert_eq!(mcp.pose_test_sheet(Parameters(raw)).await.unwrap().is_error, Some(false), "a raw node name the model has is fine");
+    let missing = serde_json::from_value(json!({ "asset_id": "RIG", "bones": ["head", "hand.L"], "out_dir": "missing" })).unwrap();
+    let missing = mcp.pose_test_sheet(Parameters(missing)).await.unwrap();
+    assert_eq!(missing.is_error, Some(true));
+    assert!(missing.content[0].as_text().unwrap().text.contains("hand.L"), "the missing node is named");
     for bad in [json!({ "asset_id": "RIG", "angle_deg": 0.0 }), json!({ "asset_id": "RIG", "bones": ["../x"] }), json!({ "asset_id": "NOPE" })] {
         assert_eq!(mcp.pose_test_sheet(Parameters(serde_json::from_value(bad.clone()).unwrap())).await.unwrap().is_error, Some(true), "{bad}");
     }

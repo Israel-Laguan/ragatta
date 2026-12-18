@@ -85,12 +85,24 @@ pub(super) fn mask_color(id: &str) -> Color {
 
 /// Renames pose joints (and applies per-axis signs) through the asset's bone map; names without an entry are used as written.
 pub(super) fn resolve_bones(pose: &BTreeMap<String, Vec3Arr>, map: &BTreeMap<String, BoneTarget>) -> BTreeMap<String, Vec3Arr> {
-    pose.iter()
-        .map(|(bone, rot)| match map.get(bone) {
-            Some(t) => (t.node().to_string(), t.apply(*rot)),
-            None => (bone.clone(), *rot),
-        })
-        .collect()
+    pose.iter().map(|(bone, rot)| resolve_bone(bone, *rot, map)).collect()
+}
+
+fn resolve_bone(bone: &str, rot: Vec3Arr, map: &BTreeMap<String, BoneTarget>) -> (String, Vec3Arr) {
+    match map.get(bone) {
+        Some(t) => (t.node().to_string(), t.apply(rot)),
+        None => (bone.to_string(), rot),
+    }
+}
+
+/// T-063: adds each variation offset to its node's rotation per axis. Entries are resolved one by one, so a canonical name and
+/// the raw node name it maps to (say a group varying `head` and a placement varying `Head_06`) both count.
+pub(super) fn add_variation(pose: &mut BTreeMap<String, Vec3Arr>, variation: &BTreeMap<String, Vec3Arr>, map: &BTreeMap<String, BoneTarget>) {
+    for (bone, rot) in variation {
+        let (node, r) = resolve_bone(bone, *rot, map);
+        let e = pose.entry(node).or_default();
+        (0..3).for_each(|i| e[i] += r[i]);
+    }
 }
 
 pub(super) fn euler_deg(r: Vec3Arr) -> Quat {
@@ -211,5 +223,16 @@ mod tests {
         let swz = BoneTarget::Mapped { node: "x".into(), sign: [1.0; 3], axes: [1, 2, 0] };
         assert_eq!(swz.apply([10.0, 20.0, 30.0]), [20.0, 30.0, 10.0]);
         assert_eq!(out.len(), 3);
+    }
+
+    #[test]
+    fn variation_entries_naming_one_node_all_add() {
+        let map = BTreeMap::from([("head".to_string(), BoneTarget::Node("Head_06".into()))]);
+        let mut pose = BTreeMap::from([("Head_06".to_string(), [10.0, 0.0, 0.0])]);
+        let variation =
+            BTreeMap::from([("head".to_string(), [1.0, 2.0, 3.0]), ("Head_06".to_string(), [0.5, 0.5, 0.5]), ("spine".to_string(), [4.0, 0.0, 0.0])]);
+        add_variation(&mut pose, &variation, &map);
+        assert_eq!(pose["Head_06"], [11.5, 2.5, 3.5], "pose, canonical and raw-name offsets all add");
+        assert_eq!(pose["spine"], [4.0, 0.0, 0.0]);
     }
 }

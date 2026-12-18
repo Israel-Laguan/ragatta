@@ -103,13 +103,25 @@ fn check_pose(asset: &AssetDef, pose: &NamedPose) -> Result<(), ReconcileError> 
 /// Every scene pose of a known asset must pass `check_pose`; poses of a missing asset are kept (the asset may come back).
 pub(crate) fn validate_scene_poses(scene: &SceneDoc, library: &BTreeMap<AssetId, AssetDef>) -> Result<(), ReconcileError> {
     for (asset_id, poses) in &scene.pose_overrides {
-        let Some(asset) = library.get(asset_id) else { continue };
-        for (id, pose) in poses {
-            if *id != pose.id {
-                return Err(ReconcileError::Invalid(format!("poseOverrides `{asset_id}`: key `{id}` differs from pose id `{}`", pose.id)));
-            }
-            check_pose(asset, pose)?;
+        if let Some(asset) = library.get(asset_id) {
+            check_poses(asset, poses)?;
         }
+    }
+    Ok(())
+}
+
+/// `Diff::ImportAsset`: scene poses kept for this asset id must still fit the incoming asset (its clips and rig), or a
+/// saved scene would stop loading.
+pub(crate) fn validate_import(s: &AppState, asset: &AssetDef) -> Result<(), ReconcileError> {
+    s.scenes.values().filter_map(|scene| scene.pose_overrides.get(&asset.id)).try_for_each(|poses| check_poses(asset, poses))
+}
+
+fn check_poses(asset: &AssetDef, poses: &BTreeMap<String, NamedPose>) -> Result<(), ReconcileError> {
+    for (id, pose) in poses {
+        if *id != pose.id {
+            return Err(ReconcileError::Invalid(format!("poseOverrides `{}`: key `{id}` differs from pose id `{}`", asset.id, pose.id)));
+        }
+        check_pose(asset, pose)?;
     }
     Ok(())
 }

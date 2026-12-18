@@ -290,6 +290,7 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
     let fx = match diff {
         Diff::ImportAsset { asset } => {
             asset.validate_rigging().map_err(ReconcileError::Invalid)?;
+            crate::pose::validate_import(&s, &asset)?;
             // The projection reads every `#` value as a colour and fails on a bad one.
             asset.material_slots.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
             let fx = vec![SideEffect::LoadAsset { asset_id: asset.id.clone() }];

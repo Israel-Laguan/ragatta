@@ -37,7 +37,7 @@ mod util;
 
 use gltf_apply::PendingGltf;
 pub use gltf_apply::apply_ready_gltfs;
-use util::{box_color, hex_color, mask_collision, mask_color, mask_rgb, resolve_bones, slot_values};
+use util::{add_variation, box_color, hex_color, mask_collision, mask_color, mask_rgb, resolve_bones, slot_values};
 
 const MAX_LOAD_FRAMES: u32 = 2000;
 // S-004: the first two frames compile pipelines; one settle frame is byte-identical on every cut tested. 0 renders an empty frame.
@@ -427,10 +427,7 @@ impl Studio {
                 };
                 let mut pose = named.map(|np| resolve_bones(&np.bone_overrides, &a.bone_map)).unwrap_or_default();
                 // T-063: seeded offsets add to the pose's own rotation per axis, on top of a clip too (clip time is untouched).
-                for (node, r) in resolve_bones(&scene.pose_variation(p), &a.bone_map) {
-                    let e = pose.entry(node).or_default();
-                    (0..3).for_each(|i| e[i] += r[i]);
-                }
+                add_variation(&mut pose, &scene.pose_variation(p), &a.bone_map);
                 let root_offset = named.map(|np| np.root_offset).unwrap_or_default();
                 let tf = Transform { scale: tf.scale * a.unit_scale, ..tf };
                 world.spawn((

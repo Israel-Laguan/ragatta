@@ -138,3 +138,23 @@ fn variation_edits_validate_and_leave_clip_sample_times_alone() {
     g.pose_variation = Some(PoseVariation { seed: 1, max_deg: f32::INFINITY, joints: vec![] });
     assert!(reconcile(&s, Diff::UpsertGroup { scene_id: "s".into(), group: g }).is_err());
 }
+
+#[test]
+fn reimporting_an_asset_must_keep_its_scene_poses_valid() {
+    let mut on_clip = pose("strut", json!({}));
+    on_clip.source_clip = Some("walk".into());
+    let s = reconcile(&state(), Diff::UpsertPose { asset_id: "WALKER".into(), pose: on_clip }).unwrap().0;
+    let mut replacement = s.library["WALKER"].clone();
+    replacement.clips = vec!["run".into()];
+    let refused = reconcile(&s, Diff::ImportAsset { asset: replacement.clone() });
+    assert!(matches!(refused, Err(ReconcileError::Invalid(_))), "the scene pose's clip would be gone: {refused:?}");
+    replacement.clips.push("walk".into());
+    assert!(reconcile(&s, Diff::ImportAsset { asset: replacement }).is_ok(), "a compatible replacement is still accepted");
+
+    // A scene loaded while its asset was missing is checked when the asset arrives.
+    let scene = s.active_scene().unwrap().clone();
+    let orphan = reconcile(&AppState::default(), Diff::LoadScene { scene }).unwrap().0;
+    let mut late = s.library["WALKER"].clone();
+    late.clips.clear();
+    assert!(reconcile(&orphan, Diff::ImportAsset { asset: late }).is_err());
+}
