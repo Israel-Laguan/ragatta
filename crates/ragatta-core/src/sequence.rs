@@ -41,11 +41,20 @@ fn placement_at(base: &Placement, cut: &CutDef, t: f32) -> Placement {
     let (va, pa) = pick(a).unwrap_or((None, None));
     let (vb, pb) = pick(b).unwrap_or((None, None));
     let late = t >= 0.5;
+    let start_time = a.and_then(|o| o.anim_time_sec);
+    let end_time = b.and_then(|o| o.anim_time_sec);
+    let anim_time_sec = if start_time.is_some() || end_time.is_some() {
+        let base_time = base.anim_time_sec.unwrap_or(0.0);
+        Some(lerp(start_time.unwrap_or(base_time), end_time.unwrap_or(base_time), t))
+    } else {
+        base.anim_time_sec
+    };
     let visible = if late { vb } else { va }.unwrap_or(base.visible);
     Placement {
         transform: Transform3D { pos: lerp3(ta.pos, tb.pos, t), rot: lerp3(ta.rot, tb.rot, t), scale: lerp3(ta.scale, tb.scale, t) },
         visible,
         pose_or_anim: if late { pb } else { pa }.or_else(|| base.pose_or_anim.clone()),
+        anim_time_sec,
         ..base.clone()
     }
 }
@@ -74,6 +83,10 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
     let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::NoActiveScene)?;
     let cut = cut.clone();
     let fps = scene.fps.max(1) as f32;
+    let has_anchor_samples = |id: &str| {
+        cut.start.placements.get(id).is_some_and(|o| o.anim_time_sec.is_some())
+            || (frames > 1 && cut.end.placements.get(id).is_some_and(|o| o.anim_time_sec.is_some()))
+    };
     for p in scene.placements.values_mut() {
         *p = placement_at(p, &cut, t);
     }
@@ -87,7 +100,7 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
                 None => a.clips.contains(id),
             })
         });
-        if is_clip {
+        if is_clip && !has_anchor_samples(&p.id) {
             p.anim_time_sec = Some(p.anim_time_sec.unwrap_or(0.0) + frame as f32 / fps);
         }
     }

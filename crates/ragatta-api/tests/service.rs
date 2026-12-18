@@ -1,8 +1,8 @@
 //! `Service` against a fake `Capturer`: no Bevy, no GPU, no glTF assets.
 
 use ragatta_api::service::{
-    AddPlacementReq, CapturePhotoReq, CutAnchorReq, ExportSceneReq, ImportAssetReq, InspectAssetReq, LoadSceneReq, RemoveGroupReq, RemovePlacementsReq,
-    RenderSequenceReq, Service, SnapToGroundReq, UpdatePlacementReq, UpsertGroupReq,
+    AddPlacementReq, CapturePhotoReq, CloneCutReq, CutAnchorReq, ExportSceneReq, ImportAssetReq, InspectAssetReq, InspectSceneReq, LoadSceneReq, PatchCutReq,
+    RemoveGroupReq, RemovePlacementsReq, RenderSequenceReq, Service, SetCutOverrideReq, SnapToGroundReq, UpdatePlacementReq, UpsertGroupReq,
 };
 use ragatta_capture::{CaptureRequest, CaptureResult, Capturer, RuntimeError};
 use ragatta_core::{AppState, Diff};
@@ -1171,4 +1171,131 @@ fn agent_three_shot_path_replaces_local_position_before_group_composition() {
     let req = serde_json::from_value(json!({"cut_id":"AGENT-3SHOT","frame":1})).unwrap();
     let shot = svc.capture_still(req).unwrap();
     assert!(shot["warnings"].as_array().unwrap().iter().all(|w| w["placementId"] != "actor"));
+}
+
+#[test]
+fn cut_authoring_clone_patch_and_scene_reads_are_scoped() {
+    let (svc, _d) = service(Fake::default());
+    let mut scene: serde_json::Value = serde_json::from_str(include_str!("../../../docs/schemas/scene-manifest.example.json")).unwrap();
+    scene["cuts"][1]["start"]["placements"]["pl_subject"] = json!({ "animTimeSec": 0.35 });
+    svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
+
+    let listed = svc.list_cuts().unwrap();
+    assert_eq!(listed["cuts"].as_array().unwrap().len(), 2);
+    assert_eq!(listed["cuts"][1]["id"], "CUT-02");
+    let inspected = svc.inspect_cut("CUT-02").unwrap();
+    assert!((inspected["cut"]["start"]["placements"]["pl_subject"]["animTimeSec"].as_f64().unwrap() - 0.35).abs() < 1e-6);
+
+    let cloned = svc.clone_cut("CUT-02".into(), CloneCutReq::default()).unwrap();
+    assert_eq!(cloned["cutId"], "CUT-02_1");
+    assert_eq!(cloned["order"], 3);
+    let copy = svc.inspect_cut("CUT-02_1").unwrap()["cut"].clone();
+    assert_eq!(copy["start"], inspected["cut"]["start"]);
+    assert_eq!(copy["end"], inspected["cut"]["end"]);
+    assert_eq!(copy["beats"], inspected["cut"]["beats"]);
+
+    let original_anchor = svc.inspect_cut("CUT-02").unwrap()["cut"]["start"].clone();
+    let patched = svc.patch_cut("CUT-02".into(), PatchCutReq { name: Some("Revised Close".into()), ..Default::default() }).unwrap();
+    assert_eq!(patched["cut"]["name"], "Revised Close");
+    assert_eq!(patched["cut"]["start"], original_anchor, "metadata patch preserves samples and anchors");
+    assert_eq!(svc.patch_cut("CUT-02".into(), PatchCutReq::default()).unwrap_err().status, 400);
+    assert_eq!(svc.clone_cut("CUT-02".into(), CloneCutReq { new_id: Some("CUT-01".into()) }).unwrap_err().status, 409);
+
+    let summary = svc.get_scene_summary().unwrap();
+    assert_eq!(summary["sceneId"], "classroom_demo");
+    assert_eq!(summary["counts"], json!({ "placements": 15, "groups": 1, "cuts": 3, "lights": 1 }));
+    let scoped = svc
+        .inspect_scene(InspectSceneReq {
+            placement_ids: vec!["pl_subject".into()],
+            group_ids: vec!["grp_window_wall".into()],
+            cut_ids: vec!["CUT-01".into()],
+            light_ids: vec!["sun_key".into()],
+        })
+        .unwrap();
+    assert_eq!(scoped["placements"].as_array().unwrap().len(), 1);
+    assert_eq!(scoped["placements"][0]["base"]["id"], "pl_subject");
+    assert_eq!(scoped["placements"][0]["effective"]["id"], "pl_subject");
+    assert_eq!(scoped["groups"].as_array().unwrap().len(), 1);
+    assert_eq!(scoped["cuts"].as_array().unwrap().len(), 1);
+    assert_eq!(scoped["lights"].as_array().unwrap().len(), 1);
+    assert_eq!(svc.inspect_scene(InspectSceneReq::default()).unwrap_err().status, 400);
+    assert_eq!(svc.inspect_scene(serde_json::from_value(json!({ "placement_ids": ["missing"] })).unwrap()).unwrap_err().status, 404);
+}
+
+#[test]
+fn multi_placement_updates_are_atomic_and_undo_as_one_edit() {
+    let (svc, _d) = service(Fake::default());
+    two_placements(&svc);
+    let before = svc.bus.state();
+    let changed = svc
+        .update_placements(
+            serde_json::from_value(json!({ "updates": [
+        { "id": "p1", "visible": false, "transform": { "pos": [2, 0, 0] } },
+        { "id": "p2", "visible": false, "material_overrides": { "Paint": "#abc" } }
+    ] }))
+            .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(changed["placements"].as_array().unwrap().len(), 2);
+    assert_eq!(svc.bus.state().active_scene().unwrap().placements["p1"].transform.pos, [2.0, 0.0, 0.0]);
+    assert!(!svc.bus.state().active_scene().unwrap().placements["p2"].visible);
+    svc.undo().unwrap();
+    assert_eq!(svc.bus.state(), before, "one undo restores both placements");
+
+    let failed = svc.update_placements(
+        serde_json::from_value(json!({ "updates": [
+        { "id": "p1", "visible": false },
+        { "id": "missing", "transform": { "pos": [9, 0, 0] } }
+    ] }))
+        .unwrap(),
+    );
+    assert_eq!(failed.unwrap_err().status, 404);
+    assert_eq!(svc.bus.state(), before, "a rejected batch changes no placement");
+    assert_eq!(
+        svc.update_placements(
+            serde_json::from_value(json!({ "updates": [
+        { "id": "p1" }, { "id": "p1", "visible": false }
+    ] }))
+            .unwrap()
+        )
+        .unwrap_err()
+        .status,
+        400
+    );
+    svc.undo().unwrap();
+    assert!(!svc.bus.state().active_scene().unwrap().placements.contains_key("p2"), "failed batch did not add an undo entry");
+}
+
+#[test]
+fn cut_anchor_animation_time_is_validated_and_interpolated() {
+    let (svc, _d) = service(Fake::default());
+    let asset = serde_json::from_value(json!({ "id":"A", "name":"a", "sourceUri":"fixture.glb", "clips":["walk"], "poses": {
+        "moving":{"id":"moving","label":"Moving","sourceClip":"walk"},
+        "frozen":{"id":"frozen","label":"Frozen","sourceClip":"walk","sampleTimeSec":0.5}
+    }}))
+    .unwrap();
+    svc.dispatch(Diff::ImportAsset { asset }).unwrap();
+    let cam = json!({ "pos":[0,1,4], "target":[0,1,0], "focalLengthMm":35 });
+    let anchor = json!({ "camera":cam, "placements":{} });
+    let scene = json!({ "schemaVersion":1, "id":"S", "name":"s", "fps":24, "placements": {
+        "p":{"id":"p","assetId":"A","poseOrAnim":"moving","animTimeSec":0.25}
+    }, "cuts":[{"id":"C","order":1,"name":"c","durationFrames":5,"deterministicSeed":1,"start":anchor,"end":anchor}] });
+    svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
+
+    let set = |anim_time_sec, pose_or_anim: Option<&str>| SetCutOverrideReq {
+        at: CutAnchorReq { anchor: Some("start".into()) },
+        anim_time_sec: Some(anim_time_sec),
+        pose_or_anim: pose_or_anim.map(str::to_owned),
+        ..Default::default()
+    };
+    assert_eq!(svc.set_cut_override("C".into(), "p".into(), set(f32::INFINITY, None)).unwrap_err().status, 400);
+    assert_eq!(svc.set_cut_override("C".into(), "p".into(), set(0.8, Some("frozen"))).unwrap_err().status, 400);
+    let before = svc.bus.state();
+    svc.set_cut_override("C".into(), "p".into(), set(0.75, None)).unwrap();
+    let state = svc.bus.state();
+    let time_at = |frame| ragatta_core::state_at(&state, "C", frame).unwrap().active_scene().unwrap().placements["p"].anim_time_sec.unwrap();
+    assert!((time_at(0) - 0.75).abs() < 1e-6);
+    assert!((time_at(2) - 0.5).abs() < 1e-6);
+    assert!((time_at(4) - 0.25).abs() < 1e-6);
+    assert_eq!(state.active_scene().unwrap().placements["p"].anim_time_sec, before.active_scene().unwrap().placements["p"].anim_time_sec);
 }

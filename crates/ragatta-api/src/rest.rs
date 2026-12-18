@@ -106,11 +106,16 @@ pub fn router(svc: Arc<Service>) -> Router {
             put(|State(s): S, Path((id, pose)): Path<(String, String)>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.upsert_pose(id, pose, r))) }),
         )
         .route("/api/v1/scene", get(|State(s): S| async move { reply(s.get_scene()) }))
+        .route("/api/v1/scene/summary", get(|State(s): S| async move { reply(s.get_scene_summary()) }))
+        .route("/api/v1/scene/inspect", post(|State(s): S, b: Option<Json<Value>>| async move {
+            with_body!(b, |r| reply(s.inspect_scene(r)))
+        }))
         .route("/api/v1/scene/load", post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| blocking(s, move |s| s.load_scene(r)).await) }))
         .route(
             "/api/v1/placements",
             post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.add_placement(r))) })
-                .delete(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.remove_placements(r))) }),
+                .delete(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.remove_placements(r))) })
+                .patch(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.update_placements(r))) }),
         )
         .route(
             "/api/v1/placements/{id}",
@@ -159,8 +164,20 @@ pub fn router(svc: Arc<Service>) -> Router {
         )
         .route("/api/v1/lights", put(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.upsert_light(r))) }))
         .route("/api/v1/lights/{id}", delete(|State(s): S, Path(id): Path<String>| async move { reply(s.remove_light(id)) }))
-        .route("/api/v1/cuts", put(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.upsert_cut(r))) }))
-        .route("/api/v1/cuts/{id}", delete(|State(s): S, Path(id): Path<String>| async move { reply(s.remove_cut(id)) }))
+        .route(
+            "/api/v1/cuts",
+            get(|State(s): S| async move { reply(s.list_cuts()) })
+                .put(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.upsert_cut(r))) }),
+        )
+        .route(
+            "/api/v1/cuts/{id}",
+            get(|State(s): S, Path(id): Path<String>| async move { reply(s.inspect_cut(&id)) })
+                .patch(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.patch_cut(id, r))) })
+                .delete(|State(s): S, Path(id): Path<String>| async move { reply(s.remove_cut(id)) }),
+        )
+        .route("/api/v1/cuts/{id}/clone", post(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move {
+            with_body!(b, |r| reply(s.clone_cut(id, r)))
+        }))
         .route("/api/v1/assets/bone-tags", put(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.upsert_bone_tag(r))) }))
         .route(
             "/api/v1/placements/{id}/clone",

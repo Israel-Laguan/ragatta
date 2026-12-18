@@ -1,6 +1,6 @@
 # PR plan for m6-cuts
 
-Planned after [#14](https://github.com/Israel-Laguan/ragatta/pull/14). B-013 and B-020 shipped there. Recalculate size for the remaining items. **Bundle if below 25 files.** See [sizing and completion rules](README.md#sizing-and-completion).
+Planned after [#14](https://github.com/Israel-Laguan/ragatta/pull/14). B-013 and B-020 shipped there. Recalculated implementation size: 19 files, 835 changed lines (+753 / −82), including tests, docs and tracker updates. This is below 25 files, but combining with the next planned group, m6-preview (estimated 500–750 lines), would exceed the 1,000-line cap; no smaller compatible adjacent item is planned, so keep this group separate. See [sizing and completion rules](README.md#sizing-and-completion).
 
 Extend core cut evaluation, placement edits and the API service over the existing cut and group operations.
 

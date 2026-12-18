@@ -53,6 +53,20 @@ pub struct CutTool {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct CutCloneTool {
+    pub id: String,
+    #[serde(flatten)]
+    pub clone: CloneCutReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CutPatchTool {
+    pub id: String,
+    #[serde(flatten)]
+    pub patch: PatchCutReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct SetCutOverrideTool {
     /// The cut's id.
     pub id: String,
@@ -155,6 +169,18 @@ impl RagattaMcp {
         out(self.svc.get_scene())
     }
 
+    #[tool(description = "Return compact active-scene settings and counts without the manifest or effective placement list.")]
+    async fn get_scene_summary(&self) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.get_scene_summary())
+    }
+
+    #[tool(
+        description = "Inspect only requested placements, groups, cuts and/or lights by ID. Placements include authored and effective values for the selected cut anchor; provide at least one ID."
+    )]
+    async fn inspect_scene(&self, Parameters(r): Parameters<InspectSceneReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.inspect_scene(r))
+    }
+
     #[tool(description = "Load a scene.json manifest (server-local `path` or inline `scene`) into the compositor.")]
     async fn load_scene(&self, Parameters(r): Parameters<LoadSceneReq>) -> Result<CallToolResult, ErrorData> {
         self.blocking(move |s| s.load_scene(r)).await
@@ -177,6 +203,13 @@ impl RagattaMcp {
     )]
     async fn update_placement(&self, Parameters(r): Parameters<UpdatePlacementTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.update_placement(r.id, r.update))
+    }
+
+    #[tool(
+        description = "Apply typed updates to several placements in one atomic edit. `updates` contains objects with `id` and the same optional fields as update_placement. A failed update changes nothing; a successful call is one undo step."
+    )]
+    async fn update_placements(&self, Parameters(r): Parameters<UpdatePlacementsReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.update_placements(r))
     }
 
     #[tool(
@@ -233,6 +266,30 @@ impl RagattaMcp {
     )]
     async fn set_cut_override(&self, Parameters(r): Parameters<SetCutOverrideTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.set_cut_override(r.id, r.placement_id, r.set))
+    }
+
+    #[tool(description = "List cuts in order with compact metadata, beat and override counts, and the selected-cut flag.")]
+    async fn list_cuts(&self) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.list_cuts())
+    }
+
+    #[tool(description = "Inspect one cut by id. Returns its complete authored definition and placement-path conflict warnings.")]
+    async fn inspect_cut(&self, Parameters(r): Parameters<IdReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.inspect_cut(&r.id))
+    }
+
+    #[tool(
+        description = "Clone a complete cut, including both anchors, beats and placement samples. Optional `new_id`; otherwise uses the first free `<id>_<number>`. The clone is appended to cut order."
+    )]
+    async fn clone_cut(&self, Parameters(r): Parameters<CutCloneTool>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.clone_cut(r.id, r.clone))
+    }
+
+    #[tool(
+        description = "Patch cut metadata only: `name`, `order`, `duration_frames`, and/or `deterministic_seed`. Unspecified fields, anchors and beats stay unchanged. Use the anchor-specific camera and placement tools for anchor edits."
+    )]
+    async fn patch_cut(&self, Parameters(r): Parameters<CutPatchTool>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.patch_cut(r.id, r.patch))
     }
 
     #[tool(

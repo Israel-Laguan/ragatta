@@ -65,6 +65,7 @@ mod cuts;
 mod export;
 mod groups;
 mod poses;
+mod scene;
 mod sessions;
 mod sheet;
 pub use authoring::*;
@@ -73,6 +74,7 @@ pub(crate) use capture::Shot;
 pub use cuts::SetCutOverrideReq;
 pub use groups::{RemoveGroupReq, RemovePlacementsReq, UpsertGroupReq};
 pub use poses::UpsertPoseReq;
+pub use scene::InspectSceneReq;
 pub use sessions::{DuplicateSessionReq, SessionReq};
 pub use sheet::ContactSheetReq;
 
@@ -180,6 +182,54 @@ pub struct UpdatePlacementReq {
     pub visible: Option<bool>,
     #[serde(default)]
     pub material_overrides: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct PlacementUpdateReq {
+    pub id: String,
+    #[serde(flatten)]
+    pub update: UpdatePlacementReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct UpdatePlacementsReq {
+    pub updates: Vec<PlacementUpdateReq>,
+}
+
+fn placement_patch_diffs(state: &AppState, scene_id: &str, id: &str, r: UpdatePlacementReq) -> Result<Vec<Diff>, ApiError> {
+    let scene = state.scenes.get(scene_id).ok_or_else(|| rejected(ReconcileError::UnknownScene(scene_id.to_owned())))?;
+    let placement = scene.placements.get(id).ok_or_else(|| rejected(ReconcileError::UnknownPlacement(id.to_owned())))?;
+    let mut diffs = Vec::new();
+    if let Some(t) = r.transform {
+        diffs.push(Diff::UpdateTransform { scene_id: scene_id.to_owned(), placement_id: id.to_owned(), transform: t.into() });
+    }
+    let mut selection = r.pose_or_anim.clone();
+    if let Some(seconds) = r.anim_time_sec {
+        if !seconds.is_finite() {
+            return Err(ApiError::bad("anim_time_sec must be finite seconds"));
+        }
+        let asset = state.library.get(&placement.asset_id).ok_or_else(|| rejected(ReconcileError::UnknownAsset(placement.asset_id.clone())))?;
+        selection = selection.or_else(|| placement.pose_or_anim.clone());
+        let playable = selection.as_ref().is_some_and(|name| match asset.poses.get(name) {
+            Some(pose) => pose.source_clip.is_some() && pose.sample_time_sec.is_none(),
+            None => asset.clips.contains(name),
+        });
+        if !playable {
+            return Err(ApiError::bad(format!(
+                "anim_time_sec requires a playing clip on placement `{id}`. Set pose_or_anim to a clip or an unfrozen clip pose."
+            )));
+        }
+    }
+    if let Some(pose_or_anim) = selection {
+        diffs.push(Diff::SetPose { scene_id: scene_id.to_owned(), placement_id: id.to_owned(), pose_or_anim, anim_time_sec: r.anim_time_sec });
+    }
+    if let Some(visible) = r.visible {
+        diffs.push(Diff::SetVisible { scene_id: scene_id.to_owned(), placement_id: id.to_owned(), visible });
+    }
+    for (slot, value) in r.material_overrides {
+        diffs.push(Diff::SetMaterialOverride { scene_id: scene_id.to_owned(), placement_id: id.to_owned(), slot, value });
+    }
+    Ok(diffs)
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -585,45 +635,42 @@ impl Service {
         let _transition = self.transition.lock().unwrap();
         let state = self.bus.state();
         let scene = state.active_scene().ok_or(DispatchError::Rejected(ReconcileError::NoActiveScene))?;
-        let scene_id = &scene.id;
-        let placement = scene.placements.get(&id).ok_or_else(|| rejected(ReconcileError::UnknownPlacement(id.clone())))?;
-        let mut diffs = vec![];
-        let (sid, pid) = (scene_id.clone(), id.clone());
-        if let Some(t) = r.transform {
-            diffs.push(Diff::UpdateTransform { scene_id: sid.clone(), placement_id: pid.clone(), transform: t.into() });
-        }
-        let mut selection = r.pose_or_anim;
-        if let Some(seconds) = r.anim_time_sec {
-            if !seconds.is_finite() {
-                return Err(ApiError::bad("anim_time_sec must be finite seconds"));
-            }
-            let asset = state.library.get(&placement.asset_id).ok_or_else(|| rejected(ReconcileError::UnknownAsset(placement.asset_id.clone())))?;
-            selection = selection.or_else(|| placement.pose_or_anim.clone());
-            let playable = selection.as_ref().is_some_and(|name| match asset.poses.get(name) {
-                Some(pose) => pose.source_clip.is_some() && pose.sample_time_sec.is_none(),
-                None => asset.clips.contains(name),
-            });
-            if !playable {
-                return Err(ApiError::bad(format!(
-                    "anim_time_sec requires a playing clip on placement `{id}`. Set pose_or_anim to a clip or an unfrozen clip pose."
-                )));
-            }
-        }
-        if let Some(pose_or_anim) = selection {
-            diffs.push(Diff::SetPose { scene_id: sid.clone(), placement_id: pid.clone(), pose_or_anim, anim_time_sec: r.anim_time_sec });
-        }
-        if let Some(visible) = r.visible {
-            diffs.push(Diff::SetVisible { scene_id: sid.clone(), placement_id: pid.clone(), visible });
-        }
-        for (slot, value) in r.material_overrides {
-            diffs.push(Diff::SetMaterialOverride { scene_id: sid.clone(), placement_id: pid.clone(), slot, value });
-        }
+        let scene_id = scene.id.clone();
+        let diffs = placement_patch_diffs(&state, &scene_id, &id, r)?;
         // All fields apply together or not at all, as one undo step; an empty patch is a no-op.
         if !diffs.is_empty() {
             self.dispatch_locked(Diff::Batch { diffs })?;
         }
         let s = self.bus.state();
-        Ok(json!({ "placement": s.scenes[scene_id].placements.get(&id) }))
+        Ok(json!({ "placement": s.scenes[&scene_id].placements.get(&id) }))
+    }
+
+    /// Apply typed updates to several placements atomically, recording a single history entry.
+    pub fn update_placements(&self, r: UpdatePlacementsReq) -> ApiResult {
+        if r.updates.is_empty() {
+            return Err(ApiError::bad("updates must contain at least one placement patch"));
+        }
+        let _transition = self.transition.lock().unwrap();
+        let state = self.bus.state();
+        let scene = state.active_scene().ok_or(DispatchError::Rejected(ReconcileError::NoActiveScene))?;
+        let scene_id = scene.id.clone();
+        let mut ids = Vec::with_capacity(r.updates.len());
+        let mut seen = std::collections::HashSet::new();
+        let mut diffs = Vec::new();
+        for update in r.updates {
+            if !seen.insert(update.id.clone()) {
+                return Err(ApiError::bad(format!("placement `{}` appears more than once in updates", update.id)));
+            }
+            ids.push(update.id.clone());
+            diffs.extend(placement_patch_diffs(&state, &scene_id, &update.id, update.update)?);
+        }
+        if !diffs.is_empty() {
+            self.dispatch_locked(Diff::Batch { diffs })?;
+        }
+        let updated = self.bus.state();
+        let scene = updated.scenes.get(&scene_id).expect("active scene remains present");
+        let placements: Vec<_> = ids.iter().map(|id| scene.placements.get(id).expect("validated placement remains present")).collect();
+        Ok(json!({ "placements": placements }))
     }
 
     pub fn remove_placement(&self, id: String) -> ApiResult {

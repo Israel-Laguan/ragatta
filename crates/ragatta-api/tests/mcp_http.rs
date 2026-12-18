@@ -105,7 +105,11 @@ fn http_handshake_and_tools_list() {
     assert_eq!(status, 202);
     let (status, _, body) = post(&addr, Some(&sid), None, json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}));
     assert_eq!(status, 200, "{body}");
-    assert!(body.contains("capture_photo") && body.contains("render_sequence"), "{body}");
+    for tool in
+        ["capture_photo", "render_sequence", "get_scene_summary", "inspect_scene", "update_placements", "list_cuts", "inspect_cut", "clone_cut", "patch_cut"]
+    {
+        assert!(body.contains(tool), "missing {tool}: {body}");
+    }
 }
 
 #[test]

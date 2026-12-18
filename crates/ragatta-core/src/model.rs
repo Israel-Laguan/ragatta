@@ -360,6 +360,10 @@ pub struct PlacementOverride {
     pub transform: Option<Transform3D>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pose_or_anim: Option<String>,
+    /// Absolute clip time sampled at this cut anchor. When either anchor supplies a time, cut evaluation interpolates
+    /// between the two anchor times, falling back to the base placement's time at an omitted anchor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anim_time_sec: Option<f32>,
 }
 
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
@@ -550,6 +554,9 @@ impl AppState {
                     }
                     if let Some(pose) = &o.pose_or_anim {
                         p.pose_or_anim = Some(pose.clone());
+                    }
+                    if let Some(time) = o.anim_time_sec {
+                        p.anim_time_sec = Some(time);
                     }
                 }
                 if let Some(g) = p.group.as_ref().and_then(|g| scene.groups.get(g)) {

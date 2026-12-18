@@ -29,7 +29,7 @@ Estimates include tests, docs and mechanical changes. Each row owns its listed i
 
 | Plan | Branch | Items in order | Dependencies and estimates |
 |---|---|---|---|
-| [Plan](pr-m6-cuts.md) | m6-cuts | F-029, F-034 | Planned after #14. B-013 and B-020 shipped in #14. Recalculate size for the remaining items and bundle if below 25 files. |
+| [Plan](pr-m6-cuts.md) | m6-cuts | F-029, F-034 | Planned after #14. Implemented at 19 files, 835 changed lines (+753 / −82), including tracker updates. Under 25 files, but m6-preview would push the combined change beyond the 1,000-line cap; no smaller compatible adjacent item is planned. |
 | [Plan](pr-m6-preview.md) | m6-preview | T-060, T-064 | Planned after m6-assets and #14. 15–23 files, 500–750 lines. Bundle before opening. |
 | [Plan](pr-m6-framing.md) | m6-framing | F-033, T-056, T-058 | Planned after m6-cuts, m6-preview. 19–28 files, 650–900 lines. Bundle if below 25 files. |
 | [Plan](pr-m6-poses.md) | m6-poses | T-059, T-065, T-063 | Planned after m6-assets, m6-authoring. 18–27 files, 600–850 lines. Bundle if below 25 files. |
