@@ -203,7 +203,11 @@ pub fn router(svc: Arc<Service>) -> Router {
         )
         .route(
             "/api/v1/cuts/{id}/overrides/bulk",
-            put(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.apply_cut_overrides(id, r))) }),
+            put(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move {
+                // Without a selection this is a single override for a placement named `bulk`, which the static segment shadows.
+                let single = b.as_ref().is_some_and(|Json(v)| v.get("placement_ids").is_none() && v.get("group_id").is_none());
+                if single { with_body!(b, |r| reply(s.set_cut_override(id, "bulk".into(), r))) } else { with_body!(b, |r| reply(s.apply_cut_overrides(id, r))) }
+            }),
         )
         .route(
             "/api/v1/cuts/{id}/frame",

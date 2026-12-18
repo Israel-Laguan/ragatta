@@ -31,7 +31,7 @@ Estimates include tests, docs and mechanical changes. Each row owns its listed i
 
 | Plan | Branch | Items in order | Dependencies and estimates |
 |---|---|---|---|
-| [Plan](pr-m6-framing.md) | m6-framing | F-033, T-056, T-058 | Planned after m6-cuts (merged, #16) and m6-preview. 19–28 files, 650–900 lines. Bundle if below 25 files. |
+| [Plan](pr-m6-framing.md) | m6-framing | F-033, T-056, T-058 | Built on branch m6-framing: 26 files, 1,465 lines measured; line-cap waiver pending. |
 | [Plan](pr-m6-poses.md) | m6-poses | T-059, T-065, T-063 | Planned after m6-assets, m6-authoring. 18–27 files, 600–850 lines. Bundle if below 25 files. |
 | [Plan](pr-m6-sockets.md) | m6-sockets | T-057, T-062 | Planned after m6-poses, m6-preview. 19–28 files, 700–950 lines. Bundle if below 25 files. |
 | [Plan](pr-m6-fx.md) | m6-fx | T-066, B-021, B-015 (conditional) | Planned after m6-sockets. 16–24 files, 550–850 lines. Bundle before opening. |

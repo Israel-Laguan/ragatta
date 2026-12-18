@@ -372,8 +372,14 @@ impl Studio {
                 let clip = match clip_at {
                     Some((id, seconds)) => {
                         let i = clip::animation_index(&path, id)?;
-                        let path = bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Animation(i).to_string());
-                        Some((world.resource::<AssetServer>().load_builder().with_settings(gltf_settings).load::<AnimationClip>(path), seconds))
+                        let label = bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Animation(i).to_string());
+                        // Resident like the scene: a clip dropped by a render without this placement would reload the whole file,
+                        // and the next render would capture before the reloaded meshes reach the GPU (T-060: lost silhouettes).
+                        let server = world.resource::<AssetServer>().clone();
+                        let h = resident
+                            .entry(label.to_string())
+                            .or_insert_with(|| server.load_builder().with_settings(gltf_settings).load::<AnimationClip>(label).untyped());
+                        Some((h.clone().typed(), seconds))
                     }
                     None => None,
                 };

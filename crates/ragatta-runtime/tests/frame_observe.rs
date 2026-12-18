@@ -7,13 +7,14 @@ use std::path::Path;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
-/// Fixture scene with boxes `(id, pos, scale)` and CesiumMan (`man`, its `neck` mapped to a real joint, `head` to none) at `man_x`.
+/// Fixture scene with boxes `(id, pos, scale)` and CesiumMan (`man`, its `neck` and `eye.L` mapped to real joints, `head` to none) at `man_x`.
 fn state(boxes: &[(&str, [f32; 3], f32)], man_x: Option<f32>) -> AppState {
     let mut state = AppState::default();
     let boxdef: AssetDef = serde_json::from_value(serde_json::json!({ "id": "BOX", "name": "box", "sourceUri": "builtin:box" })).unwrap();
     for mut a in load_library_file(&Path::new(ROOT).join("assets/test/test-library.json")).unwrap().into_iter().chain([boxdef]) {
         if a.id == "TEST-CESIUMMAN" {
             a.bone_map.insert("neck".into(), serde_json::from_value(serde_json::json!("Skeleton_neck_joint_1")).unwrap());
+            a.bone_map.insert("eye.L".into(), serde_json::from_value(serde_json::json!("Skeleton_neck_joint_2")).unwrap());
         }
         state = reconcile(&state, Diff::ImportAsset { asset: a }).unwrap().0;
     }
@@ -85,9 +86,34 @@ fn observation_reports_occlusion_silhouettes_and_bones() {
     let man = get("man").landmarks.as_ref().expect("a glTF placement reports landmarks");
     assert_eq!(man["head"], None, "head names no node");
     let neck = man["neck"].expect("neck is mapped");
+    // F-033: eyes resolve through the bone map like every other landmark.
+    assert!(man["eye.L"].is_some_and(|e| e[1] > neck[1]), "eye.L maps to the upper neck joint: {:?}", man["eye.L"]);
+    assert_eq!(man["eye.R"], None, "eye.R names no node");
     assert_eq!((solo[0].silhouette_px, solo[0].bounds), (get("clear").silhouette_px, get("clear").bounds));
     let [x0, y0, x1, y1] = below[0].bounds.expect("box seen from above").map(|n| n as f32);
     let [u, v] = ragatta_capture::frame::project(&cam, 320, 240, [0.0, 1.0, -1.5]).unwrap().map(|n| n * 320.0);
     assert!(x0 < u && u < x1 && y0 < v * 0.75 && v * 0.75 < y1, "({u}, {}) outside {:?}", v * 0.75, below[0].bounds);
     assert!((neck[0] - 2.5).abs() < 1.0 && neck[1] > 0.8 && neck[1] < 2.2, "neck {neck:?} sits above the placement");
+}
+
+/// A clip-playing placement keeps its silhouette after a render that left it out: its clip stays resident, so the next
+/// render does not reload the file and capture before the reloaded meshes reach the GPU.
+#[test]
+fn a_clip_placement_survives_a_render_without_it() {
+    let engine = CaptureEngine::spawn(24);
+    let mut with = state(&[], Some(0.0));
+    for p in with.scenes.values_mut().flat_map(|s| s.placements.values_mut()) {
+        (p.pose_or_anim, p.anim_time_sec) = (Some("clip0".into()), Some(0.5));
+    }
+    let first = engine.observe(with.clone(), 160, 120);
+    if let Err(RuntimeError::EngineUnavailable(m)) = &first {
+        eprintln!("SKIP: no render engine: {m}");
+        return engine.shutdown();
+    }
+    let first = first.expect("observe");
+    engine.observe(state(&[("box", [2.0, 0.0, 0.0], 1.0)], None), 160, 120).expect("observe without the man");
+    let again = engine.observe(with, 160, 120).expect("observe");
+    engine.shutdown();
+    assert!(first[0].silhouette_px > 0, "the man is in frame");
+    assert_eq!(first, again);
 }

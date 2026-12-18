@@ -93,7 +93,18 @@ pub fn solve(cam: &CameraDef, w: u32, h: u32, goals: &[Goal], mode: Mode) -> Cam
     let mut x: Vec<f32> = match mode {
         Mode::Position => cam.pos.to_vec(),
         Mode::Pan => vec![0.0, 0.0],
-        Mode::Aim => vec![d[0].atan2(d[2]), d[1].atan2(d[0].hypot(d[2]))],
+        // Start looking at the point goals: a point behind the camera has a flat residual, so the solve could not turn to it.
+        Mode::Aim => {
+            let points: Vec<V3> = goals.iter().filter_map(|g| if let Goal::Point { world, .. } = g { Some(*world) } else { None }).collect();
+            let look = if points.is_empty() {
+                d
+            } else {
+                let n = points.len() as f32;
+                [0, 1, 2].map(|i| points.iter().map(|p| p[i]).sum::<f32>() / n - cam.pos[i])
+            };
+            let look = if super::dot(look, look) > 1e-8 { look } else { d };
+            vec![look[0].atan2(look[2]), look[1].atan2(look[0].hypot(look[2]))]
+        }
     };
     if goals.is_empty() {
         return make(&x);
@@ -184,5 +195,9 @@ mod tests {
         let c = solve(&eye, 160, 90, &[Goal::Point { world, uv: [0.5, 0.5] }], Mode::Aim);
         assert_eq!(c.pos, eye.pos);
         close(at(&c, world), [0.5, 0.5]);
+        // A target behind the starting view is still reached.
+        let behind = [1.0, 1.0, -3.0];
+        let c = solve(&eye, 160, 90, &[Goal::Point { world: behind, uv: [0.4, 0.5] }], Mode::Aim);
+        close(at(&c, behind), [0.4, 0.5]);
     }
 }

@@ -83,7 +83,8 @@ impl Service {
         let scene = state.active_scene().ok_or_else(|| super::rejected(ReconcileError::NoActiveScene))?;
         let cut = scene.cuts.iter().find(|c| c.id == cut_id).ok_or_else(|| super::rejected(ReconcileError::UnknownCut(cut_id.clone())))?;
         let ids: Vec<String> = match (r.placement_ids, &r.group_id) {
-            (Some(ids), None) => ids,
+            // A repeated id would be edited twice in the batch; keep the first.
+            (Some(ids), None) => ids.iter().enumerate().filter(|(i, id)| !ids[..*i].contains(id)).map(|(_, id)| id.clone()).collect(),
             (None, Some(g)) if scene.groups.contains_key(g) => {
                 scene.placements.values().filter(|p| p.group.as_ref() == Some(g)).map(|p| p.id.clone()).collect()
             }

@@ -47,3 +47,30 @@ async fn missing_preview_preserves_metadata_and_path_only_skips_readback() {
         assert_eq!(mcp.svc.bus.state(), before);
     }
 }
+
+#[test]
+fn framing_tools_publish_their_inputs() {
+    let d = tempfile::tempdir().unwrap();
+    let mcp = RagattaMcp::new(Arc::new(Service::new(NoFile, d.path().join("out"), d.path().join("blobs")).unwrap()));
+    let tools = mcp.tool_router.list_all();
+    let schema = |name: &str| serde_json::to_value(&tools.iter().find(|t| t.name == name).unwrap_or_else(|| panic!("no {name}")).input_schema).unwrap();
+    let required = |s: &serde_json::Value| s["required"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect::<Vec<_>>();
+
+    let frame = schema("frame_cut");
+    assert!(["id", "targets"].iter().all(|f| required(&frame).contains(&f.to_string())), "{frame}");
+    for field in ["anchor", "frame", "margin", "pov_placement_id", "width", "height"] {
+        assert!(frame["properties"][field].is_object(), "frame_cut.{field}: {frame}");
+    }
+    let text = frame.to_string();
+    assert!(["screen_u", "screen_v", "torso_height_frac", "landmark"].iter().all(|f| text.contains(f)), "{frame}");
+
+    let face = schema("face_placement");
+    assert!(["id", "scope"].iter().all(|f| required(&face).contains(&f.to_string())), "{face}");
+    assert!(face.to_string().contains(r#""base""#) && face.to_string().contains(r#""cut""#), "scope is an enum: {face}");
+
+    let bulk = schema("apply_cut_overrides");
+    assert_eq!(required(&bulk), ["id"]);
+    for field in ["anchor", "placement_ids", "group_id", "translate", "pose_or_anim", "visible"] {
+        assert!(bulk["properties"][field].is_object(), "apply_cut_overrides.{field}: {bulk}");
+    }
+}

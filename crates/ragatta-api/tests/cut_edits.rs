@@ -150,7 +150,8 @@ fn a_group_moves_together_in_one_undo_step() {
 #[test]
 fn a_selection_merges_into_existing_overrides() {
     let (svc, _d) = service();
-    let r = bulk(&svc, "close", json!({"anchor":"end","placement_ids":["actor","partner"],"pose_or_anim":"standing"})).unwrap();
+    let r = bulk(&svc, "close", json!({"anchor":"end","placement_ids":["actor","partner","actor"],"pose_or_anim":"standing"})).unwrap();
+    assert_eq!(r["placementIds"], json!(["actor", "partner"]), "repeats are edited once");
     assert_eq!(r["overrides"]["actor"], json!({"transform":{"pos":[0.5,0.0,0.0],"rot":[0.0,0.0,0.0],"scale":[1.0,1.0,1.0]},"poseOrAnim":"standing"}));
     assert_eq!(r["overrides"]["partner"], json!({"poseOrAnim":"standing"}));
     assert_eq!(svc.bus.state().active_scene().unwrap().cuts[1].start.placements["actor"].pose_or_anim.as_deref(), Some("seated"));
@@ -158,6 +159,17 @@ fn a_selection_merges_into_existing_overrides() {
     let again = svc.bus.state();
     bulk(&svc, "close", json!({"anchor":"end","placement_ids":["actor","partner"],"pose_or_anim":"standing"})).unwrap();
     assert_eq!(svc.bus.state(), again);
+}
+
+#[test]
+fn a_repeated_id_moves_once() {
+    let (svc, _d) = service();
+    bulk(&svc, "wide", json!({"placement_ids":["partner","partner"],"translate":[0.0,0.0,2.0]})).unwrap();
+    let state = svc.bus.state();
+    let t = state.active_scene().unwrap().cuts[0].start.placements["partner"].transform.clone().unwrap();
+    assert_eq!(t.pos, [1.0, 0.0, 2.0]);
+    svc.undo().unwrap();
+    assert!(svc.bus.state().active_scene().unwrap().cuts[0].start.placements.is_empty(), "one undo step");
 }
 
 #[test]

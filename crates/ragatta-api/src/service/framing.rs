@@ -6,7 +6,7 @@ use ragatta_capture::frame::{self, PlacementObservation, V3};
 
 /// Measure, solve and re-measure at most this many times.
 const ROUNDS: usize = 4;
-/// A round within this (normalized units) of every screen goal stops early.
+/// A round within this (normalized units) of every screen goal stops early; never finer than one pixel, which a silhouette cannot resolve.
 const TOLERANCE: f32 = 0.005;
 /// Clipped mesh head tops are pulled down to this margin from the top edge (the report's clip margin plus a little).
 const HEAD_TOP_V: f32 = 0.05;
@@ -175,7 +175,7 @@ impl Service {
             }
             // Distance is free when no torso fraction pins it: dolly back until the targets fit inside the margins.
             let free = mode == Mode::Position && r.targets.iter().all(|t| t.torso_height_frac.is_none());
-            if worst < TOLERANCE && !(free && fit_ratio(&report, &r.targets, margin) > 1.0) {
+            if worst < TOLERANCE.max(1.0 / w.min(h) as f32) && !(free && fit_ratio(&report, &r.targets, margin) > 1.0) {
                 break;
             }
             // A single point leaves the distance to the margins (or to the start camera).
