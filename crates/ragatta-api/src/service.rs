@@ -410,6 +410,7 @@ impl Service {
         let placement = scene.placements.get(&r.id).ok_or_else(|| rejected(ReconcileError::UnknownPlacement(r.id.clone())))?;
         let asset = state.library.get(&placement.asset_id).ok_or_else(|| rejected(ReconcileError::UnknownAsset(placement.asset_id.clone())))?;
         let node_bounds;
+        let mut bounds_warning = None;
         let bounds = if let Some(node_name) = &asset.source_node {
             node_bounds = if asset.nodes.is_empty() {
                 ingest::inspect_gltf(Path::new(&asset.source_uri))
@@ -425,13 +426,35 @@ impl Service {
                 } else if asset.source_uri.starts_with("builtin:") {
                     inspected.and_then(|node| node.bounds.clone())
                 } else {
-                    let fresh = ingest::inspect_gltf(Path::new(&asset.source_uri)).map_err(|e| ApiError::bad(e.to_string()))?;
-                    fresh
-                        .nodes
-                        .into_iter()
-                        .find(|node| node.name == *node_name && node.selectable)
-                        .and_then(|node| node.grounding_bounds.or(node.bounds))
-                        .or_else(|| inspected.and_then(|node| node.bounds.clone()))
+                    match ingest::inspect_gltf(Path::new(&asset.source_uri)) {
+                        Ok(fresh) => {
+                            let fresh_bounds = fresh
+                                .nodes
+                                .into_iter()
+                                .find(|node| node.name == *node_name && node.selectable)
+                                .and_then(|node| node.grounding_bounds.or(node.bounds));
+                            if fresh_bounds.is_some() {
+                                fresh_bounds
+                            } else if let Some(bounds) = inspected.and_then(|node| node.bounds.clone()) {
+                                let warning = format!("could not re-inspect selected node `{node_name}`; using stored node bounds");
+                                self.bus.log.push("warn", "ground snap used stored bounds", json!({"assetId": asset.id, "warning": warning}));
+                                bounds_warning = Some(warning);
+                                Some(bounds)
+                            } else {
+                                None
+                            }
+                        }
+                        Err(error) => {
+                            if let Some(bounds) = inspected.and_then(|node| node.bounds.clone()) {
+                                let warning = format!("could not inspect `{}`: {error}; using stored node bounds", asset.source_uri);
+                                self.bus.log.push("warn", "ground snap used stored bounds", json!({"assetId": asset.id, "warning": warning}));
+                                bounds_warning = Some(warning);
+                                Some(bounds)
+                            } else {
+                                return Err(ApiError::bad(error.to_string()));
+                            }
+                        }
+                    }
                 }
             };
             node_bounds.as_ref()
@@ -466,7 +489,7 @@ impl Service {
         grounded.pos[1] -= lowest;
         let local = placement.group.as_ref().and_then(|id| scene.groups.get(id)).map_or(grounded.clone(), |group| group.transform.local_of(&grounded));
         self.dispatch_locked(Diff::UpdateTransform { scene_id: scene.id.clone(), placement_id: r.id.clone(), transform: local.clone() })?;
-        Ok(json!({"placementId": r.id, "transform": local, "groundOffsetY": -lowest}))
+        Ok(json!({"placementId": r.id, "transform": local, "groundOffsetY": -lowest, "boundsWarning": bounds_warning}))
     }
 
     pub fn get_scene(&self) -> ApiResult {

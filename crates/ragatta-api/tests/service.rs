@@ -132,6 +132,31 @@ fn invalid_source_node_does_not_import_an_asset() {
 }
 
 #[test]
+fn snap_to_ground_uses_legacy_node_bounds_when_the_source_file_is_missing() {
+    let (svc, d) = service(Fake::default());
+    with_scene(&svc);
+    let asset: ragatta_core::AssetDef = serde_json::from_value(json!({
+        "id":"CACHED",
+        "name":"cached",
+        "sourceUri":d.path().join("missing.glb"),
+        "sourceNode":"Root",
+        "nodes":[{
+            "name":"Root",
+            "index":0,
+            "selectable":true,
+            "bounds":{"min":[-1,0,-1],"max":[1,2,1]}
+        }]
+    }))
+    .unwrap();
+    svc.dispatch(Diff::ImportAsset { asset }).unwrap();
+    svc.add_placement(serde_json::from_value(json!({"id":"p","asset_id":"CACHED"})).unwrap()).unwrap();
+
+    let snapped = svc.snap_to_ground(SnapToGroundReq { id: "p".into() }).unwrap();
+    assert_eq!(snapped["groundOffsetY"], 0.0);
+    assert!(snapped["boundsWarning"].as_str().unwrap().contains("using stored node bounds"));
+}
+
+#[test]
 fn portable_export_reopens_with_copied_glb_and_attribution_without_saving_the_session() {
     let (svc, d) = sessions_service();
     svc.new_session("keep".into()).unwrap();
