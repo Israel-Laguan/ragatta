@@ -104,7 +104,8 @@ impl Sessions {
         }
         let (scene, stamp) = self.store.load_stamped(name).map_err(|e| e.to_string())?;
         live.dispatch(Diff::LoadScene { scene: scene.clone() })?;
-        self.attach(name, scene, stamp, live.watch_undo());
+        let active = live.state.active_scene().cloned().ok_or_else(|| "loaded session has no active scene".to_owned())?;
+        self.attach(name, active, stamp, live.watch_undo());
         Ok(match flushed {
             Some(Ok(saved)) => format!("{saved}; opened session {name}"),
             _ => format!("Opened session {name}"),
@@ -180,12 +181,16 @@ impl Sessions {
                 let doc = *scene;
                 Some(match live.dispatch(Diff::LoadScene { scene: doc.clone() }) {
                     Ok(()) => {
-                        if let Some(a) = self.attached.as_mut() {
-                            a.sync.reloaded(&doc);
-                            a.load_watch = live.watch_undo();
+                        if let Some(active) = live.state.active_scene().cloned() {
+                            if let Some(a) = self.attached.as_mut() {
+                                a.sync.reloaded(&active);
+                                a.load_watch = live.watch_undo();
+                            }
+                            live.announce_reloaded(path.display().to_string());
+                            Ok(format!("Session {name} reloaded: the file changed outside"))
+                        } else {
+                            Err(format!("could not apply the outside change to {name}: loaded session has no active scene"))
                         }
-                        live.announce_reloaded(path.display().to_string());
-                        Ok(format!("Session {name} reloaded: the file changed outside"))
                     }
                     Err(e) => {
                         // Blocked by the resource policy passes: look at the same outside version again. Anything else stays

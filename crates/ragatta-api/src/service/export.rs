@@ -29,12 +29,31 @@ impl Service {
             let mut library = Vec::new();
             let mut unresolved = Vec::new();
             let ids: std::collections::BTreeSet<_> = scene.placements.values().map(|p| p.asset_id.as_str()).collect();
+            for placement in scene.placements.values() {
+                for (slot, path) in placement.material_overrides.iter().filter(|(_, value)| !value.starts_with('#')) {
+                    unresolved.push(json!({
+                        "assetId": placement.asset_id,
+                        "placementId": placement.id,
+                        "slot": slot,
+                        "reason": "externalMaterialTexture",
+                        "path": path
+                    }));
+                }
+            }
             for (index, id) in ids.iter().enumerate() {
                 let Some(asset) = state.library.get(*id) else {
                     unresolved.push(json!({"assetId": id, "reason": "missingAsset"}));
                     continue;
                 };
                 let mut portable = asset.clone();
+                for (slot, path) in asset.material_slots.iter().filter(|(_, value)| !value.starts_with('#')) {
+                    unresolved.push(json!({
+                        "assetId": asset.id,
+                        "slot": slot,
+                        "reason": "externalMaterialTexture",
+                        "path": path
+                    }));
+                }
                 if !asset.source_uri.starts_with("builtin:") {
                     match copy_asset(&destination, index, asset) {
                         Ok((uri, issues)) => {

@@ -205,11 +205,19 @@ impl Service {
                 let doc = *scene;
                 match self.load_scene_doc_locked(doc.clone()) {
                     Ok(_) => {
-                        if let Some(a) = self.sync.lock().unwrap().as_mut() {
-                            a.sync.reloaded(&doc);
-                            a.load_watch = self.bus.watch_undo();
+                        if let Some(active) = self.bus.state().active_scene().cloned() {
+                            if let Some(a) = self.sync.lock().unwrap().as_mut() {
+                                a.sync.reloaded(&active);
+                                a.load_watch = self.bus.watch_undo();
+                            }
+                            self.bus.announce_reloaded(path.display().to_string());
+                        } else {
+                            self.bus.log.push(
+                                "warn",
+                                "session reload rejected",
+                                json!({ "path": path.display().to_string(), "error": "loaded session has no active scene" }),
+                            );
                         }
-                        self.bus.announce_reloaded(path.display().to_string());
                     }
                     Err(e) => {
                         // Blocked by the resource policy (503) passes: look at the same outside version again. Anything else

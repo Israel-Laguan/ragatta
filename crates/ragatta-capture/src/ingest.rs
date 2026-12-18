@@ -28,8 +28,8 @@ pub struct GltfInspection {
     pub forward_axis: Option<[f32; 3]>,
 }
 
-fn parse_gltf(bytes: &[u8]) -> Result<gltf::Gltf, gltf::Error> {
-    match gltf::Gltf::from_slice(bytes) {
+fn parse_gltf(bytes: &[u8]) -> Result<gltf::Gltf, String> {
+    parse_gltf_with(bytes, |bytes| match gltf::Gltf::from_slice(bytes) {
         Ok(doc) => Ok(doc),
         Err(gltf::Error::Validation(errors)) => {
             // Allow only missing POSITION bounds so inspection can report them as unknown; retain all other validation.
@@ -51,7 +51,17 @@ fn parse_gltf(bytes: &[u8]) -> Result<gltf::Gltf, gltf::Error> {
             }
         }
         Err(error) => Err(error),
-    }
+    })
+}
+
+fn parse_gltf_strict(bytes: &[u8]) -> Result<gltf::Gltf, String> {
+    parse_gltf_with(bytes, gltf::Gltf::from_slice)
+}
+
+fn parse_gltf_with(bytes: &[u8], parse: impl FnOnce(&[u8]) -> Result<gltf::Gltf, gltf::Error>) -> Result<gltf::Gltf, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| parse(bytes)))
+        .map_err(|_| "glTF parser panicked while validating the document".to_owned())?
+        .map_err(|error| error.to_string())
 }
 
 /// An `AssetDef` for the file at `path` with default id (`ASSET-<hash12>`), name (file stem), kind and unit scale;
@@ -68,7 +78,7 @@ pub fn asset_from_gltf_selecting(path: &Path, blobs: &BlobStore, source_node: Op
         return Err(IngestError::Invalid("only .glb / .gltf files can be imported".into()));
     }
     let bytes = std::fs::read(path).map_err(|e| IngestError::Invalid(format!("cannot read {}: {e}", path.display())))?;
-    let doc = parse_gltf(&bytes).map_err(|e| IngestError::Invalid(format!("not a valid glTF: {e}")))?;
+    let doc = parse_gltf_strict(&bytes).map_err(|e| IngestError::Invalid(format!("not a valid glTF: {e}")))?;
     let clips = animation_names(&doc)?; // before anything is written: a rejected model leaves no blob behind
     let inspection = inspect_document(&doc, &clips);
     if let Some(name) = source_node
@@ -540,6 +550,9 @@ mod tests {
         let inspected = inspect_gltf(&path).unwrap();
         assert!(inspected.bounds.is_none());
         assert!(inspected.nodes[0].bounds.is_none());
+        let blobs = BlobStore::open(d.path().join("blobs")).unwrap();
+        let error = asset_from_gltf(&path, &blobs).unwrap_err().to_string();
+        assert!(error.contains("not a valid glTF"), "{error}");
     }
 
     #[test]

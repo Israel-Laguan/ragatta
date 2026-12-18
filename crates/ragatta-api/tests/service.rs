@@ -157,6 +157,65 @@ fn snap_to_ground_uses_legacy_node_bounds_when_the_source_file_is_missing() {
 }
 
 #[test]
+fn malformed_gltf_reinspection_falls_back_without_poisoning_scene_edits() {
+    let (svc, d) = service(Fake::default());
+    with_scene(&svc);
+    let source = d.path().join("malformed.gltf");
+    std::fs::write(&source, r#"{"asset":{"version":"2.0"},"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}]}"#).unwrap();
+    let asset: ragatta_core::AssetDef = serde_json::from_value(json!({
+        "id":"CACHED",
+        "name":"cached",
+        "sourceUri":source,
+        "sourceNode":"Root",
+        "nodes":[{
+            "name":"Root",
+            "index":0,
+            "selectable":true,
+            "bounds":{"min":[-1,0,-1],"max":[1,2,1]}
+        }]
+    }))
+    .unwrap();
+    svc.dispatch(Diff::ImportAsset { asset }).unwrap();
+    svc.add_placement(serde_json::from_value(json!({"id":"p","asset_id":"CACHED"})).unwrap()).unwrap();
+
+    let snapped = svc.snap_to_ground(SnapToGroundReq { id: "p".into() }).unwrap();
+    assert!(snapped["boundsWarning"].as_str().unwrap().contains("using stored node bounds"));
+    svc.add_placement(serde_json::from_value(json!({"id":"still-editable","asset_id":"CACHED"})).unwrap()).unwrap();
+}
+
+#[test]
+fn export_reports_external_asset_and_placement_material_textures() {
+    let (svc, d) = service(Fake::default());
+    with_scene(&svc);
+    let asset: ragatta_core::AssetDef = serde_json::from_value(json!({
+        "id":"BOX",
+        "name":"box",
+        "sourceUri":"builtin:box",
+        "materialSlots":{"base":"/tmp/library-texture.png","tint":"#fff"}
+    }))
+    .unwrap();
+    svc.dispatch(Diff::ImportAsset { asset }).unwrap();
+    svc.add_placement(
+        serde_json::from_value(json!({
+            "id":"p",
+            "asset_id":"BOX",
+            "material_overrides":{"albedo":"/tmp/placement-texture.png","color":"#fff"}
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let exported = svc.export_scene(ExportSceneReq { out_dir: Some("texture-export".into()) }).unwrap();
+    let unresolved = exported["unresolvedDependencies"].as_array().unwrap();
+    assert_eq!(unresolved.len(), 2);
+    assert!(unresolved.iter().any(|dependency| dependency["path"] == "/tmp/library-texture.png"));
+    assert!(unresolved.iter().any(|dependency| dependency["path"] == "/tmp/placement-texture.png"));
+    assert!(unresolved.iter().all(|dependency| dependency["reason"] == "externalMaterialTexture"));
+    assert!(!unresolved.iter().any(|dependency| dependency["path"] == "#fff"));
+    assert!(d.path().join("out/texture-export/scene.json").is_file());
+}
+
+#[test]
 fn portable_export_reopens_with_copied_glb_and_attribution_without_saving_the_session() {
     let (svc, d) = sessions_service();
     svc.new_session("keep".into()).unwrap();
@@ -533,6 +592,27 @@ fn strict_session_open_rejects_missing_dependencies_before_replacing_the_active_
 }
 
 #[test]
+fn strict_reopen_can_flush_a_dirty_session_before_the_second_dependency_check() {
+    let (svc, d) = sessions_service();
+    svc.new_session("current".into()).unwrap();
+    let source = d.path().join("model.glb");
+    std::fs::write(&source, b"model").unwrap();
+    let asset: ragatta_core::AssetDef = serde_json::from_value(json!({
+        "id":"MODEL","name":"model","sourceUri":source
+    }))
+    .unwrap();
+    svc.dispatch(Diff::ImportAsset { asset }).unwrap();
+    svc.add_placement(serde_json::from_value(json!({"id":"p","asset_id":"MODEL"})).unwrap()).unwrap();
+    std::fs::remove_file(source).unwrap();
+
+    let error = svc.open_session_with_options("current".into(), true).unwrap_err();
+    assert_eq!(error.status, 409);
+    assert_eq!(active_scene_id(&svc).as_deref(), Some("current"));
+    let saved = ragatta_core::load_scene_file(&d.path().join("sessions/current.json")).unwrap();
+    assert!(saved.placements.contains_key("p"), "the pending scene was flushed before the second check");
+}
+
+#[test]
 fn session_revisions_reject_stale_explicit_saves() {
     let (svc, d) = sessions_service();
     with_scene(&svc);
@@ -696,6 +776,32 @@ mod sync {
         f.svc.sync_tick(f.at(8.0));
         assert!(f.svc.list_sessions().unwrap()["current"].is_null());
         assert_eq!(f.file(), on_disk, "undo must preserve the outside edit");
+    }
+
+    #[test]
+    fn outside_reload_with_missing_cut_selection_does_not_autosave_normalization() {
+        let mut f = fx();
+        let camera = json!({"pos":[0,1,4],"target":[0,1,0],"focalLengthMm":35});
+        let outside = json!({
+            "schemaVersion":1,
+            "id":"a",
+            "name":"a",
+            "cuts":[{
+                "id":"first","name":"first","order":1,"durationFrames":2,"deterministicSeed":1,
+                "start":{"camera":camera},"end":{"camera":camera}
+            }]
+        });
+        f.outside_write_json(outside);
+        let on_disk = f.file();
+        f.svc.sync_tick(f.at(1.0));
+        assert_eq!(f.svc.get_scene().unwrap()["scene"]["selectedCutId"], "first");
+        let events = f.events();
+        assert!(matches!(events.as_slice(), [BusEvent::Applied { op, .. }, BusEvent::SessionReloaded { .. }] if op == "loadScene"), "{events:?}");
+        for t in [2.0, 3.5, 6.0] {
+            f.svc.sync_tick(f.at(t));
+        }
+        assert_eq!(f.file(), on_disk, "the normalized selection is the sync baseline, not an autosave");
+        assert!(f.events().is_empty());
     }
 
     #[test]
