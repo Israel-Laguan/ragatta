@@ -94,12 +94,7 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
     let library = &s.library;
     for p in scene.placements.values_mut() {
         // A baked clip, or a pose on a clip without `sampleTimeSec` (T-051): both keep playing through the cut.
-        let is_clip = p.pose_or_anim.as_ref().is_some_and(|id| {
-            library.get(&p.asset_id).is_some_and(|a| match a.poses.get(id) {
-                Some(pose) => pose.source_clip.is_some() && pose.sample_time_sec.is_none(),
-                None => a.clips.contains(id),
-            })
-        });
+        let is_clip = p.pose_or_anim.as_ref().is_some_and(|id| library.get(&p.asset_id).is_some_and(|a| a.plays_clip(id)));
         if is_clip && !has_anchor_samples(&p.id) {
             p.anim_time_sec = Some(p.anim_time_sec.unwrap_or(0.0) + frame as f32 / fps);
         }

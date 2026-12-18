@@ -75,7 +75,7 @@ impl Service {
         let state = self.bus.state();
         let scene = state.active_scene().ok_or_else(|| ApiError::new(409, "noActiveScene", "load a scene first"))?;
         let cut = scene.cuts.iter().find(|cut| cut.id == id).ok_or_else(|| ApiError::new(404, "unknownCut", format!("no cut `{id}` in the active scene")))?;
-        Ok(json!({ "cut": cut, "warnings": beats::path_warnings(scene, cut, beats::PathScope::Cut) }))
+        Ok(json!({ "cut": cut, "warnings": beats::cut_warnings(&state, scene, cut) }))
     }
 
     /// Clone a complete cut without changing its source. The copy is ordered after the current last cut.
@@ -83,29 +83,18 @@ impl Service {
         let _transition = self.transition.lock().unwrap();
         let state = self.bus.state();
         let scene = state.active_scene().ok_or_else(|| ApiError::new(409, "noActiveScene", "load a scene first"))?;
-        let source =
-            scene.cuts.iter().find(|cut| cut.id == id).ok_or_else(|| ApiError::new(404, "unknownCut", format!("no cut `{id}` in the active scene")))?;
-        let new_id = r
-            .new_id
-            .unwrap_or_else(|| (1..).map(|n| format!("{id}_{n}")).find(|candidate| !scene.cuts.iter().any(|cut| cut.id == *candidate)).expect("unbounded"));
-        if new_id.trim().is_empty() {
+        if !scene.cuts.iter().any(|cut| cut.id == id) {
+            return Err(ApiError::new(404, "unknownCut", format!("no cut `{id}` in the active scene")));
+        }
+        if r.new_id.as_ref().is_some_and(|n| n.trim().is_empty()) {
             return Err(ApiError::bad("empty new_id"));
         }
-        if scene.cuts.iter().any(|cut| cut.id == new_id) {
-            return Err(ApiError::new(409, "conflict", format!("cut `{new_id}` already exists")));
+        if let Some(taken) = r.new_id.as_ref().filter(|n| scene.cuts.iter().any(|cut| &cut.id == *n)) {
+            return Err(ApiError::new(409, "conflict", format!("cut `{taken}` already exists")));
         }
-        let order = scene
-            .cuts
-            .iter()
-            .map(|cut| cut.order)
-            .max()
-            .unwrap_or(0)
-            .checked_add(1)
-            .ok_or_else(|| ApiError::new(409, "conflict", "no cut order remains after the current last cut"))?;
-        let mut cut = source.clone();
-        cut.id = new_id.clone();
-        cut.order = order;
-        let warnings = beats::path_warnings(scene, &cut, beats::PathScope::Cut);
+        let cut = scene.cut_copy(&id, r.new_id).ok_or_else(|| ApiError::new(409, "conflict", "no cut order remains after the current last cut"))?;
+        let (new_id, order) = (cut.id.clone(), cut.order);
+        let warnings = beats::cut_warnings(&state, scene, &cut);
         self.dispatch_locked(Diff::UpsertCut { cut })?;
         Ok(json!({ "cutId": new_id, "order": order, "warnings": warnings }))
     }
@@ -128,6 +117,9 @@ impl Service {
             cut.name = name;
         }
         if let Some(order) = r.order {
+            if let Some(other) = scene.cuts.iter().find(|other| other.order == order && other.id != id) {
+                return Err(ApiError::new(409, "conflict", format!("cut `{}` already has order {order}", other.id)));
+            }
             cut.order = order;
         }
         if let Some(duration_frames) = r.duration_frames {
@@ -140,7 +132,7 @@ impl Service {
         let updated = self.bus.state();
         let scene = updated.active_scene().ok_or_else(|| ApiError::new(409, "noActiveScene", "load a scene first"))?;
         let cut = scene.cuts.iter().find(|candidate| candidate.id == id).expect("patched cut remains present");
-        Ok(json!({ "cut": cut, "warnings": beats::path_warnings(scene, cut, beats::PathScope::Cut) }))
+        Ok(json!({ "cut": cut, "warnings": beats::cut_warnings(&updated, scene, cut) }))
     }
 
     pub fn upsert_light(&self, r: UpsertLightReq) -> ApiResult {

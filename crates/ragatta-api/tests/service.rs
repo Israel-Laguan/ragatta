@@ -1299,3 +1299,70 @@ fn cut_anchor_animation_time_is_validated_and_interpolated() {
     assert!((time_at(4) - 0.25).abs() < 1e-6);
     assert_eq!(state.active_scene().unwrap().placements["p"].anim_time_sec, before.active_scene().unwrap().placements["p"].anim_time_sec);
 }
+
+#[test]
+fn batched_base_edits_keep_override_precedence_on_both_sharing_cuts() {
+    let (svc, _d) = service(Fake::default());
+    let scene: serde_json::Value = serde_json::from_str(include_str!("../../../docs/schemas/scene-manifest.example.json")).unwrap();
+    svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
+    // Both cuts hide pl_observer at both anchors; the base edit must move it but not unhide it.
+    let edit = json!({ "updates": [{ "id": "pl_observer", "visible": true, "transform": { "pos": [4, 0, 0] } }, { "id": "pl_subject", "visible": false }] });
+    svc.update_placements(serde_json::from_value(edit).unwrap()).unwrap();
+    for cut in ["CUT-01", "CUT-02"] {
+        for anchor in ["start", "end"] {
+            svc.switch_cut(cut.into(), CutAnchorReq { anchor: Some(anchor.into()) }).unwrap();
+            let state = svc.bus.state();
+            let observer = state.effective_placements().into_iter().find(|p| p.id == "pl_observer").unwrap();
+            assert!(!observer.visible, "{cut} {anchor}: the cut override still wins");
+            assert_eq!(observer.transform.pos, [4.0, 0.0, 0.0], "{cut} {anchor}: the base transform shows through");
+        }
+    }
+}
+
+#[test]
+fn cloned_cuts_edit_independently_and_cut_patches_reject_taken_orders() {
+    let (svc, _d) = service(Fake::default());
+    let scene: serde_json::Value = serde_json::from_str(include_str!("../../../docs/schemas/scene-manifest.example.json")).unwrap();
+    svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
+    svc.clone_cut("CUT-01".into(), CloneCutReq { new_id: Some("CUT-01b".into()) }).unwrap();
+    let source = svc.inspect_cut("CUT-01").unwrap()["cut"].clone();
+    let show = SetCutOverrideReq { at: CutAnchorReq { anchor: Some("end".into()) }, visible: Some(true), ..Default::default() };
+    svc.set_cut_override("CUT-01b".into(), "pl_observer".into(), show).unwrap();
+    svc.patch_cut("CUT-01b".into(), PatchCutReq { duration_frames: Some(12), ..Default::default() }).unwrap();
+    assert_eq!(svc.inspect_cut("CUT-01").unwrap()["cut"], source, "editing the clone leaves the source untouched");
+    assert_eq!(svc.inspect_cut("CUT-01b").unwrap()["cut"]["end"]["placements"]["pl_observer"]["visible"], true);
+
+    let err = svc.patch_cut("CUT-01b".into(), PatchCutReq { order: Some(2), ..Default::default() }).unwrap_err();
+    assert_eq!((err.status, svc.inspect_cut("CUT-01b").unwrap()["cut"]["order"].clone()), (409, json!(3)));
+    svc.patch_cut("CUT-01b".into(), PatchCutReq { order: Some(3), ..Default::default() }).unwrap();
+}
+
+#[test]
+fn anchor_fields_unset_individually_and_ignored_samples_warn() {
+    let (svc, _d) = service(Fake::default());
+    let asset = serde_json::from_value(json!({ "id":"A", "name":"a", "sourceUri":"fixture.glb", "clips":["walk"], "poses": {
+        "frozen":{"id":"frozen","label":"Frozen","sourceClip":"walk","sampleTimeSec":0.5}
+    }}))
+    .unwrap();
+    svc.dispatch(Diff::ImportAsset { asset }).unwrap();
+    let anchor = json!({ "camera":{ "pos":[0,1,4], "target":[0,1,0], "focalLengthMm":35 }, "placements":{} });
+    let scene = json!({ "schemaVersion":1, "id":"S", "name":"s", "fps":24, "placements": { "p":{"id":"p","assetId":"A","poseOrAnim":"walk"} },
+        "cuts":[{"id":"C","order":1,"name":"c","durationFrames":5,"deterministicSeed":1,"start":anchor,"end":anchor}] });
+    svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
+    let req = |v: serde_json::Value| serde_json::from_value::<SetCutOverrideReq>(v).unwrap();
+
+    svc.set_cut_override("C".into(), "p".into(), req(json!({ "anim_time_sec": 0.4, "visible": true }))).unwrap();
+    assert!(svc.inspect_cut("C").unwrap()["warnings"].as_array().unwrap().is_empty());
+    // Freezing the base selection afterwards leaves the stored sample without effect.
+    svc.update_placement("p".into(), UpdatePlacementReq { pose_or_anim: Some("frozen".into()), ..Default::default() }).unwrap();
+    assert_eq!(svc.inspect_cut("C").unwrap()["warnings"][0]["reason"], "animSampleIgnored");
+
+    let unset = svc.set_cut_override("C".into(), "p".into(), req(json!({ "unset": ["anim_time_sec"] }))).unwrap();
+    assert_eq!(unset["override"], json!({ "visible": true }), "only the sample falls back to the base");
+    assert!(svc.inspect_cut("C").unwrap()["warnings"].as_array().unwrap().is_empty());
+    assert_eq!(svc.set_cut_override("C".into(), "p".into(), req(json!({ "visible": false, "unset": ["visible"] }))).unwrap_err().status, 400);
+    assert!(serde_json::from_value::<SetCutOverrideReq>(json!({ "unset": ["colour"] })).is_err());
+    let emptied = svc.set_cut_override("C".into(), "p".into(), req(json!({ "unset": ["visible"] }))).unwrap();
+    assert_eq!(emptied["override"], json!(null), "unsetting the last field removes the override");
+    assert!(svc.inspect_cut("C").unwrap()["cut"]["start"]["placements"].as_object().unwrap().is_empty());
+}

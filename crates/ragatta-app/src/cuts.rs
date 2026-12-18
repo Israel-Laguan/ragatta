@@ -1,4 +1,4 @@
-//! Cuts tab: the active scene's cuts (switch to an anchor, add, remove, edit, save the camera into an anchor) and the
+//! Cuts tab: the active scene's cuts (switch to an anchor, add, duplicate, remove, edit, save the camera into an anchor) and the
 //! selected cut's beats on a frame timeline. Beats are edited as JSON, so every kind (even unknown ones) is editable.
 
 use crate::viewport::LiveScene;
@@ -64,6 +64,14 @@ impl CutsPanel {
                     };
                     let id = cut.id.clone();
                     if self.run(live, "Cut added", Diff::UpsertCut { cut }) {
+                        self.select(live, Some(id));
+                    }
+                }
+                if let Some(cut) = self.selected.as_deref().and_then(|id| scene.cut_copy(id, None))
+                    && ui.button("Duplicate cut").on_hover_text("copy anchors, beats and clip samples; ordered last").clicked()
+                {
+                    let id = cut.id.clone();
+                    if self.run(live, "Cut duplicated", Diff::UpsertCut { cut }) {
                         self.select(live, Some(id));
                     }
                 }

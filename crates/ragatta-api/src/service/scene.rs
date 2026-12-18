@@ -91,7 +91,7 @@ impl Service {
             }
             let cut =
                 scene.cuts.iter().find(|cut| cut.id == id).ok_or_else(|| ApiError::new(404, "unknownCut", format!("no cut `{id}` in the active scene")))?;
-            cuts.push(json!({ "cut": cut, "warnings": beats::path_warnings(scene, cut, beats::PathScope::Cut) }));
+            cuts.push(json!({ "cut": cut, "warnings": beats::cut_warnings(&state, scene, cut) }));
         }
 
         let mut lights = Vec::new();
@@ -99,7 +99,7 @@ impl Service {
             if !seen.insert(("light".to_string(), id.clone())) {
                 continue;
             }
-            let base = scene.lights.get(&id).ok_or_else(|| ApiError::new(404, "notFound", format!("no light `{id}` in the active scene")))?;
+            let base = scene.lights.get(&id).ok_or_else(|| ApiError::new(404, "unknownLight", format!("no light `{id}` in the active scene")))?;
             lights.push(json!({ "base": base, "effective": effective_lights.get(&id) }));
         }
 

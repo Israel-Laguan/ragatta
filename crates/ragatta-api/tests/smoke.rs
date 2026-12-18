@@ -366,6 +366,11 @@ fn rest_cut_override_route() {
     assert_eq!(end(&addr)["p1"]["visible"], false, "the earlier field is kept");
     assert_eq!(end(&addr)["p1"]["transform"]["pos"], json!([3.0, 0.0, 0.0]));
     assert_eq!(http(&addr, "GET", "/api/v1/scene", None).1["scene"]["cuts"][0]["start"]["placements"], json!({}), "start is untouched");
+    let (st, v) = http(&addr, "PUT", url, Some(json!({ "anchor": "end", "unset": ["transform"] })));
+    assert_eq!((st, v["override"].clone()), (200, json!({ "visible": false })), "{v}");
+    let (st, v) = http(&addr, "PUT", url, Some(json!({ "anchor": "end", "anim_time_sec": 0.5 })));
+    assert!((400..500).contains(&st), "a sample needs a playing clip: {st} {v}");
+    assert_eq!(end(&addr)["p1"], json!({ "visible": false }), "the rejected sample changes nothing");
 
     assert_eq!(http(&addr, "PUT", url, Some(json!({ "anchor": "end" }))).0, 400, "nothing to set");
     assert_eq!(http(&addr, "PUT", "/api/v1/cuts/C1/overrides/nope", Some(json!({ "visible": true }))).0, 404);
@@ -441,6 +446,10 @@ fn mcp_cut_override_tool() {
     );
     assert_eq!(call("get_scene", json!({})).1["scene"]["placements"], before_bad_batch);
     let (err, v) = call("set_cut_override", json!({ "id": "C1", "placement_id": "p2", "anchor": "start", "pose_or_anim": "wave", "visible": true }));
+    assert!(!err && v["override"] == json!({ "visible": true, "poseOrAnim": "wave" }), "{v}");
+    let (err, v) = call("set_cut_override", json!({ "id": "C1", "placement_id": "p2", "anchor": "start", "unset": ["pose_or_anim"] }));
+    assert!(!err && v["override"] == json!({ "visible": true }), "{v}");
+    let (err, v) = call("set_cut_override", json!({ "id": "C1", "placement_id": "p2", "anchor": "start", "pose_or_anim": "wave" }));
     assert!(!err && v["override"] == json!({ "visible": true, "poseOrAnim": "wave" }), "{v}");
     let start = |call: &mut dyn FnMut(&str, Value) -> (bool, Value)| call("get_scene", json!({})).1["scene"]["cuts"][0]["start"]["placements"].clone();
     assert_eq!(start(&mut call)["p2"]["poseOrAnim"], "wave");

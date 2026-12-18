@@ -155,6 +155,14 @@ impl BoneTarget {
 }
 
 impl AssetDef {
+    /// True when `selection` keeps playing over time: a baked clip, or a clip pose without `sampleTimeSec` (T-051).
+    pub fn plays_clip(&self, selection: &str) -> bool {
+        match self.poses.get(selection) {
+            Some(pose) => pose.source_clip.is_some() && pose.sample_time_sec.is_none(),
+            None => self.clips.iter().any(|c| c == selection),
+        }
+    }
+
     /// Rejects rigging data that would silently misbehave: `axes` that are not a permutation of 0..3, two bones driving one node,
     /// and poses whose bone names resolve to the same node (the later rotation would overwrite the earlier one).
     pub fn validate_rigging(&self) -> Result<(), String> {
@@ -489,6 +497,18 @@ pub struct SceneDoc {
     /// The cut selected when this scene was last saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_cut_id: Option<CutId>,
+}
+
+impl SceneDoc {
+    /// A full copy of cut `id` (anchors, beats, samples) as `new_id`, or the first free `<id>_<n>`, ordered after the last cut.
+    /// `None` when `id` is unknown, the id is taken or empty, or no order remains.
+    pub fn cut_copy(&self, id: &str, new_id: Option<String>) -> Option<CutDef> {
+        let free = |c: &str| !c.trim().is_empty() && !self.cuts.iter().any(|cut| cut.id == c);
+        let new_id = new_id.unwrap_or_else(|| (1..).map(|n| format!("{id}_{n}")).find(|c| free(c)).expect("unbounded"));
+        let order = self.cuts.iter().map(|cut| cut.order).max().unwrap_or(0).checked_add(1)?;
+        let source = self.cuts.iter().find(|cut| cut.id == id)?;
+        free(&new_id).then(|| CutDef { id: new_id, order, ..source.clone() })
+    }
 }
 
 fn default_fps() -> u32 {

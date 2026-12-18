@@ -71,7 +71,7 @@ mod sheet;
 pub use authoring::*;
 pub use capture::CaptureStillReq;
 pub(crate) use capture::Shot;
-pub use cuts::SetCutOverrideReq;
+pub use cuts::{OverrideField, SetCutOverrideReq};
 pub use groups::{RemoveGroupReq, RemovePlacementsReq, UpsertGroupReq};
 pub use poses::UpsertPoseReq;
 pub use scene::InspectSceneReq;
@@ -210,11 +210,7 @@ fn placement_patch_diffs(state: &AppState, scene_id: &str, id: &str, r: UpdatePl
         }
         let asset = state.library.get(&placement.asset_id).ok_or_else(|| rejected(ReconcileError::UnknownAsset(placement.asset_id.clone())))?;
         selection = selection.or_else(|| placement.pose_or_anim.clone());
-        let playable = selection.as_ref().is_some_and(|name| match asset.poses.get(name) {
-            Some(pose) => pose.source_clip.is_some() && pose.sample_time_sec.is_none(),
-            None => asset.clips.contains(name),
-        });
-        if !playable {
+        if !selection.as_ref().is_some_and(|name| asset.plays_clip(name)) {
             return Err(ApiError::bad(format!(
                 "anim_time_sec requires a playing clip on placement `{id}`. Set pose_or_anim to a clip or an unfrozen clip pose."
             )));
