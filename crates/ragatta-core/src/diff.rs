@@ -12,6 +12,7 @@ pub enum Diff {
     ImportAsset {
         asset: AssetDef,
     },
+    /// Add or replace a scene-local pose of a library asset in the active scene (the library is never written).
     UpsertPose {
         asset_id: AssetId,
         pose: NamedPose,
@@ -74,6 +75,12 @@ pub enum Diff {
         placement_id: PlacementId,
         pose_or_anim: String,
         anim_time_sec: Option<f32>,
+    },
+    /// Set (`Some`) or clear (`None`) a placement's seeded pose variation.
+    SetPoseVariation {
+        scene_id: SceneId,
+        placement_id: PlacementId,
+        variation: Option<crate::pose::PoseVariation>,
     },
     SetVisible {
         scene_id: SceneId,
@@ -289,17 +296,7 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
             s.library.insert(asset.id.clone(), asset);
             fx
         }
-        Diff::UpsertPose { asset_id, pose } => {
-            let a = s.library.get_mut(&asset_id).ok_or(ReconcileError::UnknownAsset(asset_id))?;
-            let finite = pose.root_offset.iter().chain(pose.bone_overrides.values().flatten()).chain(pose.sample_time_sec.iter()).all(|v| v.is_finite());
-            if !finite {
-                return Err(ReconcileError::Invalid(format!("pose `{}`: non-finite value", pose.id)));
-            }
-            // `s` is a working copy that is dropped on Err, so validating after the insert cannot leak a bad pose.
-            a.poses.insert(pose.id.clone(), pose);
-            a.validate_rigging().map_err(ReconcileError::Invalid)?;
-            vec![SideEffect::RebuildProjection]
-        }
+        Diff::UpsertPose { asset_id, pose } => crate::pose::upsert(&mut s, asset_id, pose)?,
         Diff::UpsertBoneTag { asset_id, tag } => {
             let a = s.library.get_mut(&asset_id).ok_or(ReconcileError::UnknownAsset(asset_id))?;
             if tag.id.trim().is_empty()
@@ -314,8 +311,10 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
             vec![SideEffect::RebuildProjection]
         }
         Diff::LoadScene { mut scene } => {
+            crate::pose::validate_scene_poses(&scene, &s.library)?;
             for p in scene.placements.values() {
                 validate_transform(&p.transform)?;
+                crate::pose::validate_variation(p.pose_variation.as_ref())?;
                 p.material_overrides.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
             }
             scene.groups.values().try_for_each(crate::group::validate_group)?;
@@ -344,6 +343,7 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
                 return Err(ReconcileError::UnknownAsset(placement.asset_id));
             }
             validate_transform(&placement.transform)?;
+            crate::pose::validate_variation(placement.pose_variation.as_ref())?;
             placement.material_overrides.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
             let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::UnknownScene(scene_id))?;
             if placement.group.as_ref().is_some_and(|g| !scene.groups.contains_key(g)) {
@@ -366,6 +366,7 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
                 return Err(ReconcileError::UnknownAsset(placement.asset_id));
             }
             validate_transform(&placement.transform)?;
+            crate::pose::validate_variation(placement.pose_variation.as_ref())?;
             placement.material_overrides.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
             let fx = vec![SideEffect::LoadAsset { asset_id: placement.asset_id.clone() }, SideEffect::SyncPlacement { placement_id: placement.id.clone() }];
             let scene = scene_mut(&mut s, &scene_id)?;
@@ -396,6 +397,11 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
             let p = placement_mut(&mut s, &scene_id, &placement_id)?;
             p.pose_or_anim = Some(pose_or_anim);
             p.anim_time_sec = anim_time_sec;
+            vec![SideEffect::SyncPlacement { placement_id }]
+        }
+        Diff::SetPoseVariation { scene_id, placement_id, variation } => {
+            crate::pose::validate_variation(variation.as_ref())?;
+            placement_mut(&mut s, &scene_id, &placement_id)?.pose_variation = variation;
             vec![SideEffect::SyncPlacement { placement_id }]
         }
         Diff::SetVisible { scene_id, placement_id, visible } => {

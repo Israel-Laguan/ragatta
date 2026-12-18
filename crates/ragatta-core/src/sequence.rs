@@ -72,8 +72,9 @@ pub fn state_at_anchor(state: &AppState, cut_id: &str, anchor: CutAnchorMode) ->
 /// The state to render for `frame` of `cut_id` in the active scene. The input is not modified; the result has no active cut,
 /// so its placements already carry the interpolated values (nothing is re-applied on top).
 pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, ReconcileError> {
-    let scene = state.active_scene().ok_or(ReconcileError::NoActiveScene)?;
-    let cut = scene.cuts.iter().find(|c| c.id == cut_id).ok_or_else(|| ReconcileError::UnknownCut(cut_id.to_string()))?;
+    // The input scene: its pose overrides decide what plays a clip (they do not change below).
+    let src = state.active_scene().ok_or(ReconcileError::NoActiveScene)?;
+    let cut = src.cuts.iter().find(|c| c.id == cut_id).ok_or_else(|| ReconcileError::UnknownCut(cut_id.to_string()))?;
     let frames = cut.duration_frames.max(1);
     if frame >= frames {
         return Err(ReconcileError::Invalid(format!("frame {frame} is outside cut `{cut_id}` (0..{frames})")));
@@ -93,7 +94,7 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
         let sample = |o: Option<&crate::model::PlacementOverride>| {
             let o = o?;
             let selection = o.pose_or_anim.as_ref().or(p.pose_or_anim.as_ref())?;
-            o.anim_time_sec.filter(|_| library.get(&p.asset_id).is_some_and(|a| a.plays_clip(selection)))
+            o.anim_time_sec.filter(|_| library.get(&p.asset_id).is_some_and(|a| src.plays_clip(a, selection)))
         };
         let samples = (sample(cut.start.placements.get(&p.id)), if frames > 1 { sample(cut.end.placements.get(&p.id)) } else { None });
         if samples.0.is_some() || samples.1.is_some() {
@@ -104,7 +105,7 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
     // A placement showing a baked clip plays it through the cut: its clip time is the requested time plus the elapsed cut time.
     for p in scene.placements.values_mut() {
         // A baked clip, or a pose on a clip without `sampleTimeSec` (T-051): both keep playing through the cut.
-        let is_clip = p.pose_or_anim.as_ref().is_some_and(|id| library.get(&p.asset_id).is_some_and(|a| a.plays_clip(id)));
+        let is_clip = p.pose_or_anim.as_ref().is_some_and(|id| library.get(&p.asset_id).is_some_and(|a| src.plays_clip(a, id)));
         if is_clip && !sampled.contains(&p.id) {
             p.anim_time_sec = Some(p.anim_time_sec.unwrap_or(0.0) + frame as f32 / fps);
         }

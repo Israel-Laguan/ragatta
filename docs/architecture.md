@@ -138,6 +138,7 @@ pub struct Placement {
     /// Ids of the asset's bone tags to draw (B-018): a flat `sphere` or `cube` on the tag's bone, sized by `scale` in metres.
     pub active_tags: Vec<String>,
     pub group: Option<GroupId>,   // one level deep; `transform` is then local to the group
+    pub pose_variation: Option<PoseVariation>, // T-063: { seed, maxDeg, joints }, added to the group's, keyed by placement id
 }
 
 /// `SceneDoc.groups: BTreeMap<GroupId, GroupDef>` (GroupId = String).
@@ -147,6 +148,7 @@ pub struct GroupDef {
     pub name: String,
     pub transform: Transform3D,   // applied to every member; non-zero scale (|s| >= 1e-6)
     pub visible: bool,            // false hides every member
+    pub pose_variation: Option<PoseVariation>, // per-member seeded joint offsets
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -197,6 +199,8 @@ pub struct AppState {
 
 `SceneDoc.selected_cut_id` (serialized as `selectedCutId`) records the selected cut when a session is saved. Loading restores it when it still exists; otherwise the first cut by `order` is selected.
 
+`SceneDoc.pose_overrides` (`poseOverrides`: asset id → pose id → `NamedPose`, T-065) holds the scene's own poses. A placement's `pose_or_anim` resolves to the scene pose first, then the library pose, so pose edits travel with the session file and the library is never written. Loading validates each scene pose against its asset like a library pose; poses of a missing asset are kept.
+
 ---
 
 ## 3. Transactional `Diff`, Pure `reconcile()`, & `SideEffect`s
@@ -208,7 +212,7 @@ Every mutation (from UI, CLI, or AI MCP/REST) enters as a `Diff`:
 pub enum Diff {
     // Asset Studio
     ImportAsset { asset: AssetDef },
-    UpsertPose { asset_id: AssetId, pose: NamedPose },
+    UpsertPose { asset_id: AssetId, pose: NamedPose }, // T-065: into the active scene's poseOverrides, not the library
     UpsertBoneTag { asset_id: AssetId, tag: BoneTag },
 
     // Scene Compositor
@@ -217,6 +221,7 @@ pub enum Diff {
     RemovePlacement { scene_id: SceneId, placement_id: PlacementId },
     UpdateTransform { scene_id: SceneId, placement_id: PlacementId, transform: Transform3D },
     SetPose { scene_id: SceneId, placement_id: PlacementId, pose_or_anim: String, anim_time_sec: Option<f32> },
+    SetPoseVariation { scene_id: SceneId, placement_id: PlacementId, variation: Option<PoseVariation> },
     SetMaterialOverride { scene_id: SceneId, placement_id: PlacementId, slot: String, value: String },
     // Groups: one level deep; a member's transform is local to its group. Joining/leaving keeps the world transform.
     UpsertGroup { scene_id: SceneId, group: GroupDef },

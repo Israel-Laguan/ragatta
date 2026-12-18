@@ -38,18 +38,24 @@ fn url_file(s: &str) -> String {
 
 /// Rows = cuts in order, columns = start, end; images are `<id>-<anchor>-<pass>.png` in `dir`.
 pub fn write(dir: &Path, cut_ids: &[String], pass: &str) -> Result<(), String> {
+    write_grid(dir, cut_ids, ["start", "end"], pass, "Contact sheet")
+}
+
+/// Rows in order, two labelled columns; images are `<row>-<column>-<pass>.png` in `dir`. Writes `contact-sheet.png` and
+/// `contact-sheet.html` (titled `title`).
+pub fn write_grid(dir: &Path, rows: &[String], columns: [&str; 2], pass: &str, title: &str) -> Result<(), String> {
     let mut thumbs: Vec<[RgbaImage; 2]> = Vec::new();
-    for id in cut_ids {
+    for id in rows {
         let load = |anchor: &str| -> Result<RgbaImage, String> {
             let p = dir.join(format!("{id}-{anchor}-{pass}.png"));
             let img = image::open(&p).map_err(|e| format!("{}: {e}", p.display()))?.to_rgba8();
             let h = (img.height() * THUMB_W / img.width().max(1)).max(1);
             Ok(imageops::thumbnail(&img, THUMB_W, h))
         };
-        thumbs.push([load("start")?, load("end")?]);
+        thumbs.push([load(columns[0])?, load(columns[1])?]);
     }
     if thumbs.is_empty() {
-        return Err("contact sheet: scene has no cuts".into());
+        return Err("contact sheet: no rows".into());
     }
     let row_h = thumbs.iter().map(|[a, b]| a.height().max(b.height())).collect::<Vec<_>>();
     let mut sheet = RgbaImage::from_pixel(2 * THUMB_W + 3 * GAP, row_h.iter().sum::<u32>() + (row_h.len() as u32 + 1) * GAP, Rgba([24, 24, 24, 255]));
@@ -63,12 +69,13 @@ pub fn write(dir: &Path, cut_ids: &[String], pass: &str) -> Result<(), String> {
     sheet.save(&png).map_err(|e| format!("{}: {e}", png.display()))?;
 
     let mut html = String::from(
-        "<!doctype html><meta charset=utf-8><title>Contact sheet</title>\n<style>body{background:#181818;color:#ddd;font:14px sans-serif}td{padding:4px;vertical-align:top}img{width:480px}</style>\n<table>\n",
-    );
-    for id in cut_ids {
+        "<!doctype html><meta charset=utf-8><title>TITLE</title>\n<style>body{background:#181818;color:#ddd;font:14px sans-serif}td{padding:4px;vertical-align:top}img{width:480px}</style>\n<table>\n",
+    )
+    .replace("TITLE", &esc(title));
+    for id in rows {
         let e = esc(id);
         html += &format!("<tr><td colspan=2><b>{e}</b></td></tr>\n<tr>");
-        for anchor in ["start", "end"] {
+        for anchor in columns {
             let f = esc(&url_file(&format!("{id}-{anchor}-{pass}.png")));
             html += &format!("<td><a href=\"{f}\"><img src=\"{f}\" alt=\"{e} {anchor}\"></a><br>{anchor}</td>");
         }

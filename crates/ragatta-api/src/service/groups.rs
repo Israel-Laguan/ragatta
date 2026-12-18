@@ -2,7 +2,7 @@
 //! Multi-step edits go through one `Diff::Batch`, so they are atomic and one undo step.
 
 use super::{ApiError, ApiResult, Service, TransformReq};
-use ragatta_core::{Diff, GroupDef, ReconcileError};
+use ragatta_core::{Diff, GroupDef, PoseVariation, ReconcileError};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
@@ -17,6 +17,10 @@ pub struct UpsertGroupReq {
     /// The group's full member list. Listed placements keep their world transform when they join; placements
     /// that were members but are not listed leave the group (also keeping it). Omit to leave membership unchanged.
     pub members: Option<Vec<String>>,
+    /// Seeded joint offsets for every member `{ seed, maxDeg, joints }`, drawn per member id and added to each member's own;
+    /// `null` clears it. Omitted: unchanged.
+    #[serde(default, deserialize_with = "super::present")]
+    pub pose_variation: Option<Option<PoseVariation>>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -43,7 +47,7 @@ impl Service {
             .values()
             .map(|g| {
                 let members: Vec<&str> = scene.placements.values().filter(|p| p.group.as_ref() == Some(&g.id)).map(|p| p.id.as_str()).collect();
-                json!({ "id": g.id, "name": g.name, "transform": g.transform, "visible": g.visible, "members": members })
+                json!({ "id": g.id, "name": g.name, "transform": g.transform, "visible": g.visible, "poseVariation": g.pose_variation, "members": members })
             })
             .collect();
         Ok(json!({ "groups": groups }))
@@ -60,6 +64,7 @@ impl Service {
                 name: r.name.clone().or_else(|| old.map(|g| g.name.clone())).unwrap_or_else(|| id.clone()),
                 transform: r.transform.clone().map(Into::into).or_else(|| old.map(|g| g.transform.clone())).unwrap_or_default(),
                 visible: r.visible.or_else(|| old.map(|g| g.visible)).unwrap_or(true),
+                pose_variation: r.pose_variation.clone().unwrap_or_else(|| old.and_then(|g| g.pose_variation.clone())),
                 id: id.clone(),
             };
             let set = |placement_id: &str, group_id: Option<&str>| Diff::SetPlacementGroup {

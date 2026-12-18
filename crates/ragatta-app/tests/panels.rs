@@ -352,8 +352,11 @@ fn desks_in_rotated_group() -> Harness<'static, World> {
     let sid = scene(&h).id;
     let t = ragatta_core::Transform3D { pos: [10.0, 0.0, 0.0], rot: [0.0, 0.0, std::f32::consts::FRAC_PI_2], scale: [1.0; 3] };
     let live = &mut h.state_mut().1;
-    live.dispatch(Diff::UpsertGroup { scene_id: sid.clone(), group: ragatta_core::GroupDef { id: "g".into(), name: "g".into(), transform: t, visible: true } })
-        .unwrap();
+    live.dispatch(Diff::UpsertGroup {
+        scene_id: sid.clone(),
+        group: ragatta_core::GroupDef { id: "g".into(), name: "g".into(), transform: t, visible: true, pose_variation: None },
+    })
+    .unwrap();
     for id in DESKS {
         live.dispatch(Diff::SetPlacementGroup { scene_id: sid.clone(), placement_id: id.into(), group_id: Some("g".into()) }).unwrap();
     }

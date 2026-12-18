@@ -313,7 +313,14 @@ impl Studio {
         Ok(target)
     }
 
-    fn spawn_placement(world: &mut World, resident: &mut Resident, asset: Option<&AssetDef>, p: &Placement, pass: RenderPassMode) -> Result<(), RuntimeError> {
+    fn spawn_placement(
+        world: &mut World,
+        resident: &mut Resident,
+        scene: &SceneDoc,
+        asset: Option<&AssetDef>,
+        p: &Placement,
+        pass: RenderPassMode,
+    ) -> Result<(), RuntimeError> {
         let t = &p.transform;
         let rotation = Quat::from_euler(EulerRot::XYZ, t.rot[0], t.rot[1], t.rot[2]);
         // T-049: the asset's pivot point lands on the placement position, turned and scaled with the placement (every asset kind).
@@ -362,7 +369,7 @@ impl Studio {
                     .with_settings(gltf_settings)
                     // A PathBuf is never parsed for `#label` syntax, so a `#` in the model path stays part of the file name.
                     .load(bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Scene(0).to_string()));
-                let named = p.pose_or_anim.as_ref().and_then(|id| a.poses.get(id));
+                let named = p.pose_or_anim.as_ref().and_then(|id| scene.pose(a, id));
                 // A baked clip to show: the placement's own, or a pose's `sourceClip` (T-051): frozen at `sampleTimeSec`, else at the
                 // placement's `animTimeSec`, which `state_at` advances through a cut. The glTF animation index is looked up by name (B-014).
                 let clip_at = match named {
@@ -418,7 +425,12 @@ impl Studio {
                         h.clone().typed()
                     })?
                 };
-                let pose = named.map(|np| resolve_bones(&np.bone_overrides, &a.bone_map)).unwrap_or_default();
+                let mut pose = named.map(|np| resolve_bones(&np.bone_overrides, &a.bone_map)).unwrap_or_default();
+                // T-063: seeded offsets add to the pose's own rotation per axis, on top of a clip too (clip time is untouched).
+                for (node, r) in resolve_bones(&scene.pose_variation(p), &a.bone_map) {
+                    let e = pose.entry(node).or_default();
+                    (0..3).for_each(|i| e[i] += r[i]);
+                }
                 let root_offset = named.map(|np| np.root_offset).unwrap_or_default();
                 let tf = Transform { scale: tf.scale * a.unit_scale, ..tf };
                 world.spawn((
@@ -491,7 +503,7 @@ fn spawn_content(
     }
 
     for p in state.effective_placements().into_iter().filter(|p| p.visible && only.is_none_or(|id| id == p.id)) {
-        Studio::spawn_placement(world, resident, state.library.get(&p.asset_id), &p, pass)?;
+        Studio::spawn_placement(world, resident, scene, state.library.get(&p.asset_id), &p, pass)?;
     }
     if !mask {
         particles::spawn(world, &state.particles, Vec3::from(state.active_camera.pos));

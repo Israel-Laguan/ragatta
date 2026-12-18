@@ -8,6 +8,7 @@ mod lighting;
 pub mod model;
 pub mod particles;
 pub mod policy;
+pub mod pose;
 pub mod sequence;
 
 pub use beat::{CutBeat, KnownBeat};
@@ -16,6 +17,7 @@ pub use history::{History, UndoWatch};
 pub use model::*;
 pub use particles::Particle;
 pub use policy::{PressureLevel, ResourceBlockReason, ResourcePolicy, ResourceSnapshot};
+pub use pose::PoseVariation;
 pub use sequence::{state_at, state_at_anchor};
 
 #[derive(Debug, thiserror::Error)]

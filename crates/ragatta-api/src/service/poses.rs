@@ -1,5 +1,6 @@
 //! Named poses of a library asset (T-052): create or edit one through `Diff::UpsertPose`, so it is validated against the
-//! rig and undoable. Edits live in the session; they are not written back to the library file.
+//! rig and undoable. Edits are scene-local poses (T-065): they shadow the library pose of the same id, are saved with the
+//! session by `save_session` (or autosave), and are never written back to the library file.
 
 use super::{ApiResult, Service};
 use ragatta_core::{Diff, NamedPose, ReconcileError};
@@ -33,7 +34,9 @@ impl Service {
         let mut saved = None;
         self.dispatch_with(|state| {
             let asset = state.library.get(&asset_id).ok_or_else(|| ReconcileError::UnknownAsset(asset_id.clone()))?;
-            let stored = asset.poses.get(&pose_id);
+            let scene = state.active_scene().ok_or(ReconcileError::NoActiveScene)?;
+            // The scene's pose, else the library pose it will shadow.
+            let stored = scene.pose(asset, &pose_id);
             let old = stored.filter(|_| !r.replace);
             let mut bones = old.map(|p| p.bone_overrides.clone()).unwrap_or_default();
             for (bone, v) in &r.bone_overrides {

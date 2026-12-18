@@ -74,3 +74,100 @@ fn framing_tools_publish_their_inputs() {
         assert!(bulk["properties"][field].is_object(), "apply_cut_overrides.{field}: {bulk}");
     }
 }
+
+/// Writes a blank PNG for each capture and keeps the state it was asked to render.
+struct Blank(Arc<std::sync::Mutex<Vec<ragatta_core::AppState>>>);
+
+impl Capturer for Blank {
+    fn capture(&self, state: ragatta_core::AppState, r: CaptureRequest) -> Result<CaptureResult, RuntimeError> {
+        std::fs::create_dir_all(r.out_path.parent().unwrap()).unwrap();
+        image::RgbImage::new(r.width, r.height).save(&r.out_path).unwrap();
+        self.0.lock().unwrap().push(state);
+        Ok(CaptureResult { path: r.out_path, width: r.width, height: r.height, pass: r.pass, sha256: "blank".into() })
+    }
+    fn shutdown(&self) {}
+}
+
+fn rig_service(dir: &std::path::Path, seen: Arc<std::sync::Mutex<Vec<ragatta_core::AppState>>>) -> RagattaMcp {
+    let service = Service::new(Blank(seen), dir.join("out"), dir.join("blobs")).unwrap();
+    std::fs::create_dir_all(dir.join("out")).unwrap();
+    let asset = serde_json::from_value(json!({
+        "id": "RIG", "name": "rig", "sourceUri": "missing.glb",
+        "boneMap": { "head": "Head_06", "shin.L": { "node": "Shin_L", "axes": [2, 1, 0] } }
+    }))
+    .unwrap();
+    service.dispatch(ragatta_core::Diff::ImportAsset { asset }).unwrap();
+    let scene = json!({ "schemaVersion": 1, "id": "s", "name": "s", "groups": { "crowd": { "id": "crowd" } },
+        "placements": { "a": { "id": "a", "assetId": "RIG", "group": "crowd" } } });
+    service.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
+    RagattaMcp::new(Arc::new(service))
+}
+
+fn body(r: CallToolResult) -> serde_json::Value {
+    assert_eq!(r.is_error, Some(false), "{:?}", r.content);
+    serde_json::from_str(&r.content[0].as_text().unwrap().text).unwrap()
+}
+
+#[tokio::test]
+async fn pose_variation_is_set_kept_and_cleared_on_placements_and_groups() {
+    let d = tempfile::tempdir().unwrap();
+    let mcp = rig_service(d.path(), Arc::default());
+    let v = json!({ "seed": 4, "maxDeg": 12.0, "joints": ["head"] });
+    let update = |args: serde_json::Value| Parameters(serde_json::from_value::<UpdatePlacementTool>(args).unwrap());
+    let set = body(mcp.update_placement(update(json!({ "id": "a", "pose_variation": v }))).await.unwrap());
+    assert_eq!(set["placement"]["poseVariation"], v);
+    let kept = body(mcp.update_placement(update(json!({ "id": "a", "visible": false }))).await.unwrap());
+    assert_eq!(kept["placement"]["poseVariation"], v, "omitted leaves it unchanged");
+    let bad = mcp.update_placement(update(json!({ "id": "a", "pose_variation": { "seed": 1, "maxDeg": 500.0, "joints": [] } }))).await.unwrap();
+    assert_eq!(bad.is_error, Some(true), "maxDeg is range-checked");
+    let cleared = body(mcp.update_placement(update(json!({ "id": "a", "pose_variation": null }))).await.unwrap());
+    assert!(cleared["placement"].get("poseVariation").is_none(), "null clears it");
+
+    let group = |args: serde_json::Value| Parameters(serde_json::from_value::<UpsertGroupTool>(args).unwrap());
+    let g = body(mcp.upsert_group(group(json!({ "id": "crowd", "pose_variation": v }))).await.unwrap());
+    assert_eq!(g["groups"][0]["poseVariation"], v);
+    let g = body(mcp.upsert_group(group(json!({ "id": "crowd", "name": "Crowd" }))).await.unwrap());
+    assert_eq!(g["groups"][0]["poseVariation"], v, "a group edit without the field keeps it");
+    let g = body(mcp.upsert_group(group(json!({ "id": "crowd", "pose_variation": null }))).await.unwrap());
+    assert!(g["groups"][0]["poseVariation"].is_null());
+}
+
+#[tokio::test]
+async fn pose_test_sheet_renders_every_probe_without_touching_the_session() {
+    let d = tempfile::tempdir().unwrap();
+    let seen: Arc<std::sync::Mutex<Vec<ragatta_core::AppState>>> = Arc::default();
+    let mcp = rig_service(d.path(), seen.clone());
+    let before = mcp.svc.bus.state();
+    let req = serde_json::from_value(json!({ "asset_id": "RIG", "angle_deg": 30.0, "width": 64, "height": 80 })).unwrap();
+    let r = body(mcp.pose_test_sheet(Parameters(req)).await.unwrap());
+    assert_eq!(mcp.svc.bus.state(), before, "scene, library and history are untouched");
+    let probes = r["probes"].as_array().unwrap();
+    assert_eq!(probes.len(), 6, "two bones x three axes");
+    let shin_x = probes.iter().find(|p| p["bone"] == "shin.L" && p["axis"] == "X").unwrap();
+    assert_eq!((shin_x["node"].clone(), shin_x["nodeAxes"].clone()), (json!("Shin_L"), json!([0.0, 0.0, 1.0])), "canonical X lands on the node's Z");
+    assert!(std::path::Path::new(r["png"].as_str().unwrap()).is_file() && std::path::Path::new(r["html"].as_str().unwrap()).is_file());
+    let html = std::fs::read_to_string(r["html"].as_str().unwrap()).unwrap();
+    assert!(html.contains("<b>head.Y</b>") && html.contains("Pose test sheet: RIG"), "{html}");
+
+    let states = seen.lock().unwrap().clone();
+    assert_eq!(states.len(), 12, "a -angle and a +angle render per probe");
+    let probe = |i: usize| {
+        let scene = states[i].active_scene().unwrap();
+        assert_eq!(scene.placements.len(), 1, "the asset alone");
+        assert_eq!(states[i].library, before.library);
+        scene.pose(&states[i].library["RIG"], "probe").unwrap().bone_overrides.clone()
+    };
+    assert_eq!(probe(0), [("head".to_string(), [-30.0, 0.0, 0.0])].into());
+    assert_eq!(probe(1), [("head".to_string(), [30.0, 0.0, 0.0])].into());
+    assert_eq!(probe(11), [("shin.L".to_string(), [0.0, 0.0, 30.0])].into());
+
+    for bad in [json!({ "asset_id": "RIG", "angle_deg": 0.0 }), json!({ "asset_id": "RIG", "bones": ["../x"] }), json!({ "asset_id": "NOPE" })] {
+        assert_eq!(mcp.pose_test_sheet(Parameters(serde_json::from_value(bad.clone()).unwrap())).await.unwrap().is_error, Some(true), "{bad}");
+    }
+    let tools = mcp.tool_router.list_all();
+    let schema = |name: &str| serde_json::to_value(&tools.iter().find(|t| t.name == name).unwrap().input_schema).unwrap();
+    assert_eq!(schema("pose_test_sheet")["required"], json!(["asset_id"]));
+    for tool in ["update_placement", "add_placement", "upsert_group"] {
+        assert!(schema(tool)["properties"]["pose_variation"].is_object(), "{tool}");
+    }
+}

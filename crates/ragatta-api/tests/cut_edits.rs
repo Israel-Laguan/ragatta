@@ -44,7 +44,8 @@ fn heading(t: &Transform3D, axis: [f32; 3]) -> f32 {
 }
 
 fn rotate_stage(svc: &Service, rot: [f32; 3], scale: [f32; 3]) {
-    let group = GroupDef { id: "stage".into(), name: String::new(), transform: Transform3D { pos: [1.0, 0.0, 0.0], rot, scale }, visible: true };
+    let group =
+        GroupDef { id: "stage".into(), name: String::new(), transform: Transform3D { pos: [1.0, 0.0, 0.0], rot, scale }, visible: true, pose_variation: None };
     svc.dispatch(Diff::UpsertGroup { scene_id: svc.bus.state().active_scene_id.unwrap(), group }).unwrap();
 }
 

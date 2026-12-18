@@ -131,7 +131,7 @@ pub(crate) fn validate_group(g: &GroupDef) -> Result<(), ReconcileError> {
     if !t.pos.iter().chain(&t.rot).chain(&t.scale).all(|v| v.is_finite()) || t.scale.iter().any(|v| v.abs() < MIN_SCALE) {
         return Err(ReconcileError::Invalid(format!("group `{}`: transform must be finite with a scale of at least {MIN_SCALE} in magnitude", g.id)));
     }
-    Ok(())
+    crate::pose::validate_variation(g.pose_variation.as_ref())
 }
 
 /// Every placement's group must exist (load and Upsert paths).

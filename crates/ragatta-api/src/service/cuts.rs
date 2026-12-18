@@ -45,7 +45,7 @@ fn check_sample(state: &AppState, scene: &SceneDoc, placement_id: &str, o: &Plac
     }
     let placement = scene.placements.get(placement_id).ok_or_else(|| super::rejected(ReconcileError::UnknownPlacement(placement_id.into())))?;
     let asset = state.library.get(&placement.asset_id).ok_or_else(|| super::rejected(ReconcileError::UnknownAsset(placement.asset_id.clone())))?;
-    if !o.pose_or_anim.as_ref().or(placement.pose_or_anim.as_ref()).is_some_and(|name| asset.plays_clip(name)) {
+    if !o.pose_or_anim.as_ref().or(placement.pose_or_anim.as_ref()).is_some_and(|name| scene.plays_clip(asset, name)) {
         return Err(ApiError::bad(format!(
             "anim_time_sec requires a playing clip on placement `{placement_id}`. Set pose_or_anim to a clip or an unfrozen clip pose, or unset anim_time_sec."
         )));
