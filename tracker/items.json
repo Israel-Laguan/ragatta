@@ -1277,14 +1277,15 @@
       "id": "F-030",
       "type": "feature",
       "title": "Session persistence: validate asset dependencies on open, protect saves by revision, and export portable scenes",
-      "status": "review",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
         "Build on F-021/F-022. Save one scene with all cuts; restore selected cut or choose first. Strict open reports unresolved IDs and backing glTF files without replacing the current session. Use atomic saves and reject stale explicit revisions. Separate export from session save; include library, assets and attribution or report external dependencies. Restrict writes to configured roots.",
         "2026-12-17: Implemented strict dependency preflight, cut selection fallback, revision-checked atomic saves, and portable export with dependency and attribution reporting. cargo test --workspace and workspace Clippy passed on m6-assets; awaiting review.",
         "2026-12-17: The combined m6-assets branch is 26 files / 1,186 changed lines and exceeds the PR cap. Split at the F-032/F-030 boundary before opening PRs; F-030 follows F-032.",
         "2026-12-17: Owner-authorized exception for one m6-assets PR despite the 1,000-line sizing cap; measured branch diff is 26 files and 1,186 changed lines (+1,099 / -87).",
-        "2026-12-17: Supersedes the earlier split-at-item-boundary note: the owner authorized F-032 and F-030 together in one PR with the recorded size waiver."
+        "2026-12-17: Supersedes the earlier split-at-item-boundary note: the owner authorized F-032 and F-030 together in one PR with the recorded size waiver.",
+        "2026-12-17: Delivered and merged in PR #15 on 2026-12-17 (merge commit 891d4dec3a90c34555087131277c0f6fbf71dacf). Final PR size: 33 files, 1,935 changed lines (+1,785 / -150); owner-authorized single-PR size waiver."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-17"
@@ -1307,14 +1308,15 @@
       "id": "F-032",
       "type": "feature",
       "title": "MCP asset inspection and ground snap for scene composition",
-      "status": "review",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
         "Expose selectable glTF nodes, bounds/base height, forward axis when known, clip durations, and attribution. Reject invalid source_node early. Ground placement from transformed bounds; report unsupported or unavailable metadata explicitly.",
         "2026-12-15: S-011 evidence: finding pack nodes took ad-hoc glTF scripts. Background People's named nodes (Man10, Woman10) are empty; the meshes live under Armature.00x siblings. unitScale (citizens 0.55) and pivots came from lineup renders. Inspection should list armatures/meshes per top-level node and suggest unitScale from a human-height bound.",
         "2026-12-17: Implemented glTF node/mesh/armature inspection, transformed bounds and clip metadata, early source-node validation, and undoable ground snap. REST/MCP coverage and cargo test --workspace pass on m6-assets; awaiting review.",
         "2026-12-17: Scope decision: automatic unitScale suggestion is deferred; inspection reports source height and the existing scale, but deriving a recommendation needs an explicit target real-world height. Track this as follow-up rather than claiming it shipped.",
-        "2026-12-17: The deferred target-height unitScale recommendation is tracked in T-070; S-010's gate and acceptance run include it."
+        "2026-12-17: The deferred target-height unitScale recommendation is tracked in T-070; S-010's gate and acceptance run include it.",
+        "2026-12-17: Delivered and merged in PR #15 on 2026-12-17 (merge commit 891d4dec3a90c34555087131277c0f6fbf71dacf). Final PR size: 33 files, 1,935 changed lines (+1,785 / -150); owner-authorized single-PR size waiver."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-17"
