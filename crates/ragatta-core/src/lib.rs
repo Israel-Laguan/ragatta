@@ -9,6 +9,7 @@ pub mod model;
 pub mod particles;
 pub mod policy;
 pub mod pose;
+pub mod rig;
 pub mod sequence;
 
 pub use beat::{CutBeat, KnownBeat};
@@ -18,6 +19,7 @@ pub use model::*;
 pub use particles::Particle;
 pub use policy::{PressureLevel, ResourceBlockReason, ResourcePolicy, ResourceSnapshot};
 pub use pose::PoseVariation;
+pub use rig::{AimAt, LookAt, RigTarget, Socket};
 pub use sequence::{state_at, state_at_anchor};
 
 #[derive(Debug, thiserror::Error)]

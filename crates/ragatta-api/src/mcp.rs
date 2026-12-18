@@ -225,7 +225,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Edit a base placement transform, pose, visibility, materials or pose_variation. anim_time_sec alone seeks its current clip in seconds modulo duration. Static or frozen poses cannot be sought. pose_variation { seed, maxDeg (0..=180), joints (canonical bones) } sets seeded per-axis Euler offsets drawn from the seed and the placement id, added to its group's and layered on the pose or clip without changing clip time; null clears it."
+        description = "Edit a base placement transform, pose, visibility, materials or pose_variation. anim_time_sec alone seeks its current clip in seconds modulo duration. Static or frozen poses cannot be sought. pose_variation { seed, maxDeg (0..=180), joints (canonical bones) } sets seeded per-axis Euler offsets drawn from the seed and the placement id, added to its group's and layered on the pose or clip without changing clip time; null clears it. sockets [{ joint, placementId, offsetM?, rotDeg? }] attach other placements to this one's joints (canonical bone names, offsets in metres along the joint's axes; [] removes them). look_at { target: [x,y,z] | \"placement:bone\", joints? (default [neck, head]), weight? (0..=1) } turns the head chain toward the target; aim_at { joint, target, axis? (+X..-Z, default +Y) } points one bone's axis at it. Both apply after the pose, variation and clip and never move the body; null clears them. Unknown placements or joints, and dependency cycles, are rejected."
     )]
     async fn update_placement(&self, Parameters(r): Parameters<UpdatePlacementTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.update_placement(r.id, r.update))
@@ -288,7 +288,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Set or clear how one placement looks at one anchor of a cut (id = cut id, placement_id, anchor = start (default) | end). Give visible, transform {pos,rot,scale} and/or pose_or_anim to set them (fields you omit keep their value; a transform is replaced as a whole, so an omitted rot is [0,0,0] and scale [1,1,1]), or clear=true to delete the placement's override at that anchor. The cut interpolates between its anchors (position, rotation and scale linearly; visibility and pose switch at the midpoint). Check warnings for placement_path beats that replace the local position. Undoable."
+        description = "Set or clear how one placement looks at one anchor of a cut (id = cut id, placement_id, anchor = start (default) | end). Give visible, transform {pos,rot,scale} and/or pose_or_anim to set them (fields you omit keep their value; a transform is replaced as a whole, so an omitted rot is [0,0,0] and scale [1,1,1]), or clear=true to delete the placement's override at that anchor. The cut interpolates between its anchors (position, rotation and scale linearly; visibility, pose, sockets, look_at and aim_at switch at the midpoint). sockets, look_at and aim_at take the update_placement shapes; [] or null removes the base value at that anchor, and unset falls back to it. Check warnings for placement_path beats that replace the local position. Undoable."
     )]
     async fn set_cut_override(&self, Parameters(r): Parameters<SetCutOverrideTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.set_cut_override(r.id, r.placement_id, r.set))

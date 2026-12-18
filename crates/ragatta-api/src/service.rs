@@ -200,6 +200,14 @@ pub struct UpdatePlacementReq {
     /// Set the seeded pose variation `{ seed, maxDeg, joints }`, or `null` to clear it. Omitted: unchanged.
     #[serde(default, deserialize_with = "present")]
     pub pose_variation: Option<Option<PoseVariation>>,
+    /// Replace the placements attached to this one's joints: `[{ joint, placementId, offsetM?, rotDeg? }]`; `[]` removes them.
+    pub sockets: Option<Vec<Socket>>,
+    /// `{ target: [x,y,z] | "placement:bone", joints? (default ["neck","head"]), weight? (0..=1, default 1) }`, or `null` to clear.
+    #[serde(default, deserialize_with = "present")]
+    pub look_at: Option<Option<LookAt>>,
+    /// `{ joint, target: [x,y,z] | "placement:bone", axis? (+X..-Z, default +Y) }`, or `null` to clear.
+    #[serde(default, deserialize_with = "present")]
+    pub aim_at: Option<Option<AimAt>>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -242,6 +250,16 @@ fn placement_patch_diffs(state: &AppState, scene_id: &str, id: &str, r: UpdatePl
     }
     if let Some(variation) = r.pose_variation {
         diffs.push(Diff::SetPoseVariation { scene_id: scene_id.to_owned(), placement_id: id.to_owned(), variation });
+    }
+    if r.sockets.is_some() || r.look_at.is_some() || r.aim_at.is_some() {
+        // Omitted fields keep their value; references and cycles are checked by `reconcile`.
+        diffs.push(Diff::SetRigging {
+            scene_id: scene_id.to_owned(),
+            placement_id: id.to_owned(),
+            sockets: r.sockets.unwrap_or_else(|| placement.sockets.clone()),
+            look_at: r.look_at.unwrap_or_else(|| placement.look_at.clone()),
+            aim_at: r.aim_at.unwrap_or_else(|| placement.aim_at.clone()),
+        });
     }
     for (slot, value) in r.material_overrides {
         diffs.push(Diff::SetMaterialOverride { scene_id: scene_id.to_owned(), placement_id: id.to_owned(), slot, value });
@@ -641,6 +659,9 @@ impl Service {
             active_tags: vec![],
             group: None,
             pose_variation: r.pose_variation,
+            sockets: vec![],
+            look_at: None,
+            aim_at: None,
         };
         let effects = self.dispatch_with(|state| {
             let scene_id = state.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;

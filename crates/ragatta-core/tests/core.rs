@@ -64,7 +64,7 @@ fn switch_cut_applies_camera_and_anchor_overrides() {
     let mut scene = base.active_scene().unwrap().clone();
     let first = scene.cuts.iter_mut().find(|cut| cut.id == "CUT-01").unwrap();
     for anchor in [&mut first.start, &mut first.end] {
-        anchor.placements.insert("pl_observer".into(), PlacementOverride { visible: Some(true), transform: None, pose_or_anim: None, anim_time_sec: None });
+        anchor.placements.insert("pl_observer".into(), PlacementOverride { visible: Some(true), ..Default::default() });
     }
     scene.selected_cut_id = Some("CUT-01".into());
     let s = reconcile(&base, Diff::LoadScene { scene }).unwrap().0;
@@ -310,20 +310,14 @@ fn moving_cut() -> (AppState, CutId) {
     cut.start.camera.focal_length_mm = 35.0;
     cut.start.placements.insert(
         "pl_subject".into(),
-        PlacementOverride {
-            visible: Some(true),
-            transform: Some(Transform3D { pos: [0.0, 0.0, 0.0], rot: [0.0; 3], scale: [1.0; 3] }),
-            pose_or_anim: None,
-            anim_time_sec: None,
-        },
+        PlacementOverride { visible: Some(true), transform: Some(Transform3D { pos: [0.0, 0.0, 0.0], rot: [0.0; 3], scale: [1.0; 3] }), ..Default::default() },
     );
     cut.end.placements.insert(
         "pl_subject".into(),
         PlacementOverride {
             visible: Some(false),
             transform: Some(Transform3D { pos: [2.0, 0.0, -4.0], rot: [0.0, 1.0, 0.0], scale: [1.0; 3] }),
-            pose_or_anim: None,
-            anim_time_sec: None,
+            ..Default::default()
         },
     );
     (reconcile(&s, Diff::LoadScene { scene }).unwrap().0, "CUT-02".into())

@@ -23,7 +23,7 @@ use bevy::{
     world_serialization::WorldAssetRoot,
 };
 use ragatta_capture::frame::{HEAD_TOP, LANDMARKS, PlacementObservation};
-use ragatta_core::{AppState, AssetDef, BoneTag, Placement, RenderPassMode, SceneDoc, Vec3Arr};
+use ragatta_core::{AppState, AssetDef, BoneTag, BoneTarget, Placement, RenderPassMode, SceneDoc, Vec3Arr};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -33,6 +33,7 @@ mod cel;
 mod clip;
 mod gltf_apply;
 mod particles;
+mod rig;
 mod util;
 
 use gltf_apply::PendingGltf;
@@ -70,11 +71,19 @@ pub struct Studio {
     only: Option<String>,
 }
 
-/// A glTF placement's id and the node behind each canonical landmark bone, so `observe` can read evaluated joint positions.
-#[derive(Component)]
+/// A projected placement's root: its id and, for glTF, the node behind each canonical landmark bone, so `observe` can read
+/// evaluated joint positions. The rig pass (T-057, T-062) resolves sockets and targets through the same `bone_map`.
+#[derive(Component, Clone)]
 struct Placed {
     id: String,
     landmarks: Vec<(&'static str, String)>,
+    /// The asset's pivot at the placement's scale, in metres: where a socket puts the root relative to the joint.
+    pivot: Vec3,
+    /// The asset's forward axis (else +Z) in the root's space, for lookAt.
+    forward: Vec3,
+    bone_map: BTreeMap<String, BoneTarget>,
+    /// The evaluated placement (its sockets, lookAt and aimAt).
+    placement: Placement,
 }
 
 type Tally = HashMap<[u8; 3], (u32, [u32; 4])>;
@@ -320,6 +329,7 @@ impl Studio {
         asset: Option<&AssetDef>,
         p: &Placement,
         pass: RenderPassMode,
+        hidden: bool,
     ) -> Result<(), RuntimeError> {
         let t = &p.transform;
         let rotation = Quat::from_euler(EulerRot::XYZ, t.rot[0], t.rot[1], t.rot[2]);
@@ -342,13 +352,23 @@ impl Studio {
             Some(a) if a.source_uri == "builtin:box" && !mask => box_color(a, p)?.map_or_else(|| wall_m.clone(), &mut mat),
             _ => wall_m.clone(),
         };
+        // A hidden root is projected only because a visible placement depends on it (socket parent or target).
+        let vis = if hidden { Visibility::Hidden } else { Visibility::default() };
+        let placed = Placed {
+            id: p.id.clone(),
+            landmarks: vec![],
+            pivot: pivot * Vec3::from(t.scale),
+            forward: asset.and_then(|a| a.forward_axis).map_or(Vec3::Z, Vec3::from),
+            bone_map: asset.map(|a| a.bone_map.clone()).unwrap_or_default(),
+            placement: p.clone(),
+        };
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
 
         match asset {
             Some(a) if a.source_uri == "builtin:room" => {
                 let floor = meshes.add(Plane3d::default().mesh().size(14.0, 14.0));
                 let wall = meshes.add(Cuboid::new(14.0, 4.0, 0.1));
-                world.spawn((tf, Visibility::default(), Projected)).with_children(|c| {
+                world.spawn((tf, vis, placed, Projected)).with_children(|c| {
                     c.spawn((Mesh3d(floor), MeshMaterial3d(floor_m)));
                     c.spawn((Mesh3d(wall), MeshMaterial3d(wall_m), Transform::from_xyz(0.0, 2.0, -4.5)));
                 });
@@ -356,7 +376,7 @@ impl Studio {
             Some(a) if a.source_uri == "builtin:box" => {
                 // F-010: unit cube resting on y=0; the placement's scale is its size in metres (furniture stand-ins).
                 let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
-                world.spawn((tf, Visibility::default(), Projected)).with_children(|c| {
+                world.spawn((tf, vis, placed, Projected)).with_children(|c| {
                     c.spawn((Mesh3d(cube), MeshMaterial3d(box_m), Transform::from_xyz(0.0, 0.5, 0.0)));
                 });
             }
@@ -430,9 +450,10 @@ impl Studio {
                 add_variation(&mut pose, &scene.pose_variation(p), &a.bone_map);
                 let root_offset = named.map(|np| np.root_offset).unwrap_or_default();
                 let tf = Transform { scale: tf.scale * a.unit_scale, ..tf };
+                let rigged = world.contains_resource::<rig::RigPending>();
                 world.spawn((
                     tf,
-                    Visibility::default(),
+                    vis,
                     WorldAssetRoot(handle.clone()),
                     PendingGltf {
                         handle: handle.untyped(),
@@ -450,15 +471,16 @@ impl Studio {
                             a.bone_tags.iter().filter(|t| p.active_tags.contains(&t.id)).map(|t| (t.clone(), node(t))).collect()
                         },
                         clip,
+                        rigged,
                     },
-                    Placed { id: p.id.clone(), landmarks: LANDMARKS.iter().map(|&b| (b, a.bone_map.get(b).map_or(b, |t| t.node()).to_string())).collect() },
+                    Placed { landmarks: LANDMARKS.iter().map(|&b| (b, a.bone_map.get(b).map_or(b, |t| t.node()).to_string())).collect(), ..placed },
                     Projected,
                 ));
             }
             _ => {
                 // Unknown asset id: visible placeholder instead of silently dropping it.
                 let capsule = meshes.add(Capsule3d::new(0.25, 1.2));
-                world.spawn((tf, Visibility::default(), Projected)).with_children(|c| {
+                world.spawn((tf, vis, placed, Projected)).with_children(|c| {
                     c.spawn((Mesh3d(capsule), MeshMaterial3d(magenta), Transform::from_xyz(0.0, 0.85, 0.0)));
                 });
             }
@@ -469,6 +491,7 @@ impl Studio {
 
 /// Despawns everything a previous projection spawned.
 fn clear_projected(world: &mut World) {
+    world.remove_resource::<rig::RigPending>();
     let old: Vec<Entity> = world.query_filtered::<Entity, With<Projected>>().iter(world).collect();
     for e in old {
         if let Ok(em) = world.get_entity_mut(e) {
@@ -499,13 +522,41 @@ fn spawn_content(
         }
     }
 
-    for p in state.effective_placements().into_iter().filter(|p| p.visible && only.is_none_or(|id| id == p.id)) {
-        Studio::spawn_placement(world, resident, scene, state.library.get(&p.asset_id), &p, pass)?;
+    let all = state.effective_placements();
+    let shown: Vec<bool> = all.iter().map(|p| p.visible && only.is_none_or(|id| id == p.id)).collect();
+    let needed = rig_closure(&all, &shown);
+    if all.iter().zip(&needed).any(|(p, n)| *n && (!p.sockets.is_empty() || p.look_at.is_some() || p.aim_at.is_some())) {
+        world.insert_resource(rig::RigPending);
+    }
+    for ((p, show), need) in all.iter().zip(&shown).zip(&needed) {
+        if *need {
+            Studio::spawn_placement(world, resident, scene, state.library.get(&p.asset_id), p, pass, !show)?;
+        }
     }
     if !mask {
         particles::spawn(world, &state.particles, Vec3::from(state.active_camera.pos));
     }
     Ok(())
+}
+
+/// The shown placements plus, transitively, every socket parent and lookAt/aimAt target they depend on (projected hidden),
+/// so a socketed prop still finds its hand in a silhouette pass or under a hidden parent.
+fn rig_closure(all: &[Placement], shown: &[bool]) -> Vec<bool> {
+    let index: HashMap<&str, usize> = all.iter().enumerate().map(|(i, p)| (p.id.as_str(), i)).collect();
+    let mut needed = shown.to_vec();
+    let mut stack: Vec<usize> = (0..all.len()).filter(|&i| shown[i]).collect();
+    while let Some(i) = stack.pop() {
+        let p = &all[i];
+        let parents = all.iter().filter(|q| q.sockets.iter().any(|s| s.placement_id == p.id)).map(|q| q.id.as_str());
+        let targets = p.look_at.iter().map(|l| &l.target).chain(p.aim_at.iter().map(|a| &a.target)).filter_map(|t| t.bone()).map(|(id, _)| id);
+        for j in parents.chain(targets).filter_map(|id| index.get(id).copied()).collect::<Vec<_>>() {
+            if !needed[j] {
+                needed[j] = true;
+                stack.push(j);
+            }
+        }
+    }
+    needed
 }
 
 /// F-012: projects `state` into a caller-owned world (ragatta-app's live viewport), PBR only, without a camera.

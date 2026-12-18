@@ -3,7 +3,7 @@
 //!
 //! A cut of `durationFrames` = N has frames `0..N`. Frame 0 is the start anchor and frame N-1 is the end anchor
 //! (`t = frame / (N - 1)`; a one-frame cut is just the start anchor). Interpolation is linear: camera position, target, roll,
-//! focal length and sensor height, light intensity and color channels, and each placement's position, scale and Euler rotation. Visibility and pose switch from
+//! focal length and sensor height, light intensity and color channels, and each placement's position, scale and Euler rotation. Visibility, pose, sockets, lookAt and aimAt switch from
 //! the start value to the end value at `t = 0.5`. A placement showing one of its asset's baked clips plays it: its `animTimeSec`
 //! becomes the requested time plus `frame / fps` of the scene. When an anchor whose selection plays a clip sets its own
 //! `animTimeSec`, the clip time instead interpolates between the anchor samples (an omitted one falls back to the base time)
@@ -53,13 +53,18 @@ fn placement_at(base: &Placement, cut: &CutDef, t: f32, samples: (Option<f32>, O
         base.anim_time_sec
     };
     let visible = if late { vb } else { va }.unwrap_or(base.visible);
-    Placement {
+    let mut out = Placement {
         transform: Transform3D { pos: lerp3(ta.pos, tb.pos, t), rot: lerp3(ta.rot, tb.rot, t), scale: lerp3(ta.scale, tb.scale, t) },
         visible,
         pose_or_anim: if late { pb } else { pa }.or_else(|| base.pose_or_anim.clone()),
         anim_time_sec,
         ..base.clone()
+    };
+    // Sockets, lookAt and aimAt switch with the pose. shortcut: no blending across a cut; add it if a turn must be gradual.
+    if let Some(o) = if late { b } else { a } {
+        o.apply_rig(&mut out);
     }
+    out
 }
 
 /// `state_at` at the cut's first or last frame: what a contact sheet shows for an anchor (beats and clip time included).

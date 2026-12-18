@@ -82,6 +82,14 @@ pub enum Diff {
         placement_id: PlacementId,
         variation: Option<crate::pose::PoseVariation>,
     },
+    /// Replace a placement's sockets, lookAt and aimAt (T-057, T-062).
+    SetRigging {
+        scene_id: SceneId,
+        placement_id: PlacementId,
+        sockets: Vec<crate::rig::Socket>,
+        look_at: Option<crate::rig::LookAt>,
+        aim_at: Option<crate::rig::AimAt>,
+    },
     SetVisible {
         scene_id: SceneId,
         placement_id: PlacementId,
@@ -286,6 +294,36 @@ fn active_cut_mut<'a>(s: &'a mut AppState, cut_id: &str) -> Result<&'a mut CutDe
 
 /// Pure state transition. Never touches the renderer; the caller applies the side effects.
 pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
+    let check = needs_rig_check(&diff);
+    let (s, fx) = apply(state, diff)?;
+    // Checked on the result, so a Batch is judged by its final state whatever the order of its steps.
+    if check {
+        s.scenes.values().try_for_each(|scene| crate::rig::validate(scene, &s.library))?;
+    }
+    Ok((s, fx))
+}
+
+/// Edits that can add, break or retarget a socket or lookAt/aimAt reference (deleting placements included).
+fn needs_rig_check(diff: &Diff) -> bool {
+    match diff {
+        Diff::Batch { diffs } => diffs.iter().any(needs_rig_check),
+        d => matches!(
+            d,
+            Diff::ImportAsset { .. }
+                | Diff::LoadScene { .. }
+                | Diff::AddPlacement { .. }
+                | Diff::UpsertPlacement { .. }
+                | Diff::RemovePlacement { .. }
+                | Diff::RemoveGroup { delete_members: true, .. }
+                | Diff::SetRigging { .. }
+                | Diff::SetCutOverride { .. }
+                | Diff::UpsertCut { .. }
+        ),
+    }
+}
+
+/// `reconcile` without the rig check: a Batch applies its steps with this and is checked once at the end.
+fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
     let mut s = state.clone();
     let fx = match diff {
         Diff::ImportAsset { asset } => {
@@ -404,6 +442,12 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
             crate::pose::validate_variation(variation.as_ref())?;
             placement_mut(&mut s, &scene_id, &placement_id)?.pose_variation = variation;
             vec![SideEffect::SyncPlacement { placement_id }]
+        }
+        Diff::SetRigging { scene_id, placement_id, sockets, look_at, aim_at } => {
+            let p = placement_mut(&mut s, &scene_id, &placement_id)?;
+            (p.sockets, p.look_at, p.aim_at) = (sockets, look_at, aim_at);
+            // A socket moves another placement, so the whole projection is rebuilt.
+            vec![SideEffect::RebuildProjection]
         }
         Diff::SetVisible { scene_id, placement_id, visible } => {
             placement_mut(&mut s, &scene_id, &placement_id)?.visible = visible;
@@ -526,7 +570,7 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
             }
             let mut fx = vec![];
             for d in diffs {
-                let (next, f) = reconcile(&s, d)?;
+                let (next, f) = apply(&s, d)?;
                 s = next;
                 fx.extend(f);
             }

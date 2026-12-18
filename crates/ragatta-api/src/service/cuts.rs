@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
 
-/// `visible`, `transform`, `pose_or_anim` and `anim_time_sec` are set on the placement's override at that anchor; fields listed
+/// `visible`, `transform`, `pose_or_anim`, `anim_time_sec`, `sockets`, `look_at` and `aim_at` are set on the placement's override at that anchor; fields listed
 /// in `unset` are removed and fall back to the base placement; the override's other fields keep their value. A `transform`
 /// replaces the whole transform (an omitted `rot` is [0,0,0], an omitted `scale` [1,1,1]).
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -21,6 +21,14 @@ pub struct SetCutOverrideReq {
     pub pose_or_anim: Option<String>,
     /// Absolute clip time at this anchor. Must target a playing baked clip or unfrozen clip pose.
     pub anim_time_sec: Option<f32>,
+    /// Sockets at this anchor (same shape as update_placement); `[]` removes the base sockets here.
+    pub sockets: Option<Vec<ragatta_core::Socket>>,
+    /// lookAt at this anchor; `null` removes the base lookAt here.
+    #[serde(default, deserialize_with = "super::present")]
+    pub look_at: Option<Option<ragatta_core::LookAt>>,
+    /// aimAt at this anchor; `null` removes the base aimAt here.
+    #[serde(default, deserialize_with = "super::present")]
+    pub aim_at: Option<Option<ragatta_core::AimAt>>,
     /// Fields to remove from this anchor's override, so they fall back to the base placement. Cannot also be set here.
     #[serde(default)]
     pub unset: Vec<OverrideField>,
@@ -36,6 +44,9 @@ pub enum OverrideField {
     Transform,
     PoseOrAnim,
     AnimTimeSec,
+    Sockets,
+    LookAt,
+    AimAt,
 }
 
 /// An override's `anim_time_sec` must sample a clip that its selection (else the base placement's) plays.
@@ -121,12 +132,7 @@ impl Service {
                     Some(local)
                 }
             };
-            let ovr = PlacementOverride {
-                visible: r.visible.or(old.visible),
-                transform,
-                pose_or_anim: r.pose_or_anim.clone().or(old.pose_or_anim),
-                anim_time_sec: old.anim_time_sec,
-            };
+            let ovr = PlacementOverride { visible: r.visible.or(old.visible), transform, pose_or_anim: r.pose_or_anim.clone().or(old.pose_or_anim), ..old };
             if r.pose_or_anim.is_some() {
                 check_sample(&state, scene, id, &ovr)?;
             }
@@ -144,9 +150,11 @@ impl Service {
 
     pub fn set_cut_override(&self, cut_id: String, placement_id: String, r: SetCutOverrideReq) -> ApiResult {
         let anchor = anchor(&r.at.anchor)?;
-        if !r.clear && r.visible.is_none() && r.transform.is_none() && r.pose_or_anim.is_none() && r.anim_time_sec.is_none() && r.unset.is_empty() {
+        let sets_rig = r.sockets.is_some() || r.look_at.is_some() || r.aim_at.is_some();
+        if !r.clear && r.visible.is_none() && r.transform.is_none() && r.pose_or_anim.is_none() && r.anim_time_sec.is_none() && !sets_rig && r.unset.is_empty()
+        {
             return Err(ApiError::bad(
-                "give visible, transform, pose_or_anim and/or anim_time_sec to set, unset to remove fields, or clear=true to remove the override",
+                "give visible, transform, pose_or_anim, anim_time_sec, sockets, look_at and/or aim_at to set, unset to remove fields, or clear=true to remove the override",
             ));
         }
         let set = [
@@ -154,6 +162,9 @@ impl Service {
             (OverrideField::Transform, r.transform.is_some()),
             (OverrideField::PoseOrAnim, r.pose_or_anim.is_some()),
             (OverrideField::AnimTimeSec, r.anim_time_sec.is_some()),
+            (OverrideField::Sockets, r.sockets.is_some()),
+            (OverrideField::LookAt, r.look_at.is_some()),
+            (OverrideField::AimAt, r.aim_at.is_some()),
         ];
         if let Some((field, _)) = set.iter().find(|(f, given)| !r.clear && *given && r.unset.contains(f)) {
             return Err(ApiError::bad(format!("{field:?} is both set and unset")));
@@ -178,6 +189,9 @@ impl Service {
                 transform: r.transform.map(Into::into).or(old.transform.filter(|_| keep(OverrideField::Transform))),
                 pose_or_anim: r.pose_or_anim.or(old.pose_or_anim.filter(|_| keep(OverrideField::PoseOrAnim))),
                 anim_time_sec: r.anim_time_sec.or(old.anim_time_sec.filter(|_| keep(OverrideField::AnimTimeSec))),
+                sockets: r.sockets.or(old.sockets.filter(|_| keep(OverrideField::Sockets))),
+                look_at: r.look_at.or(old.look_at.filter(|_| keep(OverrideField::LookAt))),
+                aim_at: r.aim_at.or(old.aim_at.filter(|_| keep(OverrideField::AimAt))),
             };
             // Validate the merged result, so an unset selection or an unset frozen pose is judged by what remains.
             if changes_sample {
