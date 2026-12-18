@@ -2,7 +2,7 @@
 
 Planned after m6-assets and [#14](https://github.com/Israel-Laguan/ragatta/pull/14). Estimated 15–23 files and 500–750 changed lines including tests, docs and tracker updates. **Bundle before opening.**
 
-**Status (2026-12-18):** T-060 and T-064 implemented on branch `m6-preview` with the hardening pass (head-top estimate, fewer mask renders, collision error, straight-up/down camera, torso fallback, label clamping); tracker items done. Size is recorded at open time per the sizing rules.
+**Status (2026-12-18):** T-060 and T-064 implemented on branch `m6-preview` with the hardening pass (head-top estimate, fewer mask renders, collision error, straight-up/down camera, torso fallback, label clamping); tracker items done. Owner waived the 1,000-line cap for this PR (2026-12-18); measured size is recorded in the README row when opened.
 
 Use the same evaluated camera and frame in runtime projection, MCP reporting and optional capture diagnostics.
 
