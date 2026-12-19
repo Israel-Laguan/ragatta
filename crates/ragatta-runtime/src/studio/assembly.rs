@@ -21,6 +21,10 @@ pub(super) struct Plan {
     pub(super) skins: Vec<(String, UntypedHandle)>,
 }
 
+/// Marks a garment's root for good (`Garment` is taken once it is rebound): its subtree is never part of the base rig.
+#[derive(Component)]
+pub(super) struct GarmentRoot;
+
 /// A garment scene waiting for its meshes to spawn, to be rebound onto `base`'s joints.
 #[derive(Component)]
 pub(super) struct Garment {
@@ -59,20 +63,37 @@ pub(super) fn materials<'a>(a: &'a AssetDef, asm: Option<&'a CharacterAssemblyDe
 /// Show the worn node components and hide the others (a node worn in one slot and listed in another stays shown).
 pub(super) fn toggle_nodes(world: &mut World, all: &[Entity], plan: &Plan) {
     let shown: HashSet<&str> = plan.show.iter().map(String::as_str).collect();
+    let mut worn = vec![];
     for &e in all {
         let Some(name) = world.get::<Name>(e).map(|n| n.as_str().to_string()) else { continue };
         if shown.contains(name.as_str()) {
             world.entity_mut(e).insert(Visibility::Inherited);
+            worn.push(e);
         } else if plan.hide.contains(&name) {
             world.entity_mut(e).insert(Visibility::Hidden);
+        }
+    }
+    // A worn node under an unworn variant node would inherit Hidden: show that ancestor chain too.
+    // shortcut: the ancestor's other children show with it; give nested variants separate subtrees if that matters.
+    for mut e in worn {
+        while let Some(parent) = world.get::<ChildOf>(e).map(|c| c.parent()) {
+            if world.get::<Name>(parent).is_some_and(|n| plan.hide.iter().any(|h| h == n.as_str())) {
+                world.entity_mut(parent).insert(Visibility::Inherited);
+            }
+            e = parent;
         }
     }
 }
 
 /// Spawn the garment scenes under `root` once its own joints are final.
 pub(super) fn spawn_garments(world: &mut World, root: Entity, plan: &Plan, colors: &BTreeMap<String, SlotValue>, mask: Option<Color>) {
+    // A retry after the base scene respawned must replace the earlier garments, not stack on them.
+    let old: Vec<Entity> = world.get::<Children>(root).into_iter().flat_map(|c| c.iter()).filter(|&e| world.get::<GarmentRoot>(e).is_some()).collect();
+    for e in old {
+        world.entity_mut(e).despawn();
+    }
     for (_, handle) in &plan.skins {
-        world.spawn((WorldAssetRoot(handle.clone().typed()), Garment { base: root, colors: colors.clone(), mask }, ChildOf(root)));
+        world.spawn((WorldAssetRoot(handle.clone().typed()), GarmentRoot, Garment { base: root, colors: colors.clone(), mask }, ChildOf(root)));
     }
 }
 
@@ -131,8 +152,10 @@ pub(super) fn apply_garments(world: &mut World) -> (bool, Option<RuntimeError>) 
             continue;
         }
         let Garment { base, colors, mask } = world.entity_mut(root).take::<Garment>().expect("queried");
-        let own: HashSet<Entity> = all.iter().copied().collect();
-        let base_all: Vec<Entity> = descendants(world, base).into_iter().filter(|e| !own.contains(e)).collect();
+        // The base rig alone: no garment subtree, rebound or not, can vouch for another garment's joints.
+        let garment_roots: Vec<Entity> = world.query_filtered::<Entity, With<GarmentRoot>>().iter(world).collect();
+        let garments: HashSet<Entity> = garment_roots.into_iter().flat_map(|g| descendants(world, g)).collect();
+        let base_all: Vec<Entity> = descendants(world, base).into_iter().filter(|e| !garments.contains(e)).collect();
         let base_joints = joints_of(world, &base_all);
         let meshes: Vec<Entity> = all.iter().copied().filter(|&e| world.get::<SkinnedMesh>(e).is_some()).collect();
         let result =
@@ -256,5 +279,49 @@ mod tests {
         toggle_nodes(&mut world, &nodes, &plan);
         let vis = |i: usize| *world.get::<Visibility>(nodes[i]).unwrap();
         assert_eq!((vis(0), vis(1), vis(2)), (Visibility::Hidden, Visibility::Inherited, Visibility::Inherited));
+    }
+
+    #[test]
+    fn a_worn_node_under_an_unworn_variant_node_is_shown_with_it() {
+        let mut world = World::new();
+        let parent = world.spawn((Name::new("Parent"), Visibility::Inherited)).id();
+        let child = world.spawn((Name::new("Child"), Visibility::Inherited, ChildOf(parent))).id();
+        let plan = Plan { show: vec!["Child".into()], hide: vec!["Parent".into()], skins: vec![] };
+        toggle_nodes(&mut world, &[parent, child], &plan);
+        assert_eq!(*world.get::<Visibility>(parent).unwrap(), Visibility::Inherited);
+        assert_eq!(*world.get::<Visibility>(child).unwrap(), Visibility::Inherited);
+    }
+
+    /// A skinned mesh and its joints (named, in a chain) all under `root`.
+    fn rig_under(world: &mut World, root: Entity, names: &[&str], ibms: &[Mat4]) {
+        let mut parent = root;
+        let joints: Vec<Entity> = names
+            .iter()
+            .map(|n| {
+                parent = world.spawn((Name::new(n.to_string()), Transform::default(), ChildOf(parent))).id();
+                parent
+            })
+            .collect();
+        let h = world.resource_mut::<Assets<SkinnedMeshInverseBindposes>>().add(SkinnedMeshInverseBindposes::from(ibms.to_vec()));
+        world.spawn((SkinnedMesh { inverse_bindposes: h, joints }, ChildOf(root)));
+    }
+
+    #[test]
+    fn one_garment_cannot_vouch_for_another_garments_joint() {
+        let mut world = World::new();
+        world.init_resource::<Assets<SkinnedMeshInverseBindposes>>();
+        let base = world.spawn_empty().id();
+        rig_under(&mut world, base, &["pelvis"], &[Mat4::IDENTITY]);
+        let garment = |world: &mut World, names: &[&str]| {
+            let root = world.spawn((GarmentRoot, Garment { base, colors: BTreeMap::new(), mask: None }, ChildOf(base))).id();
+            rig_under(world, root, names, &vec![Mat4::IDENTITY; names.len()]);
+            root
+        };
+        // Both want `tail`, which the base lacks: each is refused, neither is bound to the other's joint.
+        let (a, b) = (garment(&mut world, &["pelvis", "tail"]), garment(&mut world, &["tail"]));
+        let (waiting, error) = apply_garments(&mut world);
+        assert!(!waiting);
+        assert!(matches!(error, Some(RuntimeError::Asset(m)) if m.contains("missing base joint `tail`")));
+        assert!(world.get_entity(a).is_err() && world.get_entity(b).is_err(), "both failed garments are removed");
     }
 }

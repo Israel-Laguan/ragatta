@@ -46,17 +46,18 @@ pub fn load_scene_file(path: &std::path::Path) -> Result<SceneDoc, LoadError> {
 
 /// One "Third-party assets" line per distinct source URL, for NOTICE; assets without attribution are skipped.
 pub fn attribution_notice(assets: &[AssetDef]) -> String {
+    // Credits are distinct by author, license and URL: two authors in one repository are both named.
     let mut seen = std::collections::BTreeSet::new();
     let mut out = String::new();
     for a in assets.iter().filter_map(|a| a.attribution.as_ref()) {
-        if seen.insert(&a.source_url) {
+        if seen.insert((&a.author, &a.license, &a.source_url)) {
             out += &format!("  - {}, {}, {}\n", a.author, a.license, a.source_url);
         }
     }
     // T-069: every component of a character assembly carries its own provenance.
     let parts = assets.iter().filter_map(|a| a.assembly.as_ref()).flat_map(|a| a.slots.values()).flat_map(|s| s.variants.values());
     for p in parts.map(|c| c.provenance()) {
-        if seen.insert(&p.source_url) {
+        if seen.insert((&p.author, &p.license, &p.source_url)) {
             out += &format!("  - {}, {}, {}\n", p.author, p.license, p.source_url);
         }
     }

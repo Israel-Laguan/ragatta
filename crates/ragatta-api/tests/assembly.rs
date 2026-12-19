@@ -36,6 +36,8 @@ fn export_carries_garments_choices_and_component_provenance() {
     let err = svc.upsert_assembly("MAN".into(), assembly(&garment, "PENDING-VERIFICATION")).unwrap_err();
     assert_eq!(err.status, 422);
     assert!(svc.get_scene().unwrap()["scene"]["placements"]["a"]["assemblyChoices"].is_null());
+    let missing = svc.upsert_assembly("MAN".into(), assembly(&format!("{TEST_ASSETS}/no-such-file.glb"), "CC0-1.0")).unwrap_err();
+    assert_eq!(missing.status, 400, "a garment that is not a readable glTF is refused before an export could copy it");
     svc.set_license_allowlist(SetLicenseAllowlistReq { licenses: vec!["CC0-1.0".into(), "CC-BY-4.0".into(), "CC-BY-SA-4.0".into()] }).unwrap();
     svc.upsert_assembly("MAN".into(), assembly(&garment, "CC-BY-SA-4.0")).unwrap();
     svc.set_assembly_choice("a".into(), SetAssemblyChoiceReq { slot: "outfit".into(), variant: "suit".into() }).unwrap();

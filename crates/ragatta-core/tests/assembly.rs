@@ -24,28 +24,92 @@ fn scene_state() -> AppState {
     reconcile(&s, Diff::LoadScene { scene }).unwrap().0
 }
 
+fn def(license: &str) -> ragatta_core::assembly::CharacterAssemblyDef {
+    asset(license).assembly.unwrap()
+}
+
+fn upsert_def(s: &AppState, d: ragatta_core::assembly::CharacterAssemblyDef) -> Result<AppState, ReconcileError> {
+    reconcile(s, Diff::UpsertAssembly { asset_id: "HERO".into(), assembly: d }).map(|r| r.0)
+}
+
 #[test]
 fn licenses_outside_the_allowlist_and_missing_provenance_are_rejected_without_mutation() {
     let s = scene_state();
     for bad in ["PENDING-VERIFICATION", "GPL-3.0", ""] {
         let before = s.clone();
-        assert!(reconcile(&s, Diff::ImportAsset { asset: asset(bad) }).is_err(), "{bad:?}");
+        assert!(upsert_def(&s, def(bad)).is_err(), "{bad:?}");
         assert_eq!(s, before);
     }
+    // Provenance must be complete even for a library entry; the licence policy is the scene's.
     let mut a = asset("CC0-1.0");
     if let Some(Component::Skin { provenance, .. }) = a.assembly.as_mut().unwrap().slots.get_mut("top").unwrap().variants.get_mut("jacket") {
         provenance.author = " ".into();
     }
     assert!(reconcile(&s, Diff::ImportAsset { asset: a }).unwrap_err().to_string().contains("provenance"));
+    assert!(reconcile(&s, Diff::ImportAsset { asset: asset("MIT") }).is_ok(), "a library file with another licence still loads");
 }
 
 #[test]
 fn the_allowlist_is_editable_per_scene() {
     let s = scene_state();
-    assert!(reconcile(&s, Diff::ImportAsset { asset: asset("MIT") }).is_err());
+    assert!(upsert_def(&s, def("MIT")).is_err());
     let s = reconcile(&s, Diff::SetLicenseAllowlist { scene_id: "s".into(), licenses: vec!["MIT".into(), "CC0-1.0".into(), "CC-BY-4.0".into()] }).unwrap().0;
-    assert!(reconcile(&s, Diff::ImportAsset { asset: asset("MIT") }).is_ok());
+    let s = upsert_def(&s, def("MIT")).unwrap();
     assert!(reconcile(&s, Diff::SetLicenseAllowlist { scene_id: "s".into(), licenses: vec![" ".into()] }).is_err());
+    // A list the scene's own assembly breaks is refused, so the saved scene always reopens.
+    let narrow = Diff::SetLicenseAllowlist { scene_id: "s".into(), licenses: vec!["CC0-1.0".into()] };
+    assert!(reconcile(&s, narrow).is_err());
+}
+
+#[test]
+fn an_inherited_library_assembly_is_held_to_the_loading_scenes_allowlist() {
+    let s = reconcile(&AppState::default(), Diff::ImportAsset { asset: asset("CC-BY-4.0") }).unwrap().0;
+    let scene = |allow: serde_json::Value| -> SceneDoc {
+        serde_json::from_value(
+            json!({ "schemaVersion": 1, "id": "s", "name": "s", "licenseAllowlist": allow, "placements": { "p": { "id": "p", "assetId": "HERO" } } }),
+        )
+        .unwrap()
+    };
+    assert!(reconcile(&s, Diff::LoadScene { scene: scene(json!(["CC0-1.0", "CC-BY-4.0"])) }).is_ok());
+    assert!(reconcile(&s, Diff::LoadScene { scene: scene(json!(["CC0-1.0"])) }).is_err(), "no override and no choices: still refused");
+}
+
+#[test]
+fn replacing_an_assembly_or_a_placements_asset_cannot_strand_a_saved_choice() {
+    let s = scene_state();
+    let choose = |s: &AppState| {
+        reconcile(s, Diff::SetAssemblyChoice { scene_id: "s".into(), placement_id: "p1".into(), slot: "top".into(), variant: "shirt".into() }).unwrap().0
+    };
+    let s = choose(&s);
+    let before = s.clone();
+    let mut only_jacket = def("CC0-1.0");
+    only_jacket.slots.get_mut("top").unwrap().variants.remove("shirt");
+    assert!(upsert_def(&s, only_jacket.clone()).is_err(), "shirt is chosen by p1");
+    let mut lib = asset("CC0-1.0");
+    lib.assembly = Some(only_jacket);
+    assert!(reconcile(&s, Diff::ImportAsset { asset: lib }).is_err(), "the same rule for a library replacement");
+    assert_eq!(s, before);
+
+    let mut p: Placement = serde_json::from_value(json!({ "id": "p9", "assetId": "HERO", "assemblyChoices": { "top": "ghost" } })).unwrap();
+    assert!(reconcile(&s, Diff::AddPlacement { scene_id: "s".into(), placement: p.clone() }).is_err());
+    assert!(reconcile(&s, Diff::UpsertPlacement { scene_id: "s".into(), placement: p.clone() }).is_err());
+    p.assembly_choices.insert("top".into(), "shirt".into());
+    assert!(reconcile(&s, Diff::UpsertPlacement { scene_id: "s".into(), placement: p }).is_ok());
+}
+
+#[test]
+fn credits_sharing_a_url_are_all_named() {
+    let credit = |author: &str, license: &str| Attribution { author: author.into(), license: license.into(), source_url: "https://x/repo".into() };
+    let mut a = asset("CC0-1.0");
+    a.attribution = Some(credit("Ann", "CC0-1.0"));
+    let mut gar = def("CC-BY-4.0");
+    if let Some(Component::Skin { provenance, .. }) = gar.slots.get_mut("hair").unwrap().variants.get_mut("short") {
+        (provenance.author, provenance.source_url) = ("Bea".into(), "https://x/repo".into());
+    }
+    a.assembly = Some(gar);
+    let notice = attribution_notice(&[a.clone(), a]);
+    assert!(notice.contains("Ann, CC0-1.0") && notice.contains("Bea, CC-BY-4.0"), "{notice}");
+    assert_eq!(notice.matches("Ann").count(), 1, "an identical credit is listed once");
 }
 
 #[test]

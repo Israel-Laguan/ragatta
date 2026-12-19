@@ -23,7 +23,11 @@ pub struct SetLicenseAllowlistReq {
 
 impl Service {
     pub fn upsert_assembly(&self, asset_id: String, assembly: serde_json::Value) -> ApiResult {
-        let assembly: CharacterAssemblyDef = serde_json::from_value(assembly).map_err(|e| ApiError::bad(format!("assembly: {e}")))?;
+        let mut assembly: CharacterAssemblyDef = serde_json::from_value(assembly).map_err(|e| ApiError::bad(format!("assembly: {e}")))?;
+        // Admit each garment as a model before the assembly (and later an export) can point at it.
+        for uri in assembly.skin_uris_mut() {
+            ragatta_capture::ingest::inspect_gltf(std::path::Path::new(uri.as_str())).map_err(|e| ApiError::bad(format!("assembly garment `{uri}`: {e}")))?;
+        }
         self.dispatch_with(|_| Ok(Diff::UpsertAssembly { asset_id: asset_id.clone(), assembly: assembly.clone() }))?;
         Ok(json!({ "assetId": asset_id, "assembly": assembly }))
     }

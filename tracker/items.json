@@ -1863,7 +1863,8 @@
         "2026-12-17: Use crates/ragatta-runtime/tests/modular_skinning.rs rebind_skinned_mesh + IBM validation pattern.",
         "2026-12-17: Prefer clean Y-up T-pose rigs (HERO-TPOSE / MPFB2) over SUIT (-90 deg Rig parent hack).",
         "2026-12-17: Real CC0 Quaternius Cleric/Monk share 32/32 joints with 0.000000 IBM diff; require separate skin/hair/top/bottom material slots.",
-        "2026-12-19: Implemented on m6-characters. Core: CharacterAssemblyDef (skeleton, slots, variants, materials) on AssetDef.assembly; per-component provenance (author, sourceUrl, version, license) validated against SceneDoc.licenseAllowlist (default CC0-1.0, CC-BY-4.0; editable with set_license_allowlist); a failed upsert applies nothing. Placement.assemblyChoices holds each placement's own variants (set_assembly_choice); unchosen slots wear the first variant. Runtime: skin components are rebound onto the placement's joints after a per-joint name and inverse-bind-pose check (tolerance 1e-3), refused with 'missing base joint' or 'mismatch' and leaving the base untouched; node components toggle visibility; material variants feed the slot colours under the placement's overrides. Export copies garment files and adds component provenance to ATTRIBUTION.md; library files resolve relative garment paths. Tests: core/tests/assembly.rs, api/tests/assembly.rs, shared REST+stdio script common/assembly.rs, runtime unit tests and tests/assembly.rs on RiggedFigure (compatible garment keeps bounds and landmarks) and CesiumMan (refused). Not verified: a live MCP session in the app, and a garment with a rigid mesh inside its skeleton (dropped; use a socket). Assemblies are in-memory until exported or added to the library file."
+        "2026-12-19: Implemented on m6-characters. Core: CharacterAssemblyDef (skeleton, slots, variants, materials) on AssetDef.assembly; per-component provenance (author, sourceUrl, version, license) validated against SceneDoc.licenseAllowlist (default CC0-1.0, CC-BY-4.0; editable with set_license_allowlist); a failed upsert applies nothing. Placement.assemblyChoices holds each placement's own variants (set_assembly_choice); unchosen slots wear the first variant. Runtime: skin components are rebound onto the placement's joints after a per-joint name and inverse-bind-pose check (tolerance 1e-3), refused with 'missing base joint' or 'mismatch' and leaving the base untouched; node components toggle visibility; material variants feed the slot colours under the placement's overrides. Export copies garment files and adds component provenance to ATTRIBUTION.md; library files resolve relative garment paths. Tests: core/tests/assembly.rs, api/tests/assembly.rs, shared REST+stdio script common/assembly.rs, runtime unit tests and tests/assembly.rs on RiggedFigure (compatible garment keeps bounds and landmarks) and CesiumMan (refused). Not verified: a live MCP session in the app, and a garment with a rigid mesh inside its skeleton (dropped; use a socket). Assemblies are in-memory until exported or added to the library file.",
+        "2026-12-19: Correction to the persistence note above: assemblies are scene-local (SceneDoc.assemblyOverrides, saved with the session and exported into the bundle library); only a library-file entry is a shared default. Review fixes on PR #22: library assemblies are checked against the scene allowlist on load; replacing an assembly, or a placement's asset, cannot strand a saved choice; the allowlist cannot be set to a list the scene's own assemblies break; garment files must parse as glTF before upsert; credits are distinct by author, license and URL; assembly material textures are reported on export; garments no longer vouch for each other's joints."
       ],
       "created": "2026-12-16",
       "updated": "2026-12-19"
@@ -1891,6 +1892,30 @@
       ],
       "created": "2026-12-18",
       "updated": "2026-12-18"
+    },
+    {
+      "id": "T-071",
+      "type": "task",
+      "title": "Strict session open should check assembly garment files, not only base models",
+      "status": "backlog",
+      "milestone": null,
+      "notes": [
+        "From PR #22 review: a session whose selected garment file is missing passes the strict open checks, then fails at capture. Include assembly skin files used by the target scene in the dependency check."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "T-072",
+      "type": "task",
+      "title": "Session and bundle format boundary for assemblies (version-1 manifests)",
+      "status": "backlog",
+      "milestone": null,
+      "notes": [
+        "From PR #22 review: scenes with assemblyOverrides, licenseAllowlist or assemblyChoices, and libraries with assembly, are rejected by older readers (deny_unknown_fields). Decide a schema-version bump or a compatibility note for mixed-version use and rollback."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
     }
   ]
 }

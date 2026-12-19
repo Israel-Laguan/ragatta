@@ -342,6 +342,10 @@ fn retarget(p: &mut Placement, asset: Option<&ragatta_core::AssetDef>, scene: Op
         (p.pose_or_anim, p.anim_time_sec) = (None, None);
     }
     p.material_overrides.retain(|slot, _| a.material_slots.contains_key(slot));
+    // Assembly choices name slots of the old asset: keep them only if the new asset's assembly still offers every one.
+    if scene.is_none_or(|s| ragatta_core::assembly::validate_choices(s, a, &p.assembly_choices).is_err()) {
+        p.assembly_choices.clear();
+    }
 }
 
 fn edit_light(ui: &mut egui::Ui, l: &mut LightDef) {

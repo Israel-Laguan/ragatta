@@ -49,6 +49,10 @@ impl Service {
                 let mut portable = asset.clone();
                 // The scene's assembly wins; the bundle's library carries it, so the scene file drops its copy below.
                 portable.assembly = scene.assembly(asset).cloned();
+                let variant_textures = portable.assembly.iter().flat_map(|a| a.materials.iter()).flat_map(|(slot, v)| v.values().map(move |path| (slot, path)));
+                for (slot, path) in variant_textures.filter(|(_, path)| !path.starts_with('#')) {
+                    unresolved.push(json!({"assetId": asset.id, "slot": slot, "reason": "externalMaterialTexture", "path": path}));
+                }
                 for (slot, path) in asset.material_slots.iter().filter(|(_, value)| !value.starts_with('#')) {
                     unresolved.push(json!({
                         "assetId": asset.id,

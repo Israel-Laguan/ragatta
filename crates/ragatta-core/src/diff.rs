@@ -349,11 +349,16 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
             crate::pose::validate_import(&s, &asset)?;
             // The projection reads every `#` value as a colour and fails on a bad one.
             asset.material_slots.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
+            // Provenance must be complete; the licence policy belongs to the scene and is checked when one uses the assembly.
+            let replaces_assembly = asset.assembly.is_some() || s.library.get(&asset.id).is_some_and(|old| old.assembly.is_some());
             if let Some(a) = &asset.assembly {
-                a.validate(&crate::assembly::allowlist(s.active_scene()))?;
+                a.validate(None)?;
             }
             let fx = vec![SideEffect::LoadAsset { asset_id: asset.id.clone() }];
             s.library.insert(asset.id.clone(), asset);
+            if replaces_assembly {
+                crate::assembly::validate_all_choices(&s)?;
+            }
             fx
         }
         Diff::UpsertPose { asset_id, pose } => crate::pose::upsert(&mut s, asset_id, pose)?,
@@ -407,6 +412,7 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
             crate::pose::validate_variation(placement.pose_variation.as_ref())?;
             placement.material_overrides.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
             let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::UnknownScene(scene_id))?;
+            crate::assembly::validate_choices(scene, &s.library[&placement.asset_id], &placement.assembly_choices)?;
             if placement.group.as_ref().is_some_and(|g| !scene.groups.contains_key(g)) {
                 return Err(ReconcileError::UnknownGroup(placement.group.unwrap_or_default()));
             }
@@ -430,6 +436,8 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
             crate::pose::validate_variation(placement.pose_variation.as_ref())?;
             placement.material_overrides.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
             let fx = vec![SideEffect::LoadAsset { asset_id: placement.asset_id.clone() }, SideEffect::SyncPlacement { placement_id: placement.id.clone() }];
+            let known = s.scenes.get(&scene_id).ok_or_else(|| ReconcileError::UnknownScene(scene_id.clone()))?;
+            crate::assembly::validate_choices(known, &s.library[&placement.asset_id], &placement.assembly_choices)?;
             let scene = scene_mut(&mut s, &scene_id)?;
             if placement.group.as_ref().is_some_and(|g| !scene.groups.contains_key(g)) {
                 return Err(ReconcileError::UnknownGroup(placement.group.unwrap_or_default()));
@@ -479,9 +487,11 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
             if !s.library.contains_key(&asset_id) {
                 return Err(ReconcileError::UnknownAsset(asset_id));
             }
-            assembly.validate(&crate::assembly::allowlist(s.active_scene()))?;
+            assembly.validate(Some(&crate::assembly::allowlist(s.active_scene())))?;
             let scene_id = s.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;
             s.scenes.get_mut(&scene_id).ok_or(ReconcileError::NoActiveScene)?.assembly_overrides.insert(asset_id, assembly);
+            // Placements keep only choices the new definition still offers.
+            crate::assembly::validate_all_choices(&s)?;
             vec![SideEffect::RebuildProjection]
         }
         Diff::SetAssemblyChoice { scene_id, placement_id, slot, variant } => {
@@ -496,7 +506,10 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
             if licenses.iter().any(|l| l.trim().is_empty()) {
                 return Err(ReconcileError::Invalid("license allowlist: empty entry".into()));
             }
-            s.scenes.get_mut(&scene_id).ok_or(ReconcileError::UnknownScene(scene_id))?.license_allowlist = Some(licenses);
+            let scene = s.scenes.get_mut(&scene_id).ok_or_else(|| ReconcileError::UnknownScene(scene_id.clone()))?;
+            scene.license_allowlist = Some(licenses);
+            // A list the scene's own assemblies break would save a scene that cannot reopen.
+            crate::assembly::validate_scene(&s.scenes[&scene_id], &s.library)?;
             vec![]
         }
         Diff::SetMaterialOverride { scene_id, placement_id, slot, value } => {
