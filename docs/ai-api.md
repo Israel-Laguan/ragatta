@@ -220,7 +220,7 @@ A sprite is an ordinary placement: undo, groups, cut `visible` overrides and soc
 { "tool": "set_cut_override", "args": { "id": "shot_3", "placement_id": "fx_1", "visible": true } }
 ```
 
-A socket places a sprite on the joint, and the camera still sets its orientation. The live viewport turns sprites toward the scene's active camera, not the orbit view.
+A socket places a sprite on the joint, and the camera still sets its orientation. Captures face the capture camera. The live viewport turns sprites to the orbit view every frame.
 
 B-021: a `#RRGGBB` value on a glTF material slot that has a texture **replaces** the texture with that flat colour. It does not tint the texture. A file path sets the texture on a white base. Slots you do not edit keep their original materials.
 

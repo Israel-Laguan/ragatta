@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 use ragatta_bus::DiffBus;
 use ragatta_core::{AppState, Diff};
-use ragatta_runtime::live::{Resident, apply_ready_gltfs, project};
+use ragatta_runtime::live::{Resident, apply_ready_gltfs, face_sprites, project};
 use std::path::Path;
 
 /// Frames the loader stays up after the projection finishes, while Bevy compiles the new meshes' pipelines (they pop in otherwise).
@@ -125,6 +125,8 @@ pub fn sync(world: &mut World) {
                 live.error.get_or_insert_with(|| format!("some glTF placements were not ready after {} s (missing sourceNode?)", READY_TIMEOUT.as_secs()));
             }
         }
+        // T-066: sprites follow the orbit view between projections (cheap: only sprites the camera turned are touched).
+        face_sprites(world, &live.state.active_camera);
         // Done (or failed): every placement is posed and materialised; the loader goes after the settle frames.
         let waiting = live.dirty || (live.pending && !live.timed_out);
         if waiting {
