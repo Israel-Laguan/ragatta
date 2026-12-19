@@ -87,6 +87,8 @@ impl Service {
             anchor: r.frame.is_none().then(|| r.anchor.clone()).flatten(),
             frame: r.frame,
             overlay: false,
+            overlay_placements: None,
+            overlay_kinds: None,
             photo: Default::default(),
         };
         let (mut state, frame_no) = still.evaluate(&live)?;
@@ -236,15 +238,32 @@ fn fit_ratio(report: &[Value], targets: &[FrameTarget], margin: f32) -> f32 {
 
 fn diagnostics(report: &[Value], targets: &[FrameTarget], margin: f32, eye_source: Option<&str>, rounds: usize) -> Value {
     let m = margin as f64;
+    let r4 = |v: f64| (v * 10_000.0).round() / 10_000.0;
     let mut residuals = vec![];
     let mut margin_violations = vec![];
+    let mut achievable_margins = vec![];
+    let mut conflicts = vec![];
     let mut head = serde_json::Map::new();
+    let mut max_err = 0.0_f64;
     for t in targets {
         let Some(rec) = report.iter().find(|p| p["id"] == t.placement_id.as_str()) else { continue };
         let seen = t.landmark.as_deref().map_or_else(|| rec["screen"].clone(), |name| rec["landmarks"][name]["screen"].clone());
         let err = seen.as_array().map(|s| (s[0].as_f64().unwrap_or(0.0) - t.screen_u as f64).hypot(s[1].as_f64().unwrap_or(0.0) - t.screen_v as f64));
+        if let Some(e) = err {
+            max_err = max_err.max(e);
+        }
         residuals.push(json!({"placementId":t.placement_id,"want":[t.screen_u,t.screen_v],"screen":seen,"error":err,"torsoHeightFraction":rec["torsoHeightFraction"],"wantTorsoHeightFraction":t.torso_height_frac}));
+        // Compare against margins in f32, matching the request fields and avoiding a false
+        // outside result from promoting separately rounded f32 values to f64.
+        if t.screen_u < margin || t.screen_u > 1.0_f32 - margin || t.screen_v < margin || t.screen_v > 1.0_f32 - margin {
+            conflicts.push(json!({"reason":"targetInsideMargin","placementId":t.placement_id,"want":[t.screen_u,t.screen_v],"margin":margin}));
+        }
         let b = &rec["bounds"];
+        if let (Some(l), Some(tp), Some(r), Some(bt)) = (b["left"].as_f64(), b["top"].as_f64(), b["right"].as_f64(), b["bottom"].as_f64()) {
+            let (rm, bm) = (1.0 - r, 1.0 - bt);
+            let min_m = l.min(tp).min(rm).min(bm);
+            achievable_margins.push(json!({"placementId":t.placement_id,"left":r4(l),"top":r4(tp),"right":r4(rm),"bottom":r4(bm),"minMargin":r4(min_m)}));
+        }
         let edges: Vec<&str> = [
             ("left", b["left"].as_f64().is_some_and(|v| v < m)),
             ("top", b["top"].as_f64().is_some_and(|v| v < m)),
@@ -265,5 +284,11 @@ fn diagnostics(report: &[Value], targets: &[FrameTarget], margin: f32, eye_sourc
         };
         head.insert(t.placement_id.clone(), json!(clearance));
     }
-    json!({"eyeSource":eye_source,"residuals":residuals,"marginViolations":margin_violations,"headClearance":head,"rounds":rounds})
+    if targets.iter().any(|t| t.torso_height_frac.is_some()) && !margin_violations.is_empty() {
+        conflicts.push(json!({"reason":"torsoScaleLocksDistance","marginViolations":margin_violations.len()}));
+    }
+    if targets.len() >= 2 && max_err > 0.05 {
+        conflicts.push(json!({"reason":"multiTargetSpreadConflict","maxResidual":r4(max_err)}));
+    }
+    json!({"eyeSource":eye_source,"residuals":residuals,"marginViolations":margin_violations,"achievableMargins":achievable_margins,"conflicts":conflicts,"headClearance":head,"rounds":rounds})
 }

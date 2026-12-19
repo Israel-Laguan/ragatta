@@ -615,3 +615,43 @@ fn set_cut_override_sets_clears_and_undoes() {
     let (undone, _) = h.apply(&s2, Diff::Undo).unwrap();
     assert_eq!(at(&undone, CutAnchorMode::Start), at(&s1, CutAnchorMode::Start));
 }
+
+/// T-089: morph target weights validate, stay omitted on the wire when empty, override at cut anchors, and interpolate across cuts.
+#[test]
+fn morph_weights_validate_override_and_interpolate_across_cuts() {
+    let (s, cut) = moving_cut();
+    let sid = s.active_scene_id.clone().unwrap();
+    let base_json = serde_json::to_value(&s.scenes[&sid].placements["pl_subject"]).unwrap();
+    assert!(base_json.get("morphWeights").is_none(), "empty morphWeights stays omitted on the wire");
+
+    // Reject empty target names and non-finite weights.
+    let bad_name = Diff::SetMorphWeights { scene_id: sid.clone(), placement_id: "pl_subject".into(), weights: [(" ".into(), 0.5)].into() };
+    assert!(matches!(reconcile(&s, bad_name), Err(ReconcileError::Invalid(_))));
+    let bad_val = Diff::SetMorphWeights { scene_id: sid.clone(), placement_id: "pl_subject".into(), weights: [("fullness".into(), f32::NAN)].into() };
+    assert!(matches!(reconcile(&s, bad_val), Err(ReconcileError::Invalid(_))));
+
+    let (s1, fx) = reconcile(
+        &s,
+        Diff::SetMorphWeights { scene_id: sid.clone(), placement_id: "pl_subject".into(), weights: [("fullness".into(), 0.2), ("smile".into(), 1.0)].into() },
+    )
+    .unwrap();
+    assert_eq!(fx, vec![SideEffect::SyncPlacement { placement_id: "pl_subject".into() }]);
+    assert_eq!(s1.scenes[&sid].placements["pl_subject"].morph_weights["fullness"], 0.2);
+
+    // Override at the end anchor: fullness ramps 0.2 -> 0.8 and smile fades 1.0 -> 0.0 (absent from end override).
+    let ovr = PlacementOverride { morph_weights: Some([("fullness".into(), 0.8)].into()), ..Default::default() };
+    let (s2, _) =
+        reconcile(&s1, Diff::SetCutOverride { cut_id: cut.clone(), anchor: CutAnchorMode::End, placement_id: "pl_subject".into(), ovr: Some(ovr) }).unwrap();
+
+    // Active cut at Start uses base (0.2, 1.0); at End uses override (0.8 only).
+    let (at_end, _) = reconcile(&s2, Diff::SwitchCut { cut_id: cut.clone(), anchor: CutAnchorMode::End, hard_cut: true }).unwrap();
+    let eff = at_end.effective_placements();
+    let sub = eff.iter().find(|p| p.id == "pl_subject").unwrap();
+    assert_eq!(sub.morph_weights, [("fullness".into(), 0.8)].into());
+
+    // `moving_cut` has durationFrames = 5 (frames 0..=4), so frame 2 is exact midpoint t = 0.5.
+    let mid = state_at(&s2, &cut, 2).unwrap();
+    let mw = &mid.scenes[&sid].placements["pl_subject"].morph_weights;
+    assert!((mw["fullness"] - 0.5).abs() < 1e-6, "{mw:?}");
+    assert!((mw["smile"] - 0.5).abs() < 1e-6, "{mw:?}");
+}

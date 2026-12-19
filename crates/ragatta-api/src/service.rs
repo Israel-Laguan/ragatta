@@ -185,6 +185,9 @@ pub struct AddPlacementReq {
     pub pose_or_anim: Option<String>,
     #[serde(default)]
     pub material_overrides: BTreeMap<String, String>,
+    /// Morph target weights `{ name: weight }` applied to base and rebound garment meshes.
+    #[serde(default)]
+    pub morph_weights: BTreeMap<String, f32>,
     /// Seeded joint offsets layered on the pose or clip: `{ seed, maxDeg, joints }` (degrees, canonical bone names).
     pub pose_variation: Option<PoseVariation>,
 }
@@ -203,6 +206,8 @@ pub struct UpdatePlacementReq {
     pub visible: Option<bool>,
     #[serde(default)]
     pub material_overrides: BTreeMap<String, String>,
+    /// Replace the placement's morph target weights `{ name: weight }`; `{}` clears them. Omitted: unchanged.
+    pub morph_weights: Option<BTreeMap<String, f32>>,
     /// Set the seeded pose variation `{ seed, maxDeg, joints }`, or `null` to clear it. Omitted: unchanged.
     #[serde(default, deserialize_with = "present")]
     pub pose_variation: Option<Option<PoseVariation>>,
@@ -269,6 +274,9 @@ fn placement_patch_diffs(state: &AppState, scene_id: &str, id: &str, r: UpdatePl
     }
     for (slot, value) in r.material_overrides {
         diffs.push(Diff::SetMaterialOverride { scene_id: scene_id.to_owned(), placement_id: id.to_owned(), slot, value });
+    }
+    if let Some(weights) = r.morph_weights {
+        diffs.push(Diff::SetMorphWeights { scene_id: scene_id.to_owned(), placement_id: id.to_owned(), weights });
     }
     Ok(diffs)
 }
@@ -415,7 +423,10 @@ impl Service {
     }
 
     /// Applies a Diff while the caller holds the transition lock.
-    fn dispatch_locked(&self, diff: Diff) -> Result<Vec<SideEffect>, ApiError> {
+    fn dispatch_locked(&self, mut diff: Diff) -> Result<Vec<SideEffect>, ApiError> {
+        if let Diff::ImportAsset { asset } = &mut diff {
+            hydrate_asset_nodes(asset);
+        }
         Ok(self.bus.dispatch(diff, &self.snapshot())?)
     }
 
@@ -448,7 +459,7 @@ impl Service {
             (Some(id), None) => {
                 let state = self.bus.state();
                 let asset = state.library.get(&id).ok_or_else(|| ApiError::new(404, "notFound", format!("no asset `{id}`")))?;
-                let inspection = if asset.nodes.is_empty() && asset.bounds.is_none() {
+                let mut inspection = if asset.nodes.is_empty() && asset.bounds.is_none() {
                     if asset.source_uri.starts_with("builtin:") {
                         return Err(ApiError::bad("built-in assets have no glTF metadata"));
                     }
@@ -459,9 +470,15 @@ impl Service {
                         bounds: asset.bounds.clone(),
                         clips: asset.clips.clone(),
                         clip_durations_sec: asset.clip_durations_sec.clone(),
+                        morph_targets: asset.morph_targets.clone(),
                         forward_axis: asset.forward_axis,
                     }
                 };
+                // Morph metadata was added after node metadata; older library entries may have nodes
+                // populated while still missing the morph target names.
+                if inspection.morph_targets.is_empty() && !asset.source_uri.starts_with("builtin:") {
+                    inspection.morph_targets = ingest::inspect_gltf(Path::new(&asset.source_uri)).map_err(|e| ApiError::bad(e.to_string()))?.morph_targets;
+                }
                 (inspection, asset.attribution.clone(), Some(id), asset.source_node.clone(), Some(asset.unit_scale))
             }
             (None, Some(path)) => (ingest::inspect_gltf(Path::new(&path)).map_err(|e| ApiError::bad(e.to_string()))?, None, None, None, None),
@@ -474,6 +491,12 @@ impl Service {
         let height = bounds.as_ref().map(|b| b.max[1] - b.min[1]);
         let height_m = height.zip(unit_scale).map(|(h, scale)| h * scale);
         let bounds_known = bounds.is_some();
+        let bind_pose_warning = bounds.as_ref().and_then(|b| {
+            let dx = b.max[0] - b.min[0];
+            let dy = b.max[1] - b.min[1];
+            let dz = b.max[2] - b.min[2];
+            (!inspection.clips.is_empty() && dy > 0.0 && dy < 0.5 * dx.max(dz)).then_some("bindPoseAppearsHorizontal")
+        });
         let forward_axis_known = inspection.forward_axis.is_some();
         let selectable_nodes: Vec<_> = inspection.nodes.iter().filter(|node| node.selectable).map(|node| &node.name).collect();
         let clips_without_duration: Vec<_> = inspection.clips.iter().filter(|name| !inspection.clip_durations_sec.contains_key(*name)).collect();
@@ -482,6 +505,7 @@ impl Service {
             "nodes": inspection.nodes,
             "selectableNodes": selectable_nodes,
             "bounds": bounds,
+            "boundsPose": "bindPose",
             "height": height,
             "heightMeters": height_m,
             "unitScale": unit_scale,
@@ -493,11 +517,18 @@ impl Service {
             "clips": inspection.clips,
             "clipDurationsSec": inspection.clip_durations_sec,
             "clipsWithoutDuration": clips_without_duration,
+            "morphTargets": inspection.morph_targets,
             "attribution": attribution
         });
+        if let Some(warning) = bind_pose_warning {
+            report["bindPoseWarning"] = json!(warning);
+        }
         if let Some(target) = r.target_height_m {
             let scale = height.filter(|h| *h > 0.0).map(|h| target / h).filter(|s| s.is_finite() && *s > 0.0);
+            let placement_scale = scale.zip(unit_scale).filter(|(_, u)| *u > 0.0).map(|(s, u)| s / u);
             report["recommendedUnitScale"] = json!(scale);
+            report["recommendedScaleTarget"] = json!("assetUnitScale");
+            report["recommendedPlacementScale"] = json!(placement_scale);
         }
         Ok(report)
     }
@@ -671,6 +702,7 @@ impl Service {
             visible: true,
             material_overrides: r.material_overrides,
             assembly_choices: Default::default(),
+            morph_weights: r.morph_weights,
             active_tags: vec![],
             group: None,
             pose_variation: r.pose_variation,
@@ -892,5 +924,23 @@ impl Service {
             "vram_total_mb": s.vram_total_mb,
             "pressure_level": s.pressure_level,
         }))
+    }
+}
+
+fn hydrate_asset_nodes(asset: &mut AssetDef) {
+    if !asset.nodes.is_empty() || asset.source_uri.starts_with("builtin:") {
+        return;
+    }
+    let path = Path::new(&asset.source_uri);
+    if path.is_file()
+        && let Ok(inspection) = ingest::inspect_gltf(path)
+    {
+        asset.nodes = inspection.nodes;
+        if asset.bounds.is_none() {
+            asset.bounds = inspection.bounds;
+        }
+        if asset.morph_targets.is_empty() {
+            asset.morph_targets = inspection.morph_targets;
+        }
     }
 }

@@ -105,10 +105,57 @@ pub(super) fn mesh_top(world: &World, root: Entity) -> Option<[f32; 3]> {
         |b: &Aabb, i: u32| b.center + b.half_extents * Vec3A::new([-1.0, 1.0][i as usize & 1], [-1.0, 1.0][i as usize >> 1 & 1], [-1.0, 1.0][i as usize >> 2]);
     descendants(world, root)
         .into_iter()
+        .filter(|&e| world.get::<bevy::camera::visibility::InheritedVisibility>(e).is_none_or(|v| v.get()))
         .filter_map(|e| Some((world.get::<Aabb>(e)?, world.get::<GlobalTransform>(e)?)))
         .flat_map(|(b, g)| (0..8).map(move |i| g.transform_point(corner(b, i).into())))
         .max_by(|a, b| a.y.total_cmp(&b.y))
         .map(|p| p.to_array())
+}
+
+/// Evaluates the highest world-space vertex weighted to `head` across skinned meshes under `root`.
+pub(super) fn skinned_head_top(world: &World, root: Entity, head: Entity) -> Option<[f32; 3]> {
+    use bevy::mesh::VertexAttributeValues;
+    use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
+
+    let meshes = world.get_resource::<Assets<Mesh>>()?;
+    let ibps = world.get_resource::<Assets<SkinnedMeshInverseBindposes>>()?;
+    let mut best: Option<Vec3> = None;
+
+    for e in descendants(world, root) {
+        let (Some(mesh3d), Some(skin)) = (world.get::<Mesh3d>(e), world.get::<SkinnedMesh>(e)) else { continue };
+        let Some(head_idx) = skin.joints.iter().position(|&j| j == head) else { continue };
+        let Some(mesh) = meshes.get(&mesh3d.0) else { continue };
+        let Some(inv) = ibps.get(&skin.inverse_bindposes) else { continue };
+        let (Some(VertexAttributeValues::Float32x3(pos)), Some(VertexAttributeValues::Uint16x4(j_idx)), Some(VertexAttributeValues::Float32x4(j_wt))) =
+            (mesh.attribute(Mesh::ATTRIBUTE_POSITION), mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX), mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT))
+        else {
+            continue;
+        };
+        let mats: Vec<Mat4> = skin
+            .joints
+            .iter()
+            .zip(inv.iter())
+            .map(|(&je, ibp)| world.get::<GlobalTransform>(je).map_or(Mat4::IDENTITY, GlobalTransform::to_matrix) * *ibp)
+            .collect();
+        for ((p, ji), jw) in pos.iter().zip(j_idx).zip(j_wt) {
+            if !(0..4).any(|k| ji[k] as usize == head_idx && jw[k] >= 0.25) {
+                continue;
+            }
+            let v = Vec3::from(*p);
+            let mut out = Vec3::ZERO;
+            for k in 0..4 {
+                if jw[k] > 0.0
+                    && let Some(m) = mats.get(ji[k] as usize)
+                {
+                    out += m.transform_point3(v) * jw[k];
+                }
+            }
+            if best.is_none_or(|b| out.y > b.y) {
+                best = Some(out);
+            }
+        }
+    }
+    best.map(|v| v.to_array())
 }
 
 pub(super) fn mask_color(id: &str) -> Color {

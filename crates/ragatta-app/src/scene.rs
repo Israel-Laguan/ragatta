@@ -170,6 +170,10 @@ impl ScenePanel {
     }
 
     pub fn inspector_ui(&mut self, ui: &mut egui::Ui, live: &mut LiveScene) {
+        self.inspector_ui_with_snap(ui, live, None);
+    }
+
+    pub fn inspector_ui_with_snap(&mut self, ui: &mut egui::Ui, live: &mut LiveScene, grid_snap_m: Option<f32>) {
         self.prune_selection(live);
         if self.selection.len() > 1 {
             return self.multi_inspector_ui(ui, live);
@@ -206,7 +210,7 @@ impl ScenePanel {
             });
             let (library, scene) = (&live.state.library, live.state.active_scene());
             egui::ScrollArea::vertical().show(ui, |ui| match self.draft.as_mut() {
-                Some(Draft::Placement(p)) => edit_placement(ui, p, library, scene),
+                Some(Draft::Placement(p)) => edit_placement(ui, p, library, scene, grid_snap_m),
                 Some(Draft::Light(l)) => edit_light(ui, l),
                 Some(Draft::Group(g)) => edit_group(ui, g),
                 None => {}
@@ -242,7 +246,13 @@ fn edit_group(ui: &mut egui::Ui, g: &mut GroupDef) {
     ui.weak("Members keep their own transform, relative to the group.");
 }
 
-fn edit_placement(ui: &mut egui::Ui, p: &mut Placement, library: &std::collections::BTreeMap<String, ragatta_core::AssetDef>, scene: Option<&SceneDoc>) {
+fn edit_placement(
+    ui: &mut egui::Ui,
+    p: &mut Placement,
+    library: &std::collections::BTreeMap<String, ragatta_core::AssetDef>,
+    scene: Option<&SceneDoc>,
+    grid_snap_m: Option<f32>,
+) {
     egui::Grid::new("placement").num_columns(2).show(ui, |ui| {
         ui.label("Name");
         ui.text_edit_singleline(&mut p.name);
@@ -263,7 +273,14 @@ fn edit_placement(ui: &mut egui::Ui, p: &mut Placement, library: &std::collectio
         }
         ui.end_row();
         ui.label("Position (m)");
-        vec3(ui, &mut p.transform.pos, 0.01);
+        ui.horizontal(|ui| {
+            vec3(ui, &mut p.transform.pos, 0.01);
+            if let Some(step) = grid_snap_m.filter(|step| step.is_finite() && *step > 0.0)
+                && ui.small_button("Snap").on_hover_text(format!("Snap X/Z to {step} m")).clicked()
+            {
+                p.transform.pos = crate::prefs::snap_position(p.transform.pos, step);
+            }
+        });
         ui.end_row();
         // Stored as Euler XYZ radians; edited in degrees.
         ui.label("Rotation (°)");

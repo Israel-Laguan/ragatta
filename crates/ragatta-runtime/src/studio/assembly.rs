@@ -2,9 +2,10 @@
 //! glTF whose visibility is toggled; a `skin` component is a second skinned glTF whose meshes are rebound onto the placement's
 //! live joints. A rebind is refused when a joint is missing or its inverse bind pose differs, and then changes nothing.
 
-use super::gltf_apply::restyle;
+use super::gltf_apply::{apply_morph_weights, restyle};
 use super::util::{SlotValue, descendants};
 use super::*;
+use bevy::mesh::morph::{MeshMorphWeights, MorphWeights};
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use ragatta_core::AssetDef;
 use ragatta_core::assembly::{CharacterAssemblyDef, Component as Part};
@@ -31,6 +32,7 @@ pub(super) struct Garment {
     base: Entity,
     colors: BTreeMap<String, SlotValue>,
     mask: Option<Color>,
+    morph_weights: BTreeMap<String, f32>,
 }
 
 /// Worn components of `a`'s assembly for `p`. `load` starts loading a skin's file and returns its handle.
@@ -86,14 +88,26 @@ pub(super) fn toggle_nodes(world: &mut World, all: &[Entity], plan: &Plan) {
 }
 
 /// Spawn the garment scenes under `root` once its own joints are final.
-pub(super) fn spawn_garments(world: &mut World, root: Entity, plan: &Plan, colors: &BTreeMap<String, SlotValue>, mask: Option<Color>) {
+pub(super) fn spawn_garments(
+    world: &mut World,
+    root: Entity,
+    plan: &Plan,
+    colors: &BTreeMap<String, SlotValue>,
+    mask: Option<Color>,
+    morph_weights: &BTreeMap<String, f32>,
+) {
     // A retry after the base scene respawned must replace the earlier garments, not stack on them.
     let old: Vec<Entity> = world.get::<Children>(root).into_iter().flat_map(|c| c.iter()).filter(|&e| world.get::<GarmentRoot>(e).is_some()).collect();
     for e in old {
         world.entity_mut(e).despawn();
     }
     for (_, handle) in &plan.skins {
-        world.spawn((WorldAssetRoot(handle.clone().typed()), GarmentRoot, Garment { base: root, colors: colors.clone(), mask }, ChildOf(root)));
+        world.spawn((
+            WorldAssetRoot(handle.clone().typed()),
+            GarmentRoot,
+            Garment { base: root, colors: colors.clone(), mask, morph_weights: morph_weights.clone() },
+            ChildOf(root),
+        ));
     }
 }
 
@@ -151,7 +165,7 @@ pub(super) fn apply_garments(world: &mut World) -> (bool, Option<RuntimeError>) 
             waiting = true;
             continue;
         }
-        let Garment { base, colors, mask } = world.entity_mut(root).take::<Garment>().expect("queried");
+        let Garment { base, colors, mask, morph_weights } = world.entity_mut(root).take::<Garment>().expect("queried");
         // The base rig alone: no garment subtree, rebound or not, can vouch for another garment's joints.
         let garment_roots: Vec<Entity> = world.query_filtered::<Entity, With<GarmentRoot>>().iter(world).collect();
         let garments: HashSet<Entity> = garment_roots.into_iter().flat_map(|g| descendants(world, g)).collect();
@@ -162,9 +176,17 @@ pub(super) fn apply_garments(world: &mut World) -> (bool, Option<RuntimeError>) 
             if meshes.is_empty() { Err("garment has no skinned mesh".to_string()) } else { meshes.iter().try_for_each(|&m| rebind(world, &base_joints, m)) };
         match result {
             Ok(()) => {
-                // Keep the skinned meshes under the garment root; drop its own (now unused) skeleton so joint names stay unique.
-                // shortcut: a rigid mesh inside the garment's skeleton is dropped with it; use a socket for those.
+                // Sync shared morph targets onto the garment before dropping its own parent nodes, then materialize any
+                // `MeshMorphWeights::Reference` into `Value` so despawning the parent node does not orphan the garment's weights.
+                apply_morph_weights(world, &all, &morph_weights);
                 for &m in &meshes {
+                    let resolved = match world.get::<MeshMorphWeights>(m) {
+                        Some(MeshMorphWeights::Reference(holder)) => world.get::<MorphWeights>(*holder).map(|mw| mw.weights().to_vec()),
+                        _ => None,
+                    };
+                    if let Some(weights) = resolved {
+                        world.entity_mut(m).insert(MeshMorphWeights::Value { weights });
+                    }
                     world.entity_mut(m).insert(ChildOf(root));
                 }
                 for e in all.iter().copied().filter(|e| *e != root && !meshes.contains(e)) {
@@ -313,7 +335,7 @@ mod tests {
         let base = world.spawn_empty().id();
         rig_under(&mut world, base, &["pelvis"], &[Mat4::IDENTITY]);
         let garment = |world: &mut World, names: &[&str]| {
-            let root = world.spawn((GarmentRoot, Garment { base, colors: BTreeMap::new(), mask: None }, ChildOf(base))).id();
+            let root = world.spawn((GarmentRoot, Garment { base, colors: BTreeMap::new(), mask: None, morph_weights: BTreeMap::new() }, ChildOf(base))).id();
             rig_under(world, root, names, &vec![Mat4::IDENTITY; names.len()]);
             root
         };
@@ -323,5 +345,41 @@ mod tests {
         assert!(!waiting);
         assert!(matches!(error, Some(RuntimeError::Asset(m)) if m.contains("missing base joint `tail`")));
         assert!(world.get_entity(a).is_err() && world.get_entity(b).is_err(), "both failed garments are removed");
+    }
+
+    #[test]
+    fn rebound_garment_keeps_and_syncs_morph_weights_after_parent_node_is_despawned() {
+        let mut world = World::new();
+        world.init_resource::<Assets<SkinnedMeshInverseBindposes>>();
+        let mut mesh = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+        mesh.set_morph_target_names(vec!["body_fullness".into(), "muscularity".into()]);
+        let mut meshes = Assets::<Mesh>::default();
+        let mesh_h = meshes.add(mesh);
+        world.insert_resource(meshes);
+
+        let base = world.spawn_empty().id();
+        rig_under(&mut world, base, &["pelvis"], &[Mat4::IDENTITY]);
+
+        let garment_root = world
+            .spawn((
+                GarmentRoot,
+                Garment { base, colors: BTreeMap::new(), mask: None, morph_weights: BTreeMap::from([("body_fullness".into(), 0.65)]) },
+                ChildOf(base),
+            ))
+            .id();
+        let joint = world.spawn((Name::new("pelvis"), Transform::default(), ChildOf(garment_root))).id();
+        let holder = world.spawn((MorphWeights::new(vec![0.0, 0.25], Some(mesh_h.clone())).unwrap(), ChildOf(garment_root))).id();
+        let ibm_h = world.resource_mut::<Assets<SkinnedMeshInverseBindposes>>().add(SkinnedMeshInverseBindposes::from(vec![Mat4::IDENTITY]));
+        let prim = world
+            .spawn((Mesh3d(mesh_h), SkinnedMesh { inverse_bindposes: ibm_h, joints: vec![joint] }, MeshMorphWeights::Reference(holder), ChildOf(holder)))
+            .id();
+
+        let (waiting, error) = apply_garments(&mut world);
+        assert!(!waiting && error.is_none());
+        assert!(world.get_entity(holder).is_err(), "unused garment parent node is despawned");
+        let MeshMorphWeights::Value { weights } = world.get::<MeshMorphWeights>(prim).expect("materialized weights") else {
+            panic!("expected MeshMorphWeights::Value");
+        };
+        assert_eq!(weights.as_slice(), &[0.65, 0.25], "placement weight synced and default non-overridden weight preserved");
     }
 }

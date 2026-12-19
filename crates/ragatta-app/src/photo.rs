@@ -50,6 +50,7 @@ pub struct PhotoPanel {
     sequence_cut: String,
     running: Option<Running>,
     status: String,
+    bookmarks: crate::bookmarks::CameraBookmarks,
 }
 
 impl Drop for PhotoPanel {
@@ -180,6 +181,12 @@ impl PhotoPanel {
                 ui.separator();
                 if ui.add_enabled(!scene.cuts.is_empty(), egui::Button::new("Contact sheet")).on_hover_text("start and end of every cut").clicked() {
                     self.submit(scene.fps, out.sheet(&live.state, &scene.cuts));
+                }
+                let cam = live.state.active_camera.clone();
+                for diff in self.bookmarks.ui(ui, &live.state, &cam) {
+                    if let Err(e) = live.dispatch(diff) {
+                        self.status = format!("Error: {e}");
+                    }
                 }
             });
         });

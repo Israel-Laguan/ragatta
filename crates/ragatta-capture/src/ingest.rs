@@ -25,6 +25,7 @@ pub struct GltfInspection {
     pub bounds: Option<Bounds3>,
     pub clips: Vec<String>,
     pub clip_durations_sec: BTreeMap<String, f32>,
+    pub morph_targets: Vec<String>,
     pub forward_axis: Option<[f32; 3]>,
 }
 
@@ -127,6 +128,7 @@ pub fn asset_from_gltf_selecting(path: &Path, blobs: &BlobStore, source_node: Op
         bone_map: BTreeMap::new(),
         reset_to_bind_pose: false,
         clips,
+        morph_targets: inspection.morph_targets,
         bone_tags: vec![],
         attribution: None,
         assembly: None,
@@ -208,6 +210,8 @@ fn inspect_document(doc: &gltf::Gltf, clip_names: &[String]) -> GltfInspection {
 
     let mut global_bounds = None;
     let mut global_bounds_complete = true;
+    let mut scene_mesh_indices = Vec::new();
+    let mut seen_meshes = std::collections::HashSet::new();
     if let Some(scene) = doc.scenes().next() {
         let mut order = Vec::new();
         let mut stack: Vec<_> = scene.nodes().map(|n| (n, identity4(), None)).collect();
@@ -230,6 +234,9 @@ fn inspect_document(doc: &gltf::Gltf, clip_names: &[String]) -> GltfInspection {
             let transform = mul4(parent_transform, node.transform().matrix());
             order.push(index);
             if let Some(mesh) = node.mesh() {
+                if seen_meshes.insert(mesh.index()) {
+                    scene_mesh_indices.push(mesh.index());
+                }
                 for primitive in mesh.primitives() {
                     if let Some(position) = primitive.get(&gltf::Semantic::Positions) {
                         match (position.min(), position.max()) {
@@ -310,13 +317,46 @@ fn inspect_document(doc: &gltf::Gltf, clip_names: &[String]) -> GltfInspection {
             clip_durations_sec.insert(name, duration);
         }
     }
+    let morph_targets = extract_morph_targets(doc, &scene_mesh_indices);
     GltfInspection {
         nodes,
         bounds: if global_bounds_complete { global_bounds } else { None },
         clips: clip_names.to_vec(),
         clip_durations_sec,
+        morph_targets,
         forward_axis: None,
     }
+}
+
+/// Morph target names across the rendered scene's meshes (or all meshes when no scene exists), in glTF mesh index order.
+/// Uses `mesh.extras.targetNames` per glTF 2.0 convention, falling back to `target<index>` for unnamed targets.
+fn extract_morph_targets(doc: &gltf::Gltf, scene_meshes: &[usize]) -> Vec<String> {
+    let all_meshes: Vec<_> = doc.meshes().collect();
+    let mut indices: Vec<usize> = if doc.scenes().next().is_some() { scene_meshes.to_vec() } else { (0..all_meshes.len()).collect() };
+    indices.sort_unstable();
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for mesh_idx in indices {
+        let Some(mesh) = all_meshes.get(mesh_idx) else { continue };
+        let count = mesh.primitives().map(|p| p.morph_targets().len()).max().unwrap_or(0);
+        if count == 0 {
+            continue;
+        }
+        let names: Vec<String> = mesh
+            .extras()
+            .as_ref()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw.get()).ok())
+            .and_then(|v| v.get("targetNames")?.as_array().cloned())
+            .map(|arr| arr.into_iter().map(|v| v.as_str().unwrap_or("").to_string()).collect())
+            .unwrap_or_default();
+        for i in 0..count {
+            let name = names.get(i).filter(|n| !n.trim().is_empty()).cloned().unwrap_or_else(|| format!("target{i}"));
+            if seen.insert(name.clone()) {
+                out.push(name);
+            }
+        }
+    }
+    out
 }
 
 type Mat4 = [[f32; 4]; 4];
@@ -593,5 +633,41 @@ mod tests {
         assert!(asset_from_gltf(&a.path().join("s.gltf"), &blobs).is_ok());
         std::fs::remove_file(b.path().join("data.bin")).unwrap();
         assert!(matches!(asset_from_gltf(&b.path().join("m.gltf"), &blobs), Err(IngestError::Invalid(_))), "a missing side file is an import error");
+    }
+
+    #[test]
+    fn inspection_extracts_named_and_unnamed_morph_targets_from_scene_zero() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("morphs.gltf");
+        // 3 vertices * 3 floats = 36 bytes (POSITION + 2 morph POSITION deltas share the same zeroed buffer view).
+        let zeros = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+        std::fs::write(
+            &path,
+            format!(
+                r#"{{
+                  "asset":{{"version":"2.0"}},"scene":0,
+                  "scenes":[{{"nodes":[0,1]}},{{"nodes":[2]}}],
+                  "buffers":[{{"uri":"data:application/octet-stream;base64,{zeros}","byteLength":36}}],
+                  "bufferViews":[{{"buffer":0,"byteLength":36}}],
+                  "accessors":[{{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,1]}}],
+                  "meshes":[
+                    {{"name":"body","extras":{{"targetNames":["body_fullness",""]}},"primitives":[{{"attributes":{{"POSITION":0}},"targets":[{{"POSITION":0}},{{"POSITION":0}}]}}]}},
+                    {{"name":"shirt","extras":{{"targetNames":["body_fullness","muscularity"]}},"primitives":[{{"attributes":{{"POSITION":0}},"targets":[{{"POSITION":0}},{{"POSITION":0}}]}}]}},
+                    {{"name":"other_scene","extras":{{"targetNames":["hidden_target"]}},"primitives":[{{"attributes":{{"POSITION":0}},"targets":[{{"POSITION":0}}]}}]}}
+                  ],
+                  "nodes":[
+                    {{"name":"Body","mesh":0}},
+                    {{"name":"Shirt","mesh":1}},
+                    {{"name":"Hidden","mesh":2}}
+                  ]
+                }}"#
+            ),
+        )
+        .unwrap();
+        let inspected = inspect_gltf(&path).unwrap();
+        assert_eq!(inspected.morph_targets, ["body_fullness", "target1", "muscularity"]);
+        let blobs = BlobStore::open(d.path().join("blobs")).unwrap();
+        let asset = asset_from_gltf(&path, &blobs).unwrap();
+        assert_eq!(asset.morph_targets, ["body_fullness", "target1", "muscularity"]);
     }
 }

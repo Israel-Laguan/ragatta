@@ -80,7 +80,15 @@ impl Service {
             (Some(p), ..) => p,
             (_, Some(id), _) => pos_at(id, world_of(scene, id, &local_at(scene, anchor_def, id)?).pos),
             (.., Some(c)) => {
-                let still = CaptureStillReq { cut_id: c.cut_id.clone(), anchor: c.anchor.clone(), frame: c.frame, overlay: false, photo: Default::default() };
+                let still = CaptureStillReq {
+                    cut_id: c.cut_id.clone(),
+                    anchor: c.anchor.clone(),
+                    frame: c.frame,
+                    overlay: false,
+                    overlay_placements: None,
+                    overlay_kinds: None,
+                    photo: Default::default(),
+                };
                 still.evaluate(&state)?.0.active_camera.pos
             }
             _ => unreachable!("exactly one target checked above"),

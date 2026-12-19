@@ -266,6 +266,9 @@ pub struct AssetDef {
     #[serde(default)]
     /// Baked clip ids: each is the name of a glTF animation (an unnamed one is `clip<index>`); the list may be partial or reordered.
     pub clips: Vec<String>,
+    /// Morph target names present on the rendered glTF scene (`mesh.extras.targetNames`, fallback `target<index>`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub morph_targets: Vec<String>,
     #[serde(default)]
     pub bone_tags: Vec<BoneTag>,
     #[serde(default)]
@@ -297,6 +300,9 @@ pub struct Placement {
     /// Assembly slot (or material slot) -> variant worn by this placement; unset slots wear the first variant (T-069).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub assembly_choices: BTreeMap<String, String>,
+    /// Morph target name (or `target<index>`) -> weight, applied to base and rebound garment meshes (T-089).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub morph_weights: BTreeMap<String, f32>,
     #[serde(default)]
     pub active_tags: Vec<String>,
     /// Group this placement belongs to; `transform` is then local to the group.
@@ -407,6 +413,9 @@ pub struct PlacementOverride {
     /// aimAt at this anchor; `null` removes the base aimAt here, omitted falls back to it.
     #[serde(default, deserialize_with = "crate::rig::present", skip_serializing_if = "Option::is_none")]
     pub aim_at: Option<Option<crate::rig::AimAt>>,
+    /// Morph target weights at this anchor; omitted falls back to the base placement, `{}` clears them here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub morph_weights: Option<BTreeMap<String, f32>>,
 }
 
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
@@ -626,6 +635,9 @@ impl AppState {
                     }
                     if let Some(time) = o.anim_time_sec {
                         p.anim_time_sec = Some(time);
+                    }
+                    if let Some(m) = &o.morph_weights {
+                        p.morph_weights = m.clone();
                     }
                     o.apply_rig(&mut p);
                 }
