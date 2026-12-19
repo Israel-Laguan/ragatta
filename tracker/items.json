@@ -1929,7 +1929,7 @@
       "type": "task",
       "title": "Strict session open should check assembly garment files, not only base models",
       "status": "backlog",
-      "milestone": null,
+      "milestone": "M-009",
       "notes": [
         "From PR #22 review: a session whose selected garment file is missing passes the strict open checks, then fails at capture. Include assembly skin files used by the target scene in the dependency check."
       ],
@@ -1941,9 +1941,10 @@
       "type": "task",
       "title": "Session and bundle format boundary for assemblies (version-1 manifests)",
       "status": "backlog",
-      "milestone": null,
+      "milestone": "M-009",
       "notes": [
-        "From PR #22 review: scenes with assemblyOverrides, licenseAllowlist or assemblyChoices, and libraries with assembly, are rejected by older readers (deny_unknown_fields). Decide a schema-version bump or a compatibility note for mixed-version use and rollback."
+        "From PR #22 review: scenes with assemblyOverrides, licenseAllowlist or assemblyChoices, and libraries with assembly, are rejected by older readers (deny_unknown_fields). Decide a schema-version bump or a compatibility note for mixed-version use and rollback.",
+        "2026-12-19: Fold into the M-009 schemaVersion 2 migration (RigProfile, canonical poses, CharacterDef)."
       ],
       "created": "2026-12-19",
       "updated": "2026-12-19"
@@ -2169,11 +2170,12 @@
     {
       "id": "M-008",
       "type": "milestone",
-      "title": "M8: Parametric characters (Teatrino layers): morph-target morphology, proportion compilation with IBM recomputation, reusable CharacterDef, garment fitting, and limb IK + grounding",
+      "title": "M8: Canonical humanoid rig: one skeleton, any body (proof in ragatta): canonical skeleton v1, rig profiles, canonical clips, proportion rebake with garments, scaled sockets, IK + grounding",
       "status": "backlog",
       "milestone": null,
       "notes": [
-        "After M-007 (or split into a separate repo after S-018 proves the canonical rig pipeline). Builds on S-015/T-069 assemblies and T-057/T-062 sockets/rigging."
+        "After M-007 (or split into a separate repo after S-018 proves the canonical rig pipeline). Builds on S-015/T-069 assemblies and T-057/T-062 sockets/rigging.",
+        "2026-12-19: Independent of M-007 (touches rig/assembly/spike code, not the reactive runtime). Close when S-018's six claims pass. M-009 starts after M-008 closes. Design: docs/spikes/018-canonical-rig.md"
       ],
       "created": "2026-12-19",
       "updated": "2026-12-19"
@@ -2207,11 +2209,12 @@
     {
       "id": "S-018",
       "type": "spike",
-      "title": "Canonical parametric base rig & proportion compilation spike: one canonical rigged GLB with proportion + morphology targets and 1-2 shared-morph garments; decide compiled-GLB cache vs runtime joint-refit + IBM recomputation",
+      "title": "One skeleton, any body: canonical humanoid rig v1 + rig profiles + canonical clips + proportion rebake with slots, verified by a detector-independent FK check on 4 rigs",
       "status": "backlog",
       "milestone": "M-008",
       "notes": [
-        "Validate bounds/Aabb recalculation, socket surface offsets, and whether Teatrino should stay a compiled-GLB pipeline in Ragatta or seed a separate repo."
+        "Validate bounds/Aabb recalculation, socket surface offsets, and whether Teatrino should stay a compiled-GLB pipeline in Ragatta or seed a separate repo.",
+        "2026-12-19: Six claims (see docs/spikes/018-canonical-rig.md): (1) profiles auto-generated for CesiumMan, RiggedFigure, Quaternius UBC, Mixamo citizen without hand-tuned signs; (2) one canonical pose -> every bone world direction within 2 deg on all rigs; (3) one Mixamo/CMU-BVH clip converted once passes the same FK check per frame; (4) legs +25%, arms -15%, height x0.6 and x1.2 rebake: IBMs match new rest within 1e-4, no detachment; (5) one skinned outfit + one rigid hat follow: garment-to-body distance within 5 mm, hat seated; (6) sitting pose with legs +25% keeps feet on floor within 1 cm. Timebox ~2 weeks. Out of scope: cloth sim, third-party garment refit, faces, finger IK."
       ],
       "created": "2026-12-19",
       "updated": "2026-12-19"
@@ -2219,9 +2222,9 @@
     {
       "id": "F-035",
       "type": "feature",
-      "title": "First-class CharacterDef & compiled character cache: reusable character identity (baseModel, proportions, morphology, appearance) above AssetDef with recomputed rest joints, inverseBindMatrices, and dynamic grounding/framing bounds",
+      "title": "CharacterDef: reusable character identity (base asset, proportions, morphology weights, slot choices) above AssetDef, compiled through the M-008 rebake cache; placements reference a CharacterDef",
       "status": "backlog",
-      "milestone": "M-008",
+      "milestone": "M-009",
       "notes": [
         "Depends on S-018; also accounts for per-character geometry budget in ResourcePolicy and replaces adult-only HEAD_TOP_OFFSET_M/static-bound assumptions."
       ],
@@ -2231,7 +2234,7 @@
     {
       "id": "F-036",
       "type": "feature",
-      "title": "Constraint-based posing: 2-bone/chain limb IK and floor grounding in studio/rig.rs so poses survive variable limb lengths without hardcoded rootOffset",
+      "title": "Contacts after proportions: 2-bone limb IK and floor grounding pass in studio/rig.rs (after pose, before sockets) so poses survive changed limb lengths without hardcoded rootOffset (S-018 claim 6)",
       "status": "backlog",
       "milestone": "M-008",
       "notes": [
@@ -2243,11 +2246,127 @@
     {
       "id": "F-037",
       "type": "feature",
-      "title": "Garment fitting & body-part masking: morph/cage transfer and occluded-skin hiding for clothing across wide proportion and morphology changes",
+      "title": "Garment body-part masking: each garment lists hidden body regions (vertex groups) so skin does not poke through; morph/cage transfer only if S-018 shows shared-morph garments are insufficient",
+      "status": "backlog",
+      "milestone": "M-009",
+      "notes": [
+        "Depends on S-018 and F-035; start with shared morphs + cage transfer + body-part triangle masking before runtime collision."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "T-090",
+      "type": "task",
+      "title": "Canonical rig spec v1: VRM 1.0 humanoid bone set (required core, optional fingers/eyes), identity rest rotations in a world-aligned frame (+Y up, +Z forward, T-pose), canonical pose = local rotations + hip-height-normalized root motion; ragatta-core canonical module + doc",
       "status": "backlog",
       "milestone": "M-008",
       "notes": [
-        "Depends on S-018 and F-035; start with shared morphs + cage transfer + body-part triangle masking before runtime collision."
+        "S-018 claim 1 prerequisite. Reuse the S-013/S-015 crosswalk names."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "T-091",
+      "type": "task",
+      "title": "RigProfile: auto-generate per-asset rest world rotations from glTF rest pose + VRM bone map; convert canonical q to raw via q_raw = R_parent^-1 * q * R_bone without touching mesh/skin/IBMs; FK direction check tool (core fn + MCP/REST) as the detector-independent verification T-068 lacked",
+      "status": "backlog",
+      "milestone": "M-008",
+      "notes": [
+        "S-018 claims 1-2. Replaces BoneTarget::Mapped sign/axis hacks for profiled assets; keep boneMap working until M-009 migration."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "T-092",
+      "type": "task",
+      "title": "Canonical clips: import one Mixamo FBX-exported glTF clip or CMU BVH once into canonical rotation tracks + normalized root motion, play on any profiled rig deterministically",
+      "status": "backlog",
+      "milestone": "M-008",
+      "notes": [
+        "S-018 claim 3. Check the clip license before committing any fixture."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "T-093",
+      "type": "task",
+      "title": "Proportion rebake compiler (Rust): move rest joint translations (lengths only, no inherited scale), skin rest mesh with M_j = newRest_j * oldRest_j^-1, write IBM_j = newRest_j^-1, apply the same bake to skinned garments, keep morph targets, content-hash cache in BlobStore",
+      "status": "backlog",
+      "milestone": "M-008",
+      "notes": [
+        "S-018 claims 4-5. Deterministic GLB output; validate IBMs and garment-to-body distance in tests."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "T-094",
+      "type": "task",
+      "title": "Scaled rigid sockets: socket offsets expressed in canonical space and scaled by parent bone length / head size so hats, glasses and props stay seated after proportion changes",
+      "status": "backlog",
+      "milestone": "M-008",
+      "notes": [
+        "S-018 claim 5. Extends T-057 sockets; keep metric offsets as the default for unprofiled assets."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "M-009",
+      "type": "milestone",
+      "title": "M9: il_teatrino readiness: migrate ragatta's character model to the M-008 contract (RigProfile + canonical poses, CharacterDef, dynamic bounds, per-character budgets, garment masking, format v2) and write the repo-split cut list",
+      "status": "backlog",
+      "milestone": null,
+      "notes": [
+        "Start after M-008 closes. Ends with the il_teatrino seed plan; ragatta keeps working on the migrated model."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "T-095",
+      "type": "task",
+      "title": "Migrate AssetDef.bone_map/BoneTarget::Mapped and NamedPose.bone_overrides to RigProfile + canonical poses; schemaVersion 2 with a v1 loader/upgrader for library and scene files (fixtures, S-011 packs, assets/poses)",
+      "status": "backlog",
+      "milestone": "M-009",
+      "notes": [
+        "Depends on M-008 T-090/T-091. Covers T-072's format boundary."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "T-096",
+      "type": "task",
+      "title": "Dynamic bounds: snap_to_ground, frame_report head top and framing read compiled/morphed mesh bounds or evaluated joints; remove the adult-only HEAD_TOP_OFFSET_M and static import-time bounds assumptions",
+      "status": "backlog",
+      "milestone": "M-009",
+      "notes": [],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "T-097",
+      "type": "task",
+      "title": "ResourcePolicy: count each compiled CharacterDef's geometry as its own budget (not shared per AssetDef), including rebake cache residency",
+      "status": "backlog",
+      "milestone": "M-009",
+      "notes": [],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "T-098",
+      "type": "task",
+      "title": "il_teatrino seed plan: crate-by-crate cut list (keep core/bus/session/capture/sysmon/runtime/api shell; replace boneMap and assemblies; drop Sketchfab tooling, sourceNode slicing and the T-068 detector loop), license/attribution carry-over, first-PR scope",
+      "status": "backlog",
+      "milestone": "M-009",
+      "notes": [
+        "Last M-009 item; output is docs/il-teatrino-seed.md."
       ],
       "created": "2026-12-19",
       "updated": "2026-12-19"

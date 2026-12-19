@@ -41,6 +41,8 @@ Estimates include tests, docs and mechanical changes. Each row owns its listed i
 | [Motion](pr-m6-motion.md) and [retests](pr-m6-retests.md) | m6-motion-followup | T-068, T-070, combined motion and retest regressions, S-010 and S-012 | Owner approved one combined branch over 1,000 changed lines on 2026-12-19. T-070 done. This Codex session lacks direct Ragatta MCP access for S-010. Any authorized client with access may proceed. T-068 is complete against its original retargeting and MCP persistence scope. S-012 remains blocked on its scene retest and direct-agent prerequisites. See the motion plan for measured size. |
 | [Plan](pr-m7-reactive.md) | m7-reactive | F-025, F-026 | After M-006 closes. 28–36 files, 850–1,000 lines. |
 | [Plan](pr-m7-recovery.md) | m7-recovery | F-027, F-028 | After m7-reactive. 25–32 files, 700–950 lines. Closes M-007. |
+| [Plan](pr-m8-canonical-rig.md) | m8-canonical-rig | T-090, T-091, T-092, T-093, T-094, F-036, S-018 | M-008 independent of M-007; likely split at T-092\|T-093 into m8-canonical-rig and m8-rebake. |
+| [Plan](pr-m9-teatrino-prep.md) | m9-teatrino-prep | T-095, T-072, T-071, F-035, T-096, T-097, F-037, T-098 | M-009 after M-008 closes; expect split after T-095 migration. |
 
 ## Sizing and completion
 
@@ -50,3 +52,4 @@ Estimates include tests, docs and mechanical changes. Each row owns its listed i
 - Keep S-010 and S-012 blocked until their respective gates pass. If research leaves a required capability missing, add an implementation item to M-006 and link it to the dependent retest.
 - Close M-006 only after all required children and both retests are complete. At closeout, a reproduced B-015 blocks closure. If still unconfirmed, record the review and run `python3 tracker/tracker.py milestone B-015 -` to retain it in backlog. T-043 remains an independent task bundled with visual work.
 - Start M-007 only after M-006 closes.
+- M-008 may run in parallel with M-007; M-009 starts after M-008 closes; `il_teatrino` is seeded only after M-009's seed plan.
