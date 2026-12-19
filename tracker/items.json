@@ -1587,14 +1587,15 @@
       "id": "T-055",
       "type": "task",
       "title": "Camera follows a placement over a cut (offset and look target), instead of duplicating its motion in the start/end anchors",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
         "S-011 tracking shots recompute neo_x(t) for both anchors; anchor interpolation is linear, so this only works for straight, constant-speed walks.",
-        "2026-12-15: Priority note: under the photo/cut-first focus, continuous camera-follow beats are lower priority than per-cut framing (F-033), frame reports (T-060), and pose/socket tools."
+        "2026-12-15: Priority note: under the photo/cut-first focus, continuous camera-follow beats are lower priority than per-cut framing (F-033), frame reports (T-060), and pose/socket tools.",
+        "2026-12-19: camera_follow beat on branch m6-motion: world-space offset/look offset after paths and group transforms, before shake; lens/roll kept; last active wins; dormant on missing refs; followPlacementMissing and cameraFollowOverridesCamera (frame_cut, save_camera_to_cut) warnings. Tests: crates/ragatta-core/tests/motion.rs, api tests/common/timeline.rs over REST, stdio and HTTP."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-19"
     },
     {
       "id": "T-056",
@@ -1692,14 +1693,15 @@
       "id": "T-061",
       "type": "task",
       "title": "Share beats across cuts (coverage of the same action without copying every path beat)",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
         "S-011: BUMP-FRONT and BUMP-OTS covered the same action and each carried the same ~500 beats; crowd continuity across cuts is computed by hand (crowd_beats t0).",
-        "2026-12-15: Priority note: under the photo/cut-first focus, shared path beats across cuts are lower priority than static per-cut pose, lighting, and sprite composition."
+        "2026-12-15: Priority note: under the photo/cut-first focus, shared path beats across cuts are lower priority than static per-cut pose, lighting, and sprite composition.",
+        "2026-12-19: SceneDoc.actions + action_ref beat on branch m6-motion; UpsertAction/RemoveAction diffs; list/upsert/remove_action over MCP and /api/v1/actions; actionMissing and shared path-conflict warnings in cut-local frames; persisted through save/reopen. 500 shared vs inline paths: identical frames, ~340-550 us/frame either way (release, noise-level difference). Tests: core tests/motion.rs, api tests/common/actions.rs over REST, stdio and HTTP."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-19"
     },
     {
       "id": "S-013",
