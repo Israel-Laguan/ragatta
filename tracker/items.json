@@ -2230,7 +2230,8 @@
       "status": "backlog",
       "milestone": "M-009",
       "notes": [
-        "Depends on S-018; also accounts for per-character geometry budget in ResourcePolicy and replaces adult-only HEAD_TOP_OFFSET_M/static-bound assumptions."
+        "Depends on S-018; also accounts for per-character geometry budget in ResourcePolicy and replaces adult-only HEAD_TOP_OFFSET_M/static-bound assumptions.",
+        "2026-12-19: Scope: humanoid characters only; Environment, Prop, Vehicle and non-humanoid assets stay plain AssetDef placements."
       ],
       "created": "2026-12-19",
       "updated": "2026-12-19"
@@ -2338,7 +2339,8 @@
       "status": "backlog",
       "milestone": "M-009",
       "notes": [
-        "Depends on M-008 T-090/T-091. Covers T-072's format boundary."
+        "Depends on M-008 T-090/T-091. Covers T-072's format boundary.",
+        "2026-12-19: Scope: applies to humanoid Character assets; non-humanoid AssetDef entries keep their existing glTF import and placement model unchanged."
       ],
       "created": "2026-12-19",
       "updated": "2026-12-19"
@@ -2370,7 +2372,8 @@
       "status": "backlog",
       "milestone": "M-009",
       "notes": [
-        "Last M-009 item; output is docs/il-teatrino-seed.md."
+        "Last M-009 item; output is docs/il-teatrino-seed.md.",
+        "2026-12-19: Keep AssetDef + BlobStore + standard Placement unchanged for environments, props, vehicles and non-humanoid assets; only humanoids use the CharacterDef + canonical-rig blend."
       ],
       "created": "2026-12-19",
       "updated": "2026-12-19"

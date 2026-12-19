@@ -26,6 +26,11 @@ Prove a single canonical humanoid skeleton contract inside Ragatta where poses, 
 - **Slots (`T-093`, `T-094`):** Skinned garments on the canonical skeleton go through the same `M_j` bake and share the placement's `morphWeights` (`T-089`). Rigid sockets (`T-094`) express offsets in canonical space scaled by parent bone length / head size. Body-region masking (`F-037`) lands in `M-009`.
 - **Contacts (`F-036`):** Post-pose 2-bone limb IK and floor-grounding pass in `studio/rig.rs` (after pose, before sockets) so sitting/standing contacts survive changed limb lengths without hardcoded `rootOffset`.
 
+### Scope boundary: Humanoids vs. other assets
+
+- **Humanoids (`CharacterDef`):** use the 5-layer parametric blend (canonical skeleton v1, `RigProfile`, canonical clips, proportion rebake, `morphWeights`, skinned/rigid slots, and 2-bone IK + grounding).
+- **Other assets (`Environment`, `Prop`, `Vehicle`, non-humanoid meshes, built-ins):** stay as standard `AssetDef` glTF imports in `BlobStore`, placed as ordinary `Placement`s with `transform`, `material_overrides`, `clips`, and `pivot`/`unit_scale`—no `RigProfile`, rebake, or `CharacterDef` required. Rigid props attach to humanoid scaled sockets (`T-094`) without special rigging.
+
 ## 4. Claims and Pass Criteria
 
 | # | Claim | Pass criterion (no pose detector needed) |
