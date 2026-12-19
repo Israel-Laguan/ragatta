@@ -36,7 +36,7 @@ Estimates include tests, docs and mechanical changes. Each row owns its listed i
 | Plan | Branch | Items in order | Dependencies and estimates |
 |---|---|---|---|
 | [Plan](pr-m6-retests.md) | m6-retests | S-010, S-012, regression and manual QA | After #18, m6-assets, #14, m6-cuts, m6-preview, m6-characters and #20. S-010 may run as soon as its gate passes. 16–28 files, 600–950 lines. Bundle if below 25 files. |
-| [Plan](pr-m6-characters.md) | m6-characters | T-068, T-069 | After #19 and #20. 30–45 files, 850–1,000 lines. |
+| [Plan](pr-m6-characters.md) | m6-characters | T-068 (T-069 done, awaiting its PR number) | After #19 and #20. T-069 measured at 25 files, 912 lines. T-068 follows as its own PR. |
 | [Plan](pr-m6-motion.md) | m6-motion | T-055, T-061 | Planned after m6-cuts, #18. 15–23 files, 500–800 lines. Bundle before opening. |
 | [Plan](pr-m6-visual.md) | m6-visual | S-008, T-043, S-007, T-067 | Independent after #10. 26–31 files, 840–960 lines. |
 | [Plan](pr-m7-reactive.md) | m7-reactive | F-025, F-026 | After M-006 closes. 28–36 files, 850–1,000 lines. |

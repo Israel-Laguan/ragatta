@@ -1845,25 +1845,27 @@
         "2026-12-17: Account for rig A-pose vs VRM T-pose bind offset (observed 45 deg arm droop in S-013 visual render).",
         "2026-12-17: Use coarse-to-fine root_yaw + tight spine yaw (±15 deg) + canonical occluded-limb fallback (fit_ik.py); verified 90.0% PCK@0.15th on HERO-TPOSE.",
         "2026-12-17: Extract Canonical Pose JSON on both ref and render, compute actionable angular deltas (rootYawDeltaDeg, headYawDeltaDeg, limb deltas), and disambiguate +/-yaw mirror twins via limb occlusion or SMPL/VLM.",
-        "2026-12-17: Clarification: 90.0% PCK@0.15th on shot-10 vs repro-smith-matrix; 75.0% PCK@0.15th on f-048.png HERO-TPOSE."
+        "2026-12-17: Clarification: 90.0% PCK@0.15th on shot-10 vs repro-smith-matrix; 75.0% PCK@0.15th on f-048.png HERO-TPOSE.",
+        "2026-12-19: Not started in m6-characters, split at the task boundary (PR was 912 lines with T-069 alone). The closed loop needs rtmlib/ONNX models, cv2 and the reference shots in renders/matrix-ref, none of which are in the repo or this environment, so no PCK or sw/th numbers were recorded."
       ],
       "created": "2026-12-16",
-      "updated": "2026-12-17"
+      "updated": "2026-12-19"
     },
     {
       "id": "T-069",
       "type": "task",
       "title": "Assemble shared-skeleton glTF characters with interchangeable skinned and material slots via MCP",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
         "S-015 → S-012. Validate bind compatibility, slot swaps and license provenance. Delegate rigid attachments to T-057.",
         "2026-12-17: Use crates/ragatta-runtime/tests/modular_skinning.rs rebind_skinned_mesh + IBM validation pattern.",
         "2026-12-17: Prefer clean Y-up T-pose rigs (HERO-TPOSE / MPFB2) over SUIT (-90 deg Rig parent hack).",
-        "2026-12-17: Real CC0 Quaternius Cleric/Monk share 32/32 joints with 0.000000 IBM diff; require separate skin/hair/top/bottom material slots."
+        "2026-12-17: Real CC0 Quaternius Cleric/Monk share 32/32 joints with 0.000000 IBM diff; require separate skin/hair/top/bottom material slots.",
+        "2026-12-19: Implemented on m6-characters. Core: CharacterAssemblyDef (skeleton, slots, variants, materials) on AssetDef.assembly; per-component provenance (author, sourceUrl, version, license) validated against SceneDoc.licenseAllowlist (default CC0-1.0, CC-BY-4.0; editable with set_license_allowlist); a failed upsert applies nothing. Placement.assemblyChoices holds each placement's own variants (set_assembly_choice); unchosen slots wear the first variant. Runtime: skin components are rebound onto the placement's joints after a per-joint name and inverse-bind-pose check (tolerance 1e-3), refused with 'missing base joint' or 'mismatch' and leaving the base untouched; node components toggle visibility; material variants feed the slot colours under the placement's overrides. Export copies garment files and adds component provenance to ATTRIBUTION.md; library files resolve relative garment paths. Tests: core/tests/assembly.rs, api/tests/assembly.rs, shared REST+stdio script common/assembly.rs, runtime unit tests and tests/assembly.rs on RiggedFigure (compatible garment keeps bounds and landmarks) and CesiumMan (refused). Not verified: a live MCP session in the app, and a garment with a rigid mesh inside its skeleton (dropped; use a socket). Assemblies are in-memory until exported or added to the library file."
       ],
       "created": "2026-12-16",
-      "updated": "2026-12-17"
+      "updated": "2026-12-19"
     },
     {
       "id": "T-070",
