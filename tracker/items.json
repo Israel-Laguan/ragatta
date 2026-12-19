@@ -1966,9 +1966,10 @@
       "type": "task",
       "title": "P1 App: transform gizmos (translate/rotate/scale) in the viewport; needs owner approval for transform-gizmo-bevy or hand-rolled gizmos (S-008 follow-up)",
       "status": "backlog",
-      "milestone": "M-006",
+      "milestone": "M-007",
       "notes": [
-        "Priority 1"
+        "Priority 1",
+        "2026-12-19: Moved to M-007 (app UI follow-up; M-006 focuses on AI control)."
       ],
       "created": "2026-12-19",
       "updated": "2026-12-19"
@@ -1991,9 +1992,10 @@
       "type": "task",
       "title": "P2 App: library thumbnails and drag-and-drop import; egui_extras needs owner approval (S-008 follow-up)",
       "status": "backlog",
-      "milestone": "M-006",
+      "milestone": "M-007",
       "notes": [
-        "Priority 2"
+        "Priority 2",
+        "2026-12-19: Moved to M-007 (app UI follow-up; M-006 focuses on AI control)."
       ],
       "created": "2026-12-19",
       "updated": "2026-12-19"
@@ -2002,10 +2004,11 @@
       "id": "T-077",
       "type": "task",
       "title": "P3 App: snap-to-grid, align tools, scene templates, saved preferences and layout presets (S-008 follow-up)",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
-        "Priority 3"
+        "Priority 3",
+        "2026-12-19: Implemented in m6-retest-fixes: AppPrefs (load/save), LayoutPreset + Dock::preset, snap_position, align_positions, and scene_template in ragatta-app/src/prefs.rs."
       ],
       "created": "2026-12-19",
       "updated": "2026-12-19"
@@ -2130,9 +2133,11 @@
       "id": "T-085",
       "type": "task",
       "title": "Disable DebandDither on cel PBR input pass and rebaseline cel goldens (S-016)",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
-      "notes": [],
+      "notes": [
+        "2026-12-19: Fixed in m6-retest-fixes: render_cel disables DebandDither on the cel PBR input pass; ragatta-runtime tests pass without golden changes."
+      ],
       "created": "2026-12-19",
       "updated": "2026-12-19"
     }

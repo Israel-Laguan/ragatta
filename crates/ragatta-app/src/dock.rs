@@ -29,6 +29,27 @@ impl Default for Dock {
     }
 }
 
+impl Dock {
+    pub fn preset(preset: crate::prefs::LayoutPreset) -> Self {
+        match preset {
+            crate::prefs::LayoutPreset::Standard => Self::default(),
+            crate::prefs::LayoutPreset::WideViewport => {
+                let mut state = DockState::new(vec![Tab::Viewport]);
+                let tree = state.main_surface_mut();
+                let [_, _] = tree.split_right(NodeIndex::root(), 0.85, vec![Tab::Library, Tab::Outliner, Tab::Inspector, Tab::Cuts, Tab::Photo]);
+                Self(state)
+            }
+            crate::prefs::LayoutPreset::Storyboard => {
+                let mut state = DockState::new(vec![Tab::Viewport]);
+                let tree = state.main_surface_mut();
+                let [top, _] = tree.split_below(NodeIndex::root(), 0.55, vec![Tab::Cuts, Tab::Photo]);
+                let [_, _] = tree.split_right(top, 0.75, vec![Tab::Outliner, Tab::Inspector, Tab::Library]);
+                Self(state)
+            }
+        }
+    }
+}
+
 /// Where the Viewport tab was drawn this frame, in egui points; `None` when it is hidden behind another tab.
 #[derive(Resource, Default)]
 pub struct ViewportRect(pub Option<egui::Rect>);

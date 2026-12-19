@@ -7,7 +7,7 @@ use bevy::{
     app::SubApps,
     asset::{LoadState, RenderAssetUsages},
     camera::RenderTarget,
-    core_pipeline::tonemapping::Tonemapping,
+    core_pipeline::tonemapping::{DebandDither, Tonemapping},
     gltf::GltfMaterialName,
     log::LogPlugin,
     prelude::*,
@@ -65,6 +65,8 @@ pub struct Studio {
     resident: Resident,
     /// While set, only this placement is projected (T-060 silhouette pass).
     only: Option<String>,
+    /// T-085: disabled for the cel PBR input pass to avoid ±1 dither speckling near SHADE_THRESHOLD.
+    dither: bool,
 }
 
 /// A projected placement's root: its id and, for glTF, the node behind each canonical landmark bone, so `observe` can read
@@ -137,7 +139,7 @@ impl Studio {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / fps.max(1) as f64)));
         app.finish();
         app.cleanup();
-        Self { apps: std::mem::take(app.sub_apps_mut()), resident: HashMap::new(), only: None }
+        Self { apps: std::mem::take(app.sub_apps_mut()), resident: HashMap::new(), only: None, dither: true }
     }
 
     fn update(&mut self) {
@@ -221,11 +223,14 @@ impl Studio {
     }
 
     fn render_cel(&mut self, state: &AppState, req: &CaptureRequest) -> Result<Vec<u8>, RuntimeError> {
-        let mut pass = |p| -> Result<image::DynamicImage, RuntimeError> {
-            let png = self.render(state, &CaptureRequest { pass: p, ..req.clone() })?;
+        let mut pass = |p, dither| -> Result<image::DynamicImage, RuntimeError> {
+            self.dither = dither;
+            let res = self.render(state, &CaptureRequest { pass: p, ..req.clone() });
+            self.dither = true;
+            let png = res?;
             image::load_from_memory(&png).map_err(|e| RuntimeError::Encode(e.to_string()))
         };
-        let (pbr, depth, mask) = (pass(RenderPassMode::PbrLit)?, pass(RenderPassMode::Depth)?, pass(RenderPassMode::SemanticMask)?);
+        let (pbr, depth, mask) = (pass(RenderPassMode::PbrLit, false)?, pass(RenderPassMode::Depth, false)?, pass(RenderPassMode::SemanticMask, false)?);
         let out = cel::compose(&pbr.to_rgb8(), &depth.to_luma16(), &mask.to_rgb8());
         let mut buf = std::io::Cursor::new(Vec::new());
         out.write_to(&mut buf, image::ImageFormat::Png).map_err(|e| RuntimeError::Encode(e.to_string()))?;
@@ -306,8 +311,9 @@ impl Studio {
                 ..default()
             }),
             Msaa::Off,
-            // Mask colours must reach the PNG unaltered.
+            // Mask colours must reach the PNG unaltered; cel PBR input disables dither (T-085).
             if mask { Tonemapping::None } else { Tonemapping::default() },
+            if self.dither && !mask { DebandDither::Enabled } else { DebandDither::Disabled },
             tf,
             Projected,
         ));
