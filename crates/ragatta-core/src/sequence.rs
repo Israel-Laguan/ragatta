@@ -8,12 +8,13 @@
 //! becomes the requested time plus `frame / fps` of the scene. When an anchor whose selection plays a clip sets its own
 //! `animTimeSec`, the clip time instead interpolates between the anchor samples (an omitted one falls back to the base time)
 //! and gets no frame offset. A sample on a non-playing selection, or on the end anchor of a one-frame cut, is ignored.
-//! Timeline beats (`beat.rs`) are applied last, so they act on the interpolated frame.
+//! Timeline beats (`beat.rs`) are applied last, so they act on the interpolated frame: paths first, then camera follow (world space,
+//! group transforms included), then shake.
 //! shortcut: linear easing and component-wise Euler lerp (no shortest-arc), upgrade when a cut needs ease-in/out or a >180 degree turn.
 
-use crate::beat::CutBeat;
+use crate::beat::{CutBeat, KnownBeat};
 use crate::diff::ReconcileError;
-use crate::model::{AppState, CameraDef, CutAnchorMode, CutDef, Placement, Transform3D};
+use crate::model::{AppState, CameraDef, CutAnchorMode, CutDef, Placement, SceneDoc, Transform3D};
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
@@ -67,6 +68,19 @@ fn placement_at(base: &Placement, cut: &CutDef, t: f32, samples: (Option<f32>, O
     out
 }
 
+/// Camera position and target of an active `camera_follow` beat. `None` (dormant) outside its range, when a placement is missing,
+/// or when the camera would sit on its target.
+fn follow_at(scene: &SceneDoc, beat: &KnownBeat, frame: u32) -> Option<([f32; 3], [f32; 3])> {
+    let KnownBeat::CameraFollow { start_frame, end_frame, placement_id, offset_m, look_offset_m, look_at_placement_id, .. } = beat else { return None };
+    if !(*start_frame..=*end_frame).contains(&frame) {
+        return None;
+    }
+    let at = |id: &str, off: &[f32; 3]| scene.world_transform(id).map(|t| std::array::from_fn(|i| t.pos[i] + off[i]));
+    let pos: [f32; 3] = at(placement_id, offset_m)?;
+    let target: [f32; 3] = at(look_at_placement_id.as_deref().unwrap_or(placement_id), look_offset_m)?;
+    (pos != target).then_some((pos, target))
+}
+
 /// `state_at` at the cut's first or last frame: what a contact sheet shows for an anchor (beats and clip time included).
 pub fn state_at_anchor(state: &AppState, cut_id: &str, anchor: CutAnchorMode) -> Result<AppState, ReconcileError> {
     let scene = state.active_scene().ok_or(ReconcileError::NoActiveScene)?;
@@ -118,14 +132,27 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
     for (id, light) in &mut scene.lights {
         cut.apply_light(id, light, t);
     }
-    // Beats last, in list order, so they act on the interpolated frame. Outside their frame range they do nothing.
+    // Beats last, so they act on the interpolated frame. Outside their frame range they do nothing. Phases: paths (inline and
+    // shared through action refs), lights and particles in list order (later paths win); then the last active camera follow on the moved placements; then shake on top.
     let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::NoActiveScene)?;
     s.particles.clear(); // frame-local: never carry over particles from the input state
-    for beat in &cut.beats {
-        if let CutBeat::Known(b) = beat {
-            b.apply(frame, fps, cut.deterministic_seed, &mut s.active_camera, &mut scene.lights, &mut scene.placements);
-            b.emit(frame, fps, cut.deterministic_seed, &mut s.particles);
+    let known = || cut.beats.iter().filter_map(|b| if let CutBeat::Known(k) = b { Some(k) } else { None });
+    for b in known().filter(|b| !matches!(b, KnownBeat::CameraShake { .. })) {
+        // A shared action plays its paths here, at the ref's source frame (T-061).
+        if let Some((source_frame, paths)) = crate::action::active(&src.actions, b, frame) {
+            for p in paths.iter().filter_map(|p| if let CutBeat::Known(k) = p { Some(k) } else { None }) {
+                p.apply(source_frame, fps, cut.deterministic_seed, &mut s.active_camera, &mut scene.lights, &mut scene.placements);
+            }
         }
+        b.apply(frame, fps, cut.deterministic_seed, &mut s.active_camera, &mut scene.lights, &mut scene.placements);
+        b.emit(frame, fps, cut.deterministic_seed, &mut s.particles);
+    }
+    if let Some((pos, target)) = known().rev().find_map(|b| follow_at(scene, b, frame)) {
+        s.active_camera.pos = pos;
+        s.active_camera.target = target;
+    }
+    for b in known().filter(|b| matches!(b, KnownBeat::CameraShake { .. })) {
+        b.apply(frame, fps, cut.deterministic_seed, &mut s.active_camera, &mut scene.lights, &mut scene.placements);
     }
     // Each beat is capped on its own; this bounds overlapping beats too (deterministic: list order wins).
     s.particles.truncate(crate::particles::MAX_LIVE as usize);

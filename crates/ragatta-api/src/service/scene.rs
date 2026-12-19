@@ -47,6 +47,7 @@ impl Service {
                 "groups": scene.groups.len(),
                 "cuts": scene.cuts.len(),
                 "lights": scene.lights.len(),
+                "actions": scene.actions.len(),
             }
         }))
     }

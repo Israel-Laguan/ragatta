@@ -1,6 +1,6 @@
 # PR plan for m6-motion
 
-Planned after m6-cuts, #18. Estimated 18–27 files and 600–900 changed lines including tests, docs and tracker updates. **Bundle before opening.** See [sizing and completion rules](README.md#sizing-and-completion).
+Planned after m6-cuts, #18. Estimated 18–27 files and 600–900 changed lines including tests, docs and tracker updates. **Bundle before opening.** One PR (2026-12-19): T-055, T-061 and T-068 ship together as #23 under an owner waiver for the line cap (38 files, about 1,940 changed lines (+1,565 / −374)). T-068 stays open until its calibration converges. See [sizing and completion rules](README.md#sizing-and-completion).
 
 Extend core beat and camera evaluation plus MCP authoring after the static composition work. T-068 (canonical-pose calibration) moved here from m6-characters: it needs a human-run closed loop and must finish before the stress retest.
 

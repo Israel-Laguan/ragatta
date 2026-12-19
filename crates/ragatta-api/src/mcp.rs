@@ -39,6 +39,13 @@ pub struct UpsertGroupTool {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct UpsertActionTool {
+    pub id: String,
+    #[serde(flatten)]
+    pub action: UpsertActionReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct RemoveGroupTool {
     pub id: String,
     #[serde(flatten)]
@@ -288,6 +295,25 @@ impl RagattaMcp {
         out(self.svc.remove_group(r.id, r.remove))
     }
 
+    #[tool(
+        description = "List the active scene's shared actions (id -> ordered placement_path beats) with warnings: action_ref beats naming a missing action (actionMissing, dormant) and path conflicts of shared paths in each cut's local frames."
+    )]
+    async fn list_actions(&self) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.list_actions())
+    }
+
+    #[tool(
+        description = "Create or replace a shared action (id, beats). beats is an ordered list of placement_path beats in the action's own source frames; nested action_ref and other kinds are rejected. Cuts play it with an action_ref beat {kind:'action_ref',id,startFrame,endFrame,actionId,sourceStartFrame?} at source frame sourceStartFrame + frame - startFrame, in place in the cut's beat order (later active paths win); cameras, shake and timing stay per cut. Saved with the scene. Undoable."
+    )]
+    async fn upsert_action(&self, Parameters(r): Parameters<UpsertActionTool>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.upsert_action(r.id, r.action))
+    }
+
+    #[tool(description = "Remove a shared action (id). action_ref beats naming it stay in their cuts, dormant, and are reported as actionMissing. Undoable.")]
+    async fn remove_action(&self, Parameters(r): Parameters<IdReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.remove_action(r.id))
+    }
+
     #[tool(description = "Move the Photo-Mode camera (pos, target, focal_length_mm 24-135 typical, roll_deg, render_pass).")]
     async fn set_camera(&self, Parameters(r): Parameters<SetCameraReq>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.set_camera(r))
@@ -419,14 +445,14 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "List a cut's timeline beats. Beats run over startFrame..=endFrame of the cut, on top of the start/end interpolation (id). Includes path conflict warnings."
+        description = "List a cut's timeline beats. Beats run over startFrame..=endFrame of the cut, on top of the start/end interpolation (id). Includes path conflict and camera_follow warnings."
     )]
     async fn list_beats(&self, Parameters(r): Parameters<IdReq>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.list_beats(&r.id))
     }
 
     #[tool(
-        description = "Add or replace (same id) a beat on a cut. beat is one of {kind:'light',id,startFrame,endFrame,lightId,intensity:[from,to]?,colorHex:['#rrggbb','#rrggbb']?}, {kind:'camera_shake',id,startFrame,endFrame,amplitudeM,amplitudeRollDeg?,frequencyHz} (noise is seeded by the cut's deterministicSeed), {kind:'placement_path',id,startFrame,endFrame,placementId,waypoints:[[x,y,z],...],speedMetersPerSec} (replaces local position, holds at the last waypoint, warns on anchor conflicts), {kind:'particles',id,startFrame,endFrame,origin:[x,y,z],ratePerSec?,lifetimeSec?,speedMetersPerSec?,gravityMps2?,sizeM?,colorHex?} (seeded burst of camera-facing quads in the pbr pass, none outside the frame range; ratePerSec*lifetimeSec at most 5000 per beat, and all beats together show at most 5000 particles per frame, cut in list order, so a later overlapping beat can lose its particles). Other kinds are stored but not rendered. Undoable."
+        description = "Add or replace (same id) a beat on a cut. beat is one of {kind:'light',id,startFrame,endFrame,lightId,intensity:[from,to]?,colorHex:['#rrggbb','#rrggbb']?}, {kind:'camera_shake',id,startFrame,endFrame,amplitudeM,amplitudeRollDeg?,frequencyHz} (noise is seeded by the cut's deterministicSeed), {kind:'placement_path',id,startFrame,endFrame,placementId,waypoints:[[x,y,z],...],speedMetersPerSec} (replaces local position, holds at the last waypoint, warns on anchor conflicts), {kind:'particles',id,startFrame,endFrame,origin:[x,y,z],ratePerSec?,lifetimeSec?,speedMetersPerSec?,gravityMps2?,sizeM?,colorHex?} (seeded burst of camera-facing quads in the pbr pass, none outside the frame range; ratePerSec*lifetimeSec at most 5000 per beat, and all beats together show at most 5000 particles per frame, cut in list order, so a later overlapping beat can lose its particles), {kind:'action_ref',id,startFrame,endFrame,actionId,sourceStartFrame?} (plays a shared action, see upsert_action; dormant with an actionMissing warning while the action is missing), {kind:'camera_follow',id,startFrame,endFrame,placementId,offsetM:[x,y,z],lookOffsetM?:[x,y,z],lookAtPlacementId?} (camera at the placement's world position + offsetM, aimed at lookAtPlacementId, default the same placement, + lookOffsetM; applied after paths and group transforms, before shake; lens and roll stay interpolated; the last active follow wins; a missing placement leaves it dormant with a warning, and one active on an anchor frame warns that it replaces that anchor's camera). Other kinds are stored but not rendered. Undoable."
     )]
     async fn upsert_beat(&self, Parameters(r): Parameters<UpsertBeatReq>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.upsert_beat(r.cut_id, r.beat))

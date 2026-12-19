@@ -31,6 +31,27 @@ pub fn run(mut call: impl FnMut(&str, &str, &str, Value, u16) -> Value) {
     let removed = call("remove_beat", "DELETE", "cuts/close/beats/walk", json!({"cut_id":"close","beat_id":"walk"}), 200);
     assert_eq!(removed["warnings"], json!([]));
 
+    let beats_before = call("list_beats", "GET", "cuts/close/beats", json!({"id":"close"}), 200)["beats"].clone();
+    // T-055: a follow over both anchors warns that it replaces their cameras; a missing placement leaves it dormant.
+    let follow =
+        json!({"kind":"camera_follow","id":"track","placementId":"actor","startFrame":0,"endFrame":9999,"offsetM":[3.2,1.55,0],"lookOffsetM":[0,1.35,0]});
+    let result = call("upsert_beat", "POST", "cuts/close/beats", json!({"cut_id":"close","beat":follow}), 200);
+    assert_eq!(result["warnings"][0]["reason"], "cameraFollowOverridesCamera");
+    assert_eq!(result["warnings"][0]["anchors"], json!(["start", "end"]));
+    let saved = call("save_camera_to_cut", "POST", "cuts/close/save-camera", json!({"id":"close","anchor":"end"}), 200);
+    assert_eq!(saved["warnings"][0]["anchors"], json!(["end"]));
+    call("undo", "POST", "undo", json!({}), 200);
+    let ghost = json!({"kind":"camera_follow","id":"track","placementId":"ghost","startFrame":0,"endFrame":3,"offsetM":[1,0,0]});
+    let dormant = call("upsert_beat", "POST", "cuts/close/beats", json!({"cut_id":"close","beat":ghost}), 200);
+    assert_eq!(dormant["warnings"][0]["reason"], "followPlacementMissing");
+    let before_bad = call("get_scene", "GET", "scene", json!({}), 200);
+    let on_target = json!({"kind":"camera_follow","id":"track","placementId":"actor","startFrame":0,"endFrame":3,"offsetM":[0,1,0],"lookOffsetM":[0,1,0]});
+    call("upsert_beat", "POST", "cuts/close/beats", json!({"cut_id":"close","beat":on_target}), 422);
+    assert_eq!(call("get_scene", "GET", "scene", json!({}), 200), before_bad);
+    call("undo", "POST", "undo", json!({}), 200);
+    call("undo", "POST", "undo", json!({}), 200);
+    assert_eq!(call("list_beats", "GET", "cuts/close/beats", json!({"id":"close"}), 200)["beats"], beats_before);
+
     // T-058, T-056 and F-033 contracts; `overrides/bulk` must not be taken for a placement id.
     let before = call("get_scene", "GET", "scene", json!({}), 200);
     let args = json!({"id":"wide","placement_ids":["actor","partner"],"anchor":"end","visible":false});

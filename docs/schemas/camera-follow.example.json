@@ -1,0 +1,10 @@
+{
+  "$comment": "A `camera_follow` beat for CutDef.beats: the camera tracks placement `actor` from frame 0 to 95, 3.2 m along world X and 1.55 m up, aimed 1.35 m above it (chest height). Offsets are world-space metres. Optional `lookAtPlacementId` aims at another placement instead. Applied after placement paths and group transforms and before camera shake; lens and roll keep their interpolated values.",
+  "kind": "camera_follow",
+  "id": "track-actor",
+  "startFrame": 0,
+  "endFrame": 95,
+  "placementId": "actor",
+  "offsetM": [3.2, 1.55, 0],
+  "lookOffsetM": [0, 1.35, 0]
+}

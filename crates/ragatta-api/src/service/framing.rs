@@ -200,7 +200,9 @@ impl Service {
 
         let diagnostics = diagnostics(&report, &r.targets, margin, eye_source, rounds);
         self.dispatch_locked(Diff::SetCutCamera { cut_id: cut_id.clone(), anchor: dest, camera: cam.clone() })?;
-        Ok(json!({"cutId":cut_id,"anchor":dest,"frame":frame_no,"camera":cam,"report":{"width":w,"height":h,"placements":report},"diagnostics":diagnostics}))
+        let warnings = self.anchor_follow_warnings(&cut_id, dest);
+        Ok(json!({"cutId":cut_id,"anchor":dest,"frame":frame_no,"camera":cam,"report":{"width":w,"height":h,"placements":report},"diagnostics":diagnostics,
+            "warnings":warnings}))
     }
 }
 

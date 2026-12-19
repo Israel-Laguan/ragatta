@@ -58,6 +58,7 @@ impl From<RuntimeError> for ApiError {
     }
 }
 
+mod actions;
 mod assembly;
 mod authoring;
 mod beats;
@@ -73,6 +74,7 @@ mod poses;
 mod scene;
 mod sessions;
 mod sheet;
+pub use actions::UpsertActionReq;
 pub use assembly::{SetAssemblyChoiceReq, SetLicenseAllowlistReq};
 pub use authoring::*;
 pub use capture::CaptureStillReq;
@@ -748,7 +750,14 @@ impl Service {
     pub fn save_camera_to_cut(&self, id: String, r: CutAnchorReq) -> ApiResult {
         let a = anchor(&r.anchor)?;
         self.dispatch(Diff::SaveCameraToCut { cut_id: id.clone(), anchor: a })?;
-        Ok(json!({ "cutId": id, "anchor": a, "camera": self.bus.state().active_camera }))
+        Ok(json!({ "cutId": id, "anchor": a, "camera": self.bus.state().active_camera, "warnings": self.anchor_follow_warnings(&id, a) }))
+    }
+
+    /// `cameraFollowOverridesCamera` for an anchor whose camera was just edited.
+    fn anchor_follow_warnings(&self, cut_id: &str, anchor: CutAnchorMode) -> Vec<Value> {
+        let state = self.bus.state();
+        let Some(scene) = state.active_scene() else { return vec![] };
+        scene.cuts.iter().find(|c| c.id == cut_id).map_or_else(Vec::new, |c| beats::ref_warnings(scene, c, Some(anchor)))
     }
 
     /// Output paths are confined to `out_dir` (agents must not write arbitrary files).
