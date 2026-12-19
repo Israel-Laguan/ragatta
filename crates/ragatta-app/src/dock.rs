@@ -117,7 +117,7 @@ impl TabViewer for Viewer<'_> {
                     self.panels.assets.deselect();
                 }
             }
-            Tab::Inspector if self.panels.scene.has_selection() => self.panels.scene.inspector_ui(ui, self.live, self.prefs.grid_snap_m),
+            Tab::Inspector if self.panels.scene.has_selection() => self.panels.scene.inspector_ui_with_snap(ui, self.live, self.prefs.grid_snap_m),
             Tab::Inspector => self.panels.assets.inspector_ui(ui, self.live),
             Tab::Cuts => self.panels.cuts.ui(ui, self.live),
             Tab::Photo => self.panels.photo.ui(ui, self.live),

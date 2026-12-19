@@ -113,13 +113,14 @@ fn setup(mut commands: Commands, mut egui: ResMut<EguiGlobalSettings>) {
 }
 
 fn save_prefs_on_exit(prefs: Res<ragatta_app::prefs::AppPrefs>, path: Res<PrefsPath>, mut exit: MessageReader<AppExit>) {
-    if exit.read().next().is_some() {
-        if let Err(error) = prefs.save(&path.0) {
-            eprintln!("could not save app preferences: {error}");
-        }
+    if exit.read().next().is_some()
+        && let Err(error) = prefs.save(&path.0)
+    {
+        eprintln!("could not save app preferences: {error}");
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn dock_ui(
     mut contexts: EguiContexts,
     mut dock: ResMut<Dock>,

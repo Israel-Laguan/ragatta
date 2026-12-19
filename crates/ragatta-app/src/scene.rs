@@ -169,7 +169,11 @@ impl ScenePanel {
         r.is_ok()
     }
 
-    pub fn inspector_ui(&mut self, ui: &mut egui::Ui, live: &mut LiveScene, grid_snap_m: Option<f32>) {
+    pub fn inspector_ui(&mut self, ui: &mut egui::Ui, live: &mut LiveScene) {
+        self.inspector_ui_with_snap(ui, live, None);
+    }
+
+    pub fn inspector_ui_with_snap(&mut self, ui: &mut egui::Ui, live: &mut LiveScene, grid_snap_m: Option<f32>) {
         self.prune_selection(live);
         if self.selection.len() > 1 {
             return self.multi_inspector_ui(ui, live);
