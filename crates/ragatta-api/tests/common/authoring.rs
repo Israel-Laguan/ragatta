@@ -1,6 +1,8 @@
 //! One script for REST, stdio and Streamable HTTP. Only tracked fixtures are required.
 use serde_json::{Value, json};
 
+#[path = "actions.rs"]
+mod actions;
 #[path = "assembly.rs"]
 mod assembly;
 #[path = "capture.rs"]
@@ -77,6 +79,7 @@ pub fn run(mut call: impl FnMut(&str, &str, &str, Value, u16) -> Value) {
     assert_eq!(call("get_scene", "GET", "scene", json!({}), 200), before);
     timeline::run(&mut call);
     assembly::run(&mut call);
+    actions::run(&mut call);
     call(
         "import_asset",
         "POST",

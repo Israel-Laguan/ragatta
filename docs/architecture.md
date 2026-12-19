@@ -199,6 +199,8 @@ pub struct AppState {
 
 `SceneDoc.selected_cut_id` (serialized as `selectedCutId`) records the selected cut when a session is saved. Loading restores it when it still exists; otherwise the first cut by `order` is selected.
 
+`SceneDoc.actions` (`actions`: action id → ordered `placement_path` beats, T-061) holds shared actions. A cut's `action_ref` beat plays one on the cut's own timing (`sourceStartFrame + frame - startFrame`); scenes without actions omit the field, so older manifests load and save unchanged.
+
 `SceneDoc.pose_overrides` (`poseOverrides`: asset id → pose id → `NamedPose`, T-065) holds the scene's own poses. A placement's `pose_or_anim` resolves to the scene pose first, then the library pose, so pose edits travel with the session file and the library is never written. Loading validates each scene pose against its asset like a library pose; poses of a missing asset are kept.
 
 ---
@@ -227,6 +229,9 @@ pub enum Diff {
     UpsertGroup { scene_id: SceneId, group: GroupDef },
     RemoveGroup { scene_id: SceneId, group_id: GroupId, delete_members: bool },
     SetPlacementGroup { scene_id: SceneId, placement_id: PlacementId, group_id: Option<GroupId> },
+    // Shared actions (T-061): placement_path lists that cuts play through action_ref beats. Removing one leaves its refs dormant.
+    UpsertAction { scene_id: SceneId, action_id: String, beats: Vec<CutBeat> },
+    RemoveAction { scene_id: SceneId, action_id: String },
     // Several Diffs as one: all or nothing, one undo step, effects concatenated. Must be non-empty and must not contain Undo/Redo. The resource policy estimates its members.
     Batch { diffs: Vec<Diff> },
 

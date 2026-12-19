@@ -1,5 +1,6 @@
 //! Ragatta core: pure, GPU-free authoritative state. No renderer handles ever enter `AppState`.
 
+pub mod action;
 pub mod assembly;
 pub mod beat;
 pub mod diff;
@@ -13,6 +14,7 @@ pub mod pose;
 pub mod rig;
 pub mod sequence;
 
+pub use action::PathSpan;
 pub use beat::{CutBeat, KnownBeat};
 pub use diff::{Diff, ReconcileError, SideEffect, reconcile};
 pub use history::{History, UndoWatch};

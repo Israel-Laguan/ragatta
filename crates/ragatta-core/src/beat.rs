@@ -1,8 +1,8 @@
 //! Timeline beats: effects that run over a frame range of a cut, on top of the start/end interpolation.
 //!
 //! A beat is active for `startFrame <= frame <= endFrame` (inclusive) and has no effect outside that range, so a frame outside every
-//! beat renders exactly like the same cut without beats. Five kinds are typed (`light`, `camera_shake`, `placement_path`, `particles`,
-//! `camera_follow`). Any other `kind` is kept as raw JSON so a manifest written by a newer version round-trips untouched.
+//! beat renders exactly like the same cut without beats. Six kinds are typed (`light`, `camera_shake`, `placement_path`, `particles`,
+//! `camera_follow`, `action_ref`). Any other `kind` is kept as raw JSON so a manifest written by a newer version round-trips untouched.
 //!
 //! Everything here is pure and wall-clock free: camera shake is a hash of (cut seed, beat id, sample index), never a thread RNG.
 
@@ -104,6 +104,19 @@ pub enum KnownBeat {
         #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
         extra: serde_json::Map<String, Value>,
     },
+    /// Plays the scene action `actionId` (shared `placement_path` beats) at source frame `sourceStartFrame + frame - startFrame`,
+    /// in place in the cut's beat order. Dormant while the action is missing.
+    #[serde(rename_all = "camelCase")]
+    ActionRef {
+        id: String,
+        start_frame: u32,
+        end_frame: u32,
+        action_id: String,
+        #[serde(default)]
+        source_start_frame: u32,
+        #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
+        extra: serde_json::Map<String, Value>,
+    },
 }
 
 fn d_rate() -> f32 {
@@ -119,7 +132,7 @@ fn d_white() -> String {
     "#ffffff".into()
 }
 
-const KNOWN_KINDS: [&str; 5] = ["light", "camera_shake", "placement_path", "particles", "camera_follow"];
+const KNOWN_KINDS: [&str; 6] = ["light", "camera_shake", "placement_path", "particles", "camera_follow", "action_ref"];
 
 impl CutBeat {
     pub fn id(&self) -> Option<&str> {
@@ -211,7 +224,8 @@ impl KnownBeat {
             | KnownBeat::CameraShake { id, .. }
             | KnownBeat::PlacementPath { id, .. }
             | KnownBeat::Particles { id, .. }
-            | KnownBeat::CameraFollow { id, .. } => id,
+            | KnownBeat::CameraFollow { id, .. }
+            | KnownBeat::ActionRef { id, .. } => id,
         }
     }
 
@@ -222,7 +236,8 @@ impl KnownBeat {
             | KnownBeat::CameraShake { start_frame, end_frame, .. }
             | KnownBeat::PlacementPath { start_frame, end_frame, .. }
             | KnownBeat::Particles { start_frame, end_frame, .. }
-            | KnownBeat::CameraFollow { start_frame, end_frame, .. } => (*start_frame, *end_frame),
+            | KnownBeat::CameraFollow { start_frame, end_frame, .. }
+            | KnownBeat::ActionRef { start_frame, end_frame, .. } => (*start_frame, *end_frame),
         }
     }
 
@@ -283,6 +298,11 @@ impl KnownBeat {
                     return Err(format!("beat `{id}`: offsetM equals lookOffsetM on the same placement, so the camera would sit on its target"));
                 }
             }
+            KnownBeat::ActionRef { action_id, .. } => {
+                if action_id.is_empty() {
+                    return Err(format!("beat `{id}`: actionId must not be empty"));
+                }
+            }
         }
         Ok(())
     }
@@ -330,8 +350,8 @@ impl KnownBeat {
                 let Some(p) = placements.get_mut(placement_id) else { return };
                 p.transform.pos = along(waypoints, speed_m_s * local as f32 / fps);
             }
-            // Particles: `emit` adds them. Follow needs the scene's world transforms (`sequence.rs`).
-            KnownBeat::Particles { .. } | KnownBeat::CameraFollow { .. } => {}
+            // Particles: `emit` adds them. Follow and action refs need the scene (`sequence.rs`).
+            KnownBeat::Particles { .. } | KnownBeat::CameraFollow { .. } | KnownBeat::ActionRef { .. } => {}
         }
     }
 

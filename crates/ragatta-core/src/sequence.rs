@@ -132,12 +132,18 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
     for (id, light) in &mut scene.lights {
         cut.apply_light(id, light, t);
     }
-    // Beats last, so they act on the interpolated frame. Outside their frame range they do nothing. Phases: paths, lights and
-    // particles in list order (later paths win); then the last active camera follow on the moved placements; then shake on top.
+    // Beats last, so they act on the interpolated frame. Outside their frame range they do nothing. Phases: paths (inline and
+    // shared through action refs), lights and particles in list order (later paths win); then the last active camera follow on the moved placements; then shake on top.
     let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::NoActiveScene)?;
     s.particles.clear(); // frame-local: never carry over particles from the input state
     let known = || cut.beats.iter().filter_map(|b| if let CutBeat::Known(k) = b { Some(k) } else { None });
     for b in known().filter(|b| !matches!(b, KnownBeat::CameraShake { .. })) {
+        // A shared action plays its paths here, at the ref's source frame (T-061).
+        if let Some((source_frame, paths)) = crate::action::active(&src.actions, b, frame) {
+            for p in paths.iter().filter_map(|p| if let CutBeat::Known(k) = p { Some(k) } else { None }) {
+                p.apply(source_frame, fps, cut.deterministic_seed, &mut s.active_camera, &mut scene.lights, &mut scene.placements);
+            }
+        }
         b.apply(frame, fps, cut.deterministic_seed, &mut s.active_camera, &mut scene.lights, &mut scene.placements);
         b.emit(frame, fps, cut.deterministic_seed, &mut s.particles);
     }

@@ -529,6 +529,9 @@ pub struct SceneDoc {
     pub lights: BTreeMap<String, LightDef>,
     #[serde(default)]
     pub cuts: Vec<CutDef>,
+    /// Shared actions (T-061): id -> ordered `placement_path` beats, played by cut `action_ref` beats on the cut's own timing.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub actions: BTreeMap<String, Vec<crate::beat::CutBeat>>,
     /// Scene-local poses (T-065): asset id -> pose id -> pose. They shadow the library pose of the same id and are saved with
     /// the scene; the library file is never written.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

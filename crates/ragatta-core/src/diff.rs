@@ -66,6 +66,17 @@ pub enum Diff {
         scene_id: SceneId,
         light_id: String,
     },
+    /// Add a shared action (T-061), or replace the one with the same id. Only `placement_path` beats.
+    UpsertAction {
+        scene_id: SceneId,
+        action_id: String,
+        beats: Vec<CutBeat>,
+    },
+    /// Remove a shared action; `action_ref` beats naming it stay, dormant.
+    RemoveAction {
+        scene_id: SceneId,
+        action_id: String,
+    },
     UpdateTransform {
         scene_id: SceneId,
         placement_id: PlacementId,
@@ -387,6 +398,7 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
             crate::group::check_membership(&scene)?;
             scene.lights.values().try_for_each(validate_light)?;
             scene.cuts.iter().try_for_each(validate_cut)?;
+            scene.actions.iter().try_for_each(|(id, beats)| crate::action::validate(id, beats))?;
             s.render_pass = scene.render_pass;
             let selected_cut_id = scene
                 .selected_cut_id
@@ -457,6 +469,8 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
             scene_mut(&mut s, &scene_id)?.lights.remove(&light_id).ok_or_else(|| ReconcileError::Invalid(format!("no light `{light_id}`")))?;
             vec![SideEffect::RebuildProjection]
         }
+        Diff::UpsertAction { scene_id, action_id, beats } => crate::action::upsert(scene_mut(&mut s, &scene_id)?, action_id, beats)?,
+        Diff::RemoveAction { scene_id, action_id } => crate::action::remove(scene_mut(&mut s, &scene_id)?, &action_id)?,
         Diff::UpdateTransform { scene_id, placement_id, transform } => {
             validate_transform(&transform)?;
             placement_mut(&mut s, &scene_id, &placement_id)?.transform = transform;

@@ -58,6 +58,7 @@ impl From<RuntimeError> for ApiError {
     }
 }
 
+mod actions;
 mod assembly;
 mod authoring;
 mod beats;
@@ -73,6 +74,7 @@ mod poses;
 mod scene;
 mod sessions;
 mod sheet;
+pub use actions::UpsertActionReq;
 pub use assembly::{SetAssemblyChoiceReq, SetLicenseAllowlistReq};
 pub use authoring::*;
 pub use capture::CaptureStillReq;
@@ -755,7 +757,7 @@ impl Service {
     fn anchor_follow_warnings(&self, cut_id: &str, anchor: CutAnchorMode) -> Vec<Value> {
         let state = self.bus.state();
         let Some(scene) = state.active_scene() else { return vec![] };
-        scene.cuts.iter().find(|c| c.id == cut_id).map_or_else(Vec::new, |c| beats::follow_warnings(scene, c, Some(anchor)))
+        scene.cuts.iter().find(|c| c.id == cut_id).map_or_else(Vec::new, |c| beats::ref_warnings(scene, c, Some(anchor)))
     }
 
     /// Output paths are confined to `out_dir` (agents must not write arbitrary files).

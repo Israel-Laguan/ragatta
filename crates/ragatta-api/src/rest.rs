@@ -150,6 +150,12 @@ pub fn router(svc: Arc<Service>) -> Router {
             put(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.upsert_group(id, r))) })
                 .delete(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.remove_group(id, r))) }),
         )
+        .route("/api/v1/actions", get(|State(s): S| async move { reply(s.list_actions()) }))
+        .route(
+            "/api/v1/actions/{id}",
+            put(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.upsert_action(id, r))) })
+                .delete(|State(s): S, Path(id): Path<String>| async move { reply(s.remove_action(id)) }),
+        )
         // Session routes read and write files (with fsync), so they run off the async executor.
         .route(
             "/api/v1/sessions",
