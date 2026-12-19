@@ -29,6 +29,8 @@ A plan file (items, order, file estimate) lives here only while its PR is planne
 | [#20](https://github.com/Israel-Laguan/ragatta/pull/20) | m6-sockets | T-057, T-062 | merged 2026-12-18. 24 files, 1,358 changed lines (+1,276 / −82). Owner's merge recorded as acceptance of the over-cap size (waiver documented retrospectively). |
 | [#21](https://github.com/Israel-Laguan/ragatta/pull/21) | m6-fx | T-066, B-021 (B-015 stays in backlog) | merged 2026-12-19. 25 files, 993 changed lines (+800 / −193). |
 | [#22](https://github.com/Israel-Laguan/ragatta/pull/22) | m6-characters | T-069 (T-068 moved to m6-motion) | merged 2026-12-19. 29 files, about 1,250 changed lines (+1,170 / −80) after review fixes; 1,016 at first review. Owner waived the 16-line overage; the review fixes (about 200 lines, mostly tests) are not covered by that waiver. |
+| [#23](https://github.com/Israel-Laguan/ragatta/pull/23) | m6-motion | T-055, T-061, T-068 | merged 2026-12-19: 38 files, about 1,940 changed lines (+1,565 / −374). Owner waiver granted 2026-12-19 for one bundled PR over the line cap. T-055 and T-061 done; T-068 calibration built but not converged, so T-068 stays open and S-012 blocked. |
+| (pending) | m6-visual | S-008, T-043, S-007, T-067 | ready for review; PR number to be linked in the closeout commit. |
 
 ## Planned PRs
 
@@ -37,8 +39,7 @@ Estimates include tests, docs and mechanical changes. Each row owns its listed i
 | Plan | Branch | Items in order | Dependencies and estimates |
 |---|---|---|---|
 | [Plan](pr-m6-retests.md) | m6-retests | S-010, S-012, regression and manual QA | After #18, m6-assets, #14, m6-cuts, m6-preview, m6-characters, m6-motion (T-068) and #20. S-010 may run as soon as its gate passes. 16–28 files, 600–950 lines. Bundle if below 25 files. |
-| [#23](https://github.com/Israel-Laguan/ragatta/pull/23) ([plan](pr-m6-motion.md)) | m6-motion | T-055, T-061, T-068 | open: 38 files, about 1,940 changed lines (+1,565 / −374). Owner waiver granted 2026-12-19 for one bundled PR over the line cap. T-055 and T-061 done; T-068 calibration built but not converged, so T-068 stays open and S-012 blocked. |
-| [Plan](pr-m6-visual.md) | m6-visual | S-008, T-043, S-007, T-067 | Independent after #10. 26–31 files, 840–960 lines. |
+| [Plan](pr-m6-motion.md) | m6-motion-followup | T-068 (calibration fixes and combined regression) | After #23. Unsized; see the plan. Keeps T-068 open and S-012 blocked until its gate passes. |
 | [Plan](pr-m7-reactive.md) | m7-reactive | F-025, F-026 | After M-006 closes. 28–36 files, 850–1,000 lines. |
 | [Plan](pr-m7-recovery.md) | m7-recovery | F-027, F-028 | After m7-reactive. 25–32 files, 700–950 lines. Closes M-007. |
 

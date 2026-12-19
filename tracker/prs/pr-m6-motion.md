@@ -1,19 +1,32 @@
-# PR plan for m6-motion
+# PR plan for m6-motion-followup
 
-Planned after m6-cuts, #18. Estimated 18–27 files and 600–900 changed lines including tests, docs and tracker updates. **Bundle before opening.** One PR (2026-12-19): T-055, T-061 and T-068 ship together as #23 under an owner waiver for the line cap (38 files, about 1,940 changed lines (+1,565 / −374)). T-068 stays open until its calibration converges. See [sizing and completion rules](README.md#sizing-and-completion).
+Follow-up to #23 (m6-motion, merged 2026-12-19: T-055 and T-061 done, T-068 calibration built but **not converged**). This plan fixes what review found wrong with the calibration loop and adds the missing combined regression. T-068 stays open and S-012 blocked until the gate below passes. See [sizing and completion rules](README.md#sizing-and-completion).
 
-Extend core beat and camera evaluation plus MCP authoring after the static composition work. T-068 (canonical-pose calibration) moved here from m6-characters: it needs a human-run closed loop and must finish before the stress retest.
+## Findings and required follow-up
 
-## Implementation order
+| Priority | Finding | Required follow-up |
+|---|---|---|
+| P0 | **False calibration convergence**: fallback rotations and unmeasured facing count as zero residual | Exclude fallback rotations and unmeasured facing from residuals. Require a confident torso and the relevant limb measurements before reporting convergence. |
+| P0 | **T-068 remains unconverged** | Add a detector-independent forward-kinematics check against rendered rig landmarks, and correct framing, before refining pose angles. |
+| P1 | Stale detection cache | Key extracted detections by image content and extraction configuration; invalidate stale results when calibration is rerun. |
+| P1 | Incorrect iteration evidence | Keep the winning iteration's mirror parameters and framing metrics. Handle empty detections without crashing. |
+| P1 | No combined motion regression | Two independent follow cameras tracking the same curved shared path at start, midpoint and end, including editing, reload and random access. |
 
-1. **T-055** Follow a placement over a cut with camera offset and look target evaluated at the requested frame.
+## Verified calibration evidence (2026-12-19)
 
-2. **T-061** Share action beats across coverage cuts while preserving cut-local cameras and timing.
+| Rig | Reference | Measured joints | Maximum bone residual |
+|---|---|---:|---:|
+| RiggedFigure | shot-10 | 0 | Unmeasurable |
+| RiggedFigure | f-048 | 7 | 75.25° |
+| CesiumMan | shot-10 | 6 | 7.41° |
+| CesiumMan | f-048 | 16 | 22.92° |
 
-3. **T-068** Convert [canonical VRM 1.0 poses](../../docs/spikes/013-pose.md) through calibrated rig profiles for `TEST-RIGGEDFIGURE` and `TEST-CESIUMMAN` (`fit_ik.py` pattern: coarse-to-fine `root_yaw`, `±15°` `spine[1]` bound, auto-detected knee-bend sign, `resetToBindPose` handling, `±yaw` occlusion/VLM disambiguation). Drive the closed loop through the existing MCP tools and record the 17-joint `--diff` (`PCK@0.15th`, `sw/th`, `headClipped == false`, read from `frame_report`: `headClipped`, `headTopMargin`, `torsoHeightFraction`). Cover missing joints (`missingBone`), knee signs, twist limits, bind-pose reset, moving/frozen clip layering and persistence after reload. Canonical nodes must resolve through `boneMap`. The loop needs rtmlib/ONNX models, `cv2` and the `renders/matrix-ref` shots, none of which are committed. Optional spike first: [`character-retargeting`](https://crates.io/crates/character-retargeting) 0.1.0 (license `(MIT OR Apache-2.0) AND Apache-2.0`, brand new), adopted only if its PCK on both rigs matches the Python baseline (90.0% / 75.0%).
+False-positive repro: with a single confident nose landmark, the current implementation returned zero facing and zero bone residuals, i.e. "converged". Baseline verification at #23: 13 motion tests and 10 portable pose tests pass; one timing benchmark is intentionally ignored.
 
-## Acceptance and limits
+## Gate for closing T-068 and unblocking S-012
 
-Compare two cameras on the same action at start, midpoint and end, including a curved path. Verify deterministic random access, missing references and compatibility with inline beats. Exclude unrelated timeline editing.
+Both rigs show meaningful measurements, residuals below 5°, acceptable framing (`headClipped == false`, sensible `torsoHeightFraction`), persistence after reload, and a successful visual review. T-055 and T-061 stay done.
 
-Reference one shared beat from both cuts. Edit it once and verify both change after reload while each camera and local timing remain independent.
+## Estimate and limits
+
+Not yet sized; size it before opening and split at an item boundary if it exceeds 25-100 files or 1,000 changed lines (a waiver is not assumed). The closed loop still needs rtmlib/ONNX models, `cv2` and `renders/matrix-ref`, none of which are committed.

@@ -90,7 +90,9 @@ pub fn input(
     }
     let axis = |neg: KeyCode, pos: KeyCode| keys.pressed(pos) as i8 as f32 - keys.pressed(neg) as i8 as f32;
     let fly = Vec3::new(axis(KeyCode::KeyA, KeyCode::KeyD), axis(KeyCode::KeyQ, KeyCode::KeyE), axis(KeyCode::KeyS, KeyCode::KeyW));
-    if fly != Vec3::ZERO && !typing {
+    // Ctrl+D is Clone, not "fly right".
+    let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
+    if fly != Vec3::ZERO && !typing && !ctrl {
         let speed = if keys.pressed(KeyCode::ShiftLeft) { 6.0 } else { 1.5 };
         translate(cam, fly * speed * time.delta_secs());
     }

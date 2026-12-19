@@ -512,6 +512,9 @@ fn rest_upsert_pose_route() {
     let url = "/api/v1/assets/CHAR-SKETCHFAB-A/poses/stride";
     assert_eq!(http(&addr, "PUT", url, Some(json!({ "label": "Stride" }))).0, 200);
     assert_eq!(pose_of(&addr, "CHAR-SKETCHFAB-A", "stride")["sampleTimeSec"], 0.5, "an unrelated edit keeps the frozen time");
+    // T-067: resending the same clip without a time is an unchanged source_clip, so the frozen time stays.
+    assert_eq!(http(&addr, "PUT", url, Some(json!({ "source_clip": "male_Walk" }))).0, 200);
+    assert_eq!(pose_of(&addr, "CHAR-SKETCHFAB-A", "stride")["sampleTimeSec"], 0.5, "an unchanged source_clip keeps the frozen time");
     assert_eq!(http(&addr, "PUT", url, Some(json!({ "source_clip": "male_Run" }))).0, 200);
     assert!(pose_of(&addr, "CHAR-SKETCHFAB-A", "stride")["sampleTimeSec"].is_null(), "a new clip does not inherit the old time");
     assert_eq!(http(&addr, "PUT", url, Some(json!({ "replace": true }))).0, 200);
