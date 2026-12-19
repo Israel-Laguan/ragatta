@@ -121,11 +121,38 @@ jobs:
       - name: "Run tests with coverage (a failure here is usually a test failure: repro as the renderer checks)"
         run: cargo llvm-cov --workspace --lcov --output-path lcov.info
       - name: Coverage summary
+        shell: bash
         run: |
-          echo '## Coverage' >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          cargo llvm-cov report >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          awk -F: '
+            /^LF:/  { lines += $2 }
+            /^LH:/  { lines_hit += $2 }
+            /^FNF:/ { functions += $2 }
+            /^FNH:/ { functions_hit += $2 }
+            function percent(hit, total) {
+              return total ? sprintf("%.2f%%", 100 * hit / total) : "N/A"
+            }
+            END {
+              line_pct = percent(lines_hit, lines)
+              function_pct = percent(functions_hit, functions)
+              printf "::notice title=Coverage::Lines %s, functions %s\n", line_pct, function_pct
+              summary = ENVIRON["GITHUB_STEP_SUMMARY"]
+              print "## Coverage\n" >> summary
+              print "| Metric | Covered | Total | Coverage |" >> summary
+              print "| --- | ---: | ---: | ---: |" >> summary
+              printf "| Lines | %d | %d | %s |\n", lines_hit, lines, line_pct >> summary
+              printf "| Functions | %d | %d | %s |\n", functions_hit, functions, function_pct >> summary
+            }
+          ' lcov.info
+
+          {
+            echo
+            echo '<details><summary>Coverage by file</summary>'
+            echo
+            echo '```text'
+            cargo llvm-cov report
+            echo '```'
+            echo '</details>'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: lcov
