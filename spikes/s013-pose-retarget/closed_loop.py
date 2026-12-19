@@ -1,206 +1,201 @@
 #!/usr/bin/env python3
-"""S-013 automated closed-loop pose reproduction driver:
-  1. Extract RTMW3D on reference image
-  2. Fit initial pose via fit_ik.py (coarse-to-fine root_yaw + 2D+3D IK)
-  3. Render iter1 in Ragatta -> extract RTMW3D -> compute canonical angular --diff
-  4. Apply damped angular correction -> render iter2 -> re-extract -> keep best
-  5. Build 4-row comparison image
+"""T-068 closed-loop pose calibration through MCP (`ragatta-api --mcp-stdio`).
+
+Per rig and reference image:
+  1. RTMW3D on the reference (cached), foreground person, Canonical Humanoid Pose v1 (client-side).
+  2. Frame a one-frame studio cut on the rig, then fit root yaw + bone overrides (fit_ik.py, mirrored-yaw candidates).
+  3. Iterate: upsert_pose (scene-local named pose) + update_placement (root facing) -> capture_still -> frame_report ->
+     RTMW3D on the still -> 17-joint diff. Correct by shifting the fit's 2D targets by the damped reference-minus-render joint
+     offsets and refitting (plus a damped yaw bias from the facing delta); a worse step restarts from the best with half the gain.
+  4. Stop when facing and every confidently measured bone are within --tol degrees and frame_report says headClipped == false.
+  5. Re-apply the best iteration, save_session, open_session, and check the pose, facing and capture survive the reload.
+
+Every iteration is logged to <run>/<rig>-<ref>/iterations.jsonl with a comparison strip for human review (--review pauses
+after each one). Needs the repo venv (.venv-s013: numpy, opencv, rtmlib, onnxruntime) and a built ragatta-api.
+
+  .venv-s013/bin/python spikes/s013-pose-retarget/closed_loop.py --review
 """
 
 import argparse
 import json
 import math
-import os
 import subprocess
 import sys
 from pathlib import Path
 
+import fit_ik
+import retarget
+from mcp_client import ROOT, McpClient, calibration_library
 
-def run(cmd):
-    return subprocess.check_output(cmd, text=True)
+HERE = Path(__file__).resolve().parent
+REFS = [ROOT / "renders/matrix-ref/shots/shot-10.png", ROOT / "renders/matrix-ref/every-0.5s/f-048.png"]
+RIGS = ["TEST-RIGGEDFIGURE", "TEST-CESIUMMAN"]
+W, H = 960, 404
 
 
-def frame_camera_to_reference(ref_doc, ref_person_idx, rig_neck_y=1.42, rig_th=0.48, focal_mm=50.0, sensor_h_mm=24.0, out_w=960, out_h=404):
-    ref_w = max(1.0, float(ref_doc.get("width", out_w)))
-    ref_h = max(1.0, float(ref_doc.get("height", out_h)))
-    p = next(x for x in ref_doc["people"] if x["personIndex"] == ref_person_idx)
-    k = p["keypoints2d"]
-    neck_u = 0.5 * (k[5][0] + k[6][0]) / ref_w
-    neck_v = 0.5 * (k[5][1] + k[6][1]) / ref_h
-    hip_u = 0.5 * (k[11][0] + k[12][0]) / ref_w
-    hip_v = 0.5 * (k[11][1] + k[12][1]) / ref_h
-    ref_th_frac = max(0.15, math.hypot((neck_u - hip_u) * (ref_w / ref_h), neck_v - hip_v))
+def extract(image, out_dir):
+    out = Path(out_dir) / f"{Path(image).stem}.rtmw3d.json"
+    if not out.exists():
+        subprocess.check_call([sys.executable, str(HERE / "extract_rtmw3d.py"), str(image), "--out-dir", str(out_dir)], stdout=subprocess.DEVNULL)
+    return json.loads(out.read_text())
 
-    tan_half = (sensor_h_mm * 0.5) / focal_mm
-    vis_h = rig_th / ref_th_frac
-    # Ensure top of head (rig_neck_y + 0.36m) stays inside top 8% of viewport (<= target_y + 0.42 * vis_h)
+
+def frame_camera(ref_doc, person, neck_y, torso_m, focal_mm=50.0, sensor_h_mm=24.0):
+    """A camera that puts the rig's neck where the reference's is, with the same torso height fraction (head kept in frame)."""
+    k, rw, rh = person["keypoints2d"], float(ref_doc["width"]), float(ref_doc["height"])
+    neck_u, neck_v = 0.5 * (k[5][0] + k[6][0]) / rw, 0.5 * (k[5][1] + k[6][1]) / rh
+    hip_u, hip_v = 0.5 * (k[11][0] + k[12][0]) / rw, 0.5 * (k[11][1] + k[12][1]) / rh
+    th_frac = max(0.15, math.hypot((neck_u - hip_u) * rw / rh, neck_v - hip_v))
+    head_m = 0.75 * torso_m  # neck to head top, roughly
+    vis_h = torso_m / th_frac
     if neck_v > 0.08:
-        vis_h = max(vis_h, 0.36 / (neck_v - 0.08))
-    vis_w = vis_h * (out_w / out_h)
-    target_x = -(neck_u - 0.5) * vis_w
-    target_y = rig_neck_y + (neck_v - 0.5) * vis_h
-    if neck_v <= 0.08:
-        target_y = max(target_y, rig_neck_y + 0.36 - 0.42 * vis_h)
-    dist = vis_h / (2.0 * tan_half)
-    return {
-        "id": "cam",
-        "name": "cam",
-        "pos": [round(target_x, 3), round(target_y, 3), round(dist, 3)],
-        "target": [round(target_x, 3), round(target_y, 3), 0.0],
-        "rollDeg": 0.0,
-        "focalLengthMm": focal_mm,
-        "sensorHeightMm": sensor_h_mm,
+        vis_h = max(vis_h, head_m / (neck_v - 0.08))
+    vis_w = vis_h * W / H
+    tx, ty = -(neck_u - 0.5) * vis_w, neck_y + (neck_v - 0.5) * vis_h
+    dist = vis_h / (2.0 * (sensor_h_mm * 0.5) / focal_mm)
+    r = lambda v: round(v, 4)  # noqa: E731
+    return {"pos": [r(tx), r(ty), r(dist)], "target": [r(tx), r(ty), 0.0], "rollDeg": 0.0, "focalLengthMm": focal_mm, "sensorHeightMm": sensor_h_mm}
+
+
+def ref_torso_px(person):
+    k = person["keypoints2d"]
+    return max(1.0, math.hypot(0.5 * (k[5][0] + k[6][0] - k[11][0] - k[12][0]), 0.5 * (k[5][1] + k[6][1] - k[11][1] - k[12][1])))
+
+
+def residuals(diff):
+    """Largest facing and per-bone angular residuals (degrees) over the bones measured with confidence in both images.
+    (None, None) when the detector found no confident joint on the render: nothing was measured."""
+    if not diff["measuredJoints"]:
+        return None, None
+    bones = max((abs(v) for d in diff["boneDeltas"].values() for v in d), default=None)
+    return abs(diff["facingDeltaDeg"]), bones
+
+
+def strip(ref_overlay, rag_overlay, text, out):
+    import cv2
+    import numpy as np
+
+    rows = []
+    for title, path in (("reference", ref_overlay), ("ragatta", rag_overlay)):
+        img = cv2.resize(cv2.imread(str(path)), (W, H), interpolation=cv2.INTER_AREA)
+        bar = np.full((30, W, 3), 24, dtype=np.uint8)
+        cv2.putText(bar, f"{title}: {text}" if title == "ragatta" else title, (10, 21), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (240, 240, 240), 1, cv2.LINE_AA)
+        rows.append(np.vstack([bar, img]))
+    cv2.imwrite(str(out), np.vstack(rows))
+
+
+def calibrate(rig, ref_image, lib_path, run_dir, args):
+    out = run_dir / f"{rig}-{ref_image.stem}"
+    out.mkdir(parents=True, exist_ok=True)
+    ref_doc = extract(ref_image, run_dir / "reference")
+    person = retarget.pick_foreground(ref_doc)
+    canonical = retarget.validate_canonical(retarget.rtmw3d_to_canonical(person))
+    (out / "reference.canonical.json").write_text(json.dumps(canonical, indent=2))
+
+    asset = next(a for a in json.loads(lib_path.read_text()) if a["id"] == rig)
+    skel = retarget.load_glb_skeleton(Path(asset["sourceUri"]), reset_to_bind_pose=bool(asset.get("resetToBindPose")))
+    bind = fit_ik.forward_kinematics_joints(skel, asset["boneMap"], [0, 0, 0], 0.0, {})
+    neck = 0.5 * (bind[5] + bind[6])
+    torso_m = float(math.dist(neck, 0.5 * (bind[11] + bind[12])))
+    cam = frame_camera(ref_doc, person, float(neck[1]), torso_m)
+    scene = {
+        "schemaVersion": 1, "id": "s013-calibration", "name": f"T-068 {rig} vs {ref_image.stem}",
+        "placements": {"actor": {"id": "actor", "assetId": rig}},
+        "lights": {"key": {"id": "key", "kind": "directional", "pos": [2.0, 4.0, 3.0], "colorHex": "#ffffff", "intensity": 2.5}},
+        "cuts": [{"id": "SHOT", "order": 1, "name": "Shot", "durationFrames": 1, "deterministicSeed": 1, "start": {"camera": cam}, "end": {"camera": cam}}],
     }
+    fit = fit_ik.fit_ik(skel, asset["boneMap"], [0, 0, 0], 0.0, cam, person)
+    yaw, ov = fit["rootYawRad"], fit["boneOverrides"]
+    log = open(out / "iterations.jsonl", "w")
+
+    with McpClient(lib_path, out / "mcp", software=args.software) as mcp:
+        mcp.call("load_scene", {"scene": scene})
+
+        def apply(yaw, ov):
+            mcp.call("upsert_pose", {"id": rig, "pose_id": "calib", "label": "T-068 calibration", "bone_overrides": ov, "replace": True})
+            mcp.call("update_placement", {"id": "actor", "pose_or_anim": "calib", "transform": {"pos": [0, 0, 0], "rot": [0, yaw, 0], "scale": [1, 1, 1]}})
+
+        def shoot(tag):
+            still = mcp.call("capture_still", {"cut_id": "SHOT", "anchor": "start", "width": W, "height": H, "out_path": f"{tag}.png", "path_only": True})
+            report = mcp.call("frame_report", {"cut_id": "SHOT", "anchor": "start", "width": W, "height": H})
+            actor = next(p for p in report["placements"] if p["id"] == "actor")
+            return still, {k: actor.get(k) for k in ("headClipped", "headTopMargin", "torsoHeightFraction")}
+
+        best, gain, prev, target, bias = None, args.gain, None, person, 0.0
+        for i in range(1, args.max_iter + 1):
+            apply(yaw, ov)
+            still, framing = shoot(f"iter-{i}")
+            diff = retarget.pose_diff(ref_doc, str(person["personIndex"]), extract(still["path"], out), "auto", allow_swap=True)
+            facing, bone = residuals(diff)
+            score = (framing["headClipped"] is not False, math.inf if facing is None else max(facing, bone or 0.0))
+            row = {"iteration": i, "rootYawRad": round(yaw, 4), "boneOverrides": ov, "gain": gain, "framing": framing, "sha256": still["sha256"],
+                   "facingResidualDeg": facing, "maxBoneResidualDeg": bone, "fit": fit if i == 1 else None,
+                   **{k: diff[k] for k in ("renderLabelsSwapped", "measuredJoints", "pck015Th", "meanDistTh", "swToThRef", "swToThRag", "boneDeltas")}}
+            log.write(json.dumps(row) + "\n")
+            log.flush()
+            text = f"it{i} PCK {diff['pck015Th']}% n={diff['measuredJoints']} facing {facing if facing is None else round(facing, 1)} bone {bone if bone is None else round(bone, 1)} clipped {framing['headClipped']}"
+            strip(run_dir / "reference" / f"{ref_image.stem}.overlay.png", out / f"iter-{i}.overlay.png", text, out / f"iter-{i}-review.png")
+            print(f"[{rig} {ref_image.stem}] {text}", flush=True)
+            if best is None or score < best[0]:
+                best = (score, i, yaw, json.loads(json.dumps(ov)), still["sha256"], diff, framing, target, bias)
+            if bone is not None and not score[0] and score[1] < args.tol:
+                break
+            if args.review and input("  Enter: next iteration | s: stop > ").strip().lower() == "s":
+                break
+            # Damped step from the best so far: shift the fit's 2D targets by the reference-minus-render offsets and refit, so the
+            # rig-aware IK maps image error to bone rotations; facing gets a damped yaw bias. A worse step halves the gain.
+            if prev is not None and score >= prev:
+                gain *= 0.5
+            prev = score
+            base_target, base_bias, bdiff = best[7], best[8], best[5]
+            target = json.loads(json.dumps(base_target))
+            th_px = ref_torso_px(person)
+            for idx, (dx, dy) in bdiff["jointOffsetsTh"].items():
+                target["keypoints2d"][int(idx)][0] += gain * dx * th_px
+                target["keypoints2d"][int(idx)][1] += gain * dy * th_px
+            bias = base_bias + math.radians(gain * bdiff["facingDeltaDeg"])
+            fit = fit_ik.fit_ik(skel, asset["boneMap"], [0, 0, 0], best[2] - base_bias, cam, target)
+            yaw, ov = fit["rootYawRad"] + bias, fit["boneOverrides"]
+
+        # Persist the best and check it survives save + reopen.
+        _, it, yaw, ov, sha, diff, framing, _, _ = best
+        apply(yaw, ov)
+        name = f"t068-{rig.lower()}-{ref_image.stem}"
+        mcp.call("save_session", {"name": name})
+        mcp.call("open_session", {"name": name, "strict": True})
+        reopened = mcp.call("get_scene")["scene"]
+        pose = reopened["poseOverrides"][rig]["calib"]["boneOverrides"]
+        same_pose = all(math.isclose(pose[b][k], ov[b][k], abs_tol=1e-3) for b in ov for k in range(3))
+        same_yaw = math.isclose(reopened["placements"]["actor"]["transform"]["rot"][1], yaw, abs_tol=1e-4)
+        again, _ = shoot("reopened")
+    persisted = same_pose and same_yaw and again["sha256"] == sha
+    facing, bone = residuals(diff)
+    converged = bone is not None and facing is not None and framing["headClipped"] is False and max(facing, bone) < args.tol
+    summary = {"rig": rig, "reference": ref_image.name, "bestIteration": it, "converged": converged, "persistedAfterReload": persisted,
+               "pck015Th": diff["pck015Th"], "renderLabelsSwapped": diff["renderLabelsSwapped"], "measuredJoints": diff["measuredJoints"], "meanDistTh": diff["meanDistTh"],
+               "swToTh": [diff["swToThRef"], diff["swToThRag"]], "facingResidualDeg": facing, "maxBoneResidualDeg": bone, "framing": framing,
+               "mirror": fit["mirror"], "session": name}
+    (out / "summary.json").write_text(json.dumps(summary, indent=2))
+    return summary
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Automated closed-loop pose reproduction")
-    parser.add_argument("--ref-image", type=Path, required=True)
-    parser.add_argument("--out-dir", type=Path, required=True)
-    parser.add_argument("--venv-py", type=Path, default=Path("/tmp/ragatta-s013-venv/bin/python"))
-    args = parser.parse_args()
-
-    args.out_dir.mkdir(parents=True, exist_ok=True)
-    ref_dir = args.out_dir / "reference"
-    iter_dir = args.out_dir / "iterations"
-    ref_dir.mkdir(parents=True, exist_ok=True)
-    iter_dir.mkdir(parents=True, exist_ok=True)
-    stem = args.ref_image.stem
-
-    # 1. Extract RTMW3D on reference image
-    run([str(args.venv_py), "spikes/s013-pose-retarget/extract_rtmw3d.py", str(args.ref_image), "--out-dir", str(ref_dir)])
-    ref_json = ref_dir / f"{stem}.rtmw3d.json"
-    ref_doc = json.loads(ref_json.read_text())
-
-    # Pick largest/highest-confidence foreground person
-    def fg_score(p):
-        k = p["keypoints2d"]
-        sw = math.hypot(k[5][0] - k[6][0], k[5][1] - k[6][1])
-        return (p.get("bodyConf", 0.0) + p.get("faceConf", 0.0)) * max(1.0, sw)
-
-    ref_person = max(ref_doc["people"], key=fg_score)["personIndex"]
-    print(f"Selected foreground ref_person={ref_person}")
-
-    # 2. Build clean single-character studio library & scene
-    lib_path = args.out_dir / "studio-library.json"
-    scene_path = args.out_dir / "studio-scene.json"
-    hero_asset_abs = Path(__file__).resolve().parents[2] / "input/sketchfab/Rigged-T-Pose-Human-Male-w-50-Face-Blendshapes-cc7e4596/scene.gltf"
-    lib = [
-        {
-            "id": "HERO-TPOSE",
-            "kind": "Character",
-            "name": "Mixamo T-Pose Male",
-            "sourceUri": os.path.relpath(hero_asset_abs, lib_path.parent),
-            "resetToBindPose": False,
-            "boneMap": {
-                "spine": "mixamorig_Spine_02",
-                "chest": "mixamorig_Spine2_04",
-                "neck": "mixamorig_Neck_05",
-                "head": "mixamorig_Head_06",
-                "upper_arm.L": "mixamorig_LeftArm_011",
-                "forearm.L": "mixamorig_LeftForeArm_012",
-                "hand.L": "mixamorig_LeftHand_013",
-                "upper_arm.R": "mixamorig_RightArm_035",
-                "forearm.R": "mixamorig_RightForeArm_036",
-                "hand.R": "mixamorig_RightHand_037",
-                "thigh.L": "mixamorig_LeftUpLeg_062",
-                "shin.L": "mixamorig_LeftLeg_063",
-                "thigh.R": "mixamorig_RightUpLeg_058",
-                "shin.R": "mixamorig_RightLeg_00",
-            },
-            "poses": {},
-            "tags": ["s013-studio"],
-            "clips": [],
-        }
-    ]
-    lib_path.write_text(json.dumps(lib, indent=2))
-
-    cam = frame_camera_to_reference(ref_doc, ref_person)
-    scene = {
-        "schemaVersion": 1,
-        "id": "s013-studio",
-        "name": "S-013 Closed Loop",
-        "placements": {
-            "hero": {"id": "hero", "assetId": "HERO-TPOSE", "transform": {"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]}, "poseOrAnim": "ik_pose"}
-        },
-        "lights": {"key": {"id": "key", "kind": "directional", "pos": [2.0, 4.0, 3.0], "colorHex": "#ffffff", "intensity": 2.5}},
-        "cuts": [{"id": "SHOT", "order": 1, "name": "Shot", "durationFrames": 2, "deterministicSeed": 1, "start": {"camera": cam}, "end": {"camera": cam}}],
-    }
-    scene_path.write_text(json.dumps(scene, indent=2))
-
-    # 3. Iter 1: fit_ik.py
-    ik = json.loads(
-        run([
-            sys.executable, "spikes/s013-pose-retarget/fit_ik.py",
-            "--rtmw3d", str(ref_json), "--person", str(ref_person),
-            "--library", str(lib_path), "--asset-id", "HERO-TPOSE",
-            "--scene", str(scene_path), "--cut", "SHOT", "--placement", "hero",
-        ])
-    )
-
-    def render_and_diff(tag, yaw_rad, overrides):
-        lib[0]["poses"]["ik_pose"] = {"id": "ik_pose", "label": tag, "boneOverrides": overrides}
-        lib_path.write_text(json.dumps(lib, indent=2))
-        scene["placements"]["hero"]["transform"]["rot"][1] = yaw_rad
-        scene_path.write_text(json.dumps(scene, indent=2))
-        png = iter_dir / f"{tag}.png"
-        run(["cargo", "run", "-q", "-p", "ragatta-cli", "--", "photo", "--library", str(lib_path), "--scene", str(scene_path), "--cut", "SHOT", "--out", str(png), "--width", "960", "--height", "404"])
-        run([str(args.venv_py), "spikes/s013-pose-retarget/extract_rtmw3d.py", str(png), "--out-dir", str(iter_dir)])
-        diff = json.loads(run([sys.executable, "spikes/s013-pose-retarget/retarget.py", "--diff", str(ref_json), str(ref_person), str(iter_dir / f"{tag}.rtmw3d.json"), "auto"]))
-        return png, diff
-
-    png1, diff1 = render_and_diff("iter1", ik["rootYawRad"], ik["boneOverrides"])
-    print("Iter 1 diff:", json.dumps(diff1))
-
-    # 4. Iter 2: damped closed-loop angular correction
-    yaw2 = round(ik["rootYawRad"] + math.radians(0.5 * diff1["facingDeltaDeg"]), 4)
-    ov2 = json.loads(json.dumps(ik["boneOverrides"]))
-    if "head" in diff1["boneDeltas"] and "head" in ov2:
-        ov2["head"][1] = round(ov2["head"][1] + 0.5 * diff1["boneDeltas"]["head"][1], 3)
-    png2, diff2 = render_and_diff("iter2", yaw2, ov2)
-    print("Iter 2 diff:", json.dumps(diff2))
-
-    candidates = [("iter1", png1, diff1, ik["rootYawRad"], ik["boneOverrides"]), ("iter2", png2, diff2, yaw2, ov2)]
-    comparable = [c for c in candidates if c[2].get("meanDistTh") is not None]
-    if not comparable:
-        print("ERROR: neither iteration produced comparable joint measurements", file=sys.stderr)
-        sys.exit(1)
-
-    def score_key(c):
-        d = c[2]
-        return (1 if d["viewport"]["headClipped"] else 0, d["meanDistTh"])
-
-    best_tag, best_png, best_diff, best_yaw, best_ov = min(comparable, key=score_key)
-    # Persist winning iteration to studio-library.json and studio-scene.json
-    lib[0]["poses"]["ik_pose"] = {"id": "ik_pose", "label": best_tag, "boneOverrides": best_ov}
-    lib_path.write_text(json.dumps(lib, indent=2))
-    scene["placements"]["hero"]["transform"]["rot"][1] = best_yaw
-    scene_path.write_text(json.dumps(scene, indent=2))
-    print(f"Best: {best_tag} | meanDistTh={best_diff['meanDistTh']} | PCK@0.15th={best_diff['pck015Th']}%")
-
-    # 5. Build 4-row comparison image (pass paths/titles via sys.argv)
-    comp_script = """
-import sys, cv2, numpy as np
-w, h = 960, 404
-out_path = sys.argv[1]
-pairs = [(sys.argv[i], sys.argv[i + 1]) for i in range(2, len(sys.argv), 2)]
-rows = []
-for title, img_path in pairs:
-    img = cv2.resize(cv2.imread(img_path), (w, h), interpolation=cv2.INTER_AREA)
-    bar = np.full((34, w, 3), 24, dtype=np.uint8)
-    cv2.putText(bar, title, (12, 23), cv2.FONT_HERSHEY_SIMPLEX, 0.62, (240, 240, 240), 2, cv2.LINE_AA)
-    rows.append(np.vstack([bar, img]))
-cv2.imwrite(out_path, np.vstack(rows))
-"""
-    comp_out = args.out_dir / f"{stem}-comparison.png"
-    run([
-        str(args.venv_py), "-c", comp_script, str(comp_out),
-        f"1. Reference ({args.ref_image.name})", str(args.ref_image),
-        "2. RTMW3D Overlay on Reference", str(ref_dir / f"{stem}.overlay.png"),
-        f"3. Ragatta ({best_tag}: meanDist={best_diff['meanDistTh']}th, PCK={best_diff['pck015Th']}%)", str(best_png),
-        "4. Closed-Loop RTMW3D Overlay on Ragatta Render", str(iter_dir / f"{best_tag}.overlay.png"),
-    ])
-    print("Wrote", comp_out)
+    ap = argparse.ArgumentParser(description="T-068 closed-loop pose calibration through MCP")
+    ap.add_argument("--rig", action="append", choices=RIGS, help="default: both test rigs")
+    ap.add_argument("--ref", action="append", type=Path, help="default: shot-10.png and f-048.png")
+    ap.add_argument("--run-dir", type=Path, default=ROOT / "renders/s013-calibration")
+    ap.add_argument("--max-iter", type=int, default=6)
+    ap.add_argument("--gain", type=float, default=0.5)
+    ap.add_argument("--tol", type=float, default=5.0, help="target angular residual (degrees)")
+    ap.add_argument("--review", action="store_true", help="pause for a human after each iteration (strips in the run dir)")
+    ap.add_argument("--software", action="store_true", help="render on the CPU (no GPU)")
+    args = ap.parse_args()
+    lib = calibration_library(args.run_dir / "calibration-library.json")
+    results = [calibrate(rig, ref.resolve(), lib, args.run_dir, args) for rig in args.rig or RIGS for ref in args.ref or REFS]
+    (args.run_dir / "summary.json").write_text(json.dumps(results, indent=2))
+    for r in results:
+        print(json.dumps(r))
+    sys.exit(0 if all(r["converged"] and r["persistedAfterReload"] for r in results) else 1)
 
 
 if __name__ == "__main__":

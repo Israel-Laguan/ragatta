@@ -102,11 +102,14 @@ def forward_kinematics_joints(skel, bone_map, root_pos, root_yaw_rad, overrides_
         m = world_mat(kids[0])
         return np.array([m[12], m[13], m[14]], dtype=float)
 
-    # Nose & ears = head_pos + local offsets along head's world frame (SUIT/HERO-TPOSE face +Z)
+    # Nose & ears = head_pos + asset-space offsets (the model faces +Z) turned by the head's rotation away from its bind pose,
+    # so they do not depend on how the rig's head bone axes are oriented.
     head_name, _, _ = retarget.parse_bone_target(bone_map["head"])
-    head_m = world_mat(skel["name_to_idx"][head_name])
+    head_idx = skel["name_to_idx"][head_name]
+    head_m = world_mat(head_idx)
     head_q = retarget.mat4_to_quat(head_m)
-    q_asset_head = retarget.quat_mul(retarget.quat_conj(root_q), head_q)
+    bind_q = retarget.mat4_to_quat(skel["bind_globals"][head_idx]) if head_idx in skel["bind_globals"] else (0.0, 0.0, 0.0, 1.0)
+    q_asset_head = retarget.quat_mul(retarget.quat_mul(retarget.quat_conj(root_q), head_q), retarget.quat_conj(bind_q))
 
     def facial_offset(local_off):
         v_asset = retarget.quat_rotate(q_asset_head, local_off)
@@ -139,7 +142,42 @@ def forward_kinematics_joints(skel, bone_map, root_pos, root_yaw_rad, overrides_
     }
 
 
+# Bones forward_kinematics_joints reads (hands fall back to the forearm's child joint).
+REQUIRED_BONES = ["head", "upper_arm.L", "upper_arm.R", "forearm.L", "forearm.R", "thigh.L", "thigh.R", "shin.L", "shin.R"]
+
+
+def check_rig(skel, bone_map):
+    """Raises ValueError naming every required bone the rig cannot resolve (`missingBone` / `missingNode`)."""
+    missing = []
+    for bone in REQUIRED_BONES:
+        if bone not in bone_map:
+            missing.append(f"{bone}: missingBone")
+        elif retarget.parse_bone_target(bone_map[bone])[0] not in skel["name_to_idx"]:
+            missing.append(f"{bone}: missingNode")
+    if missing:
+        raise ValueError("rig cannot be fitted: " + ", ".join(missing))
+
+
+def detect_knee_sign(skel, bone_map, shin_bone, knee_idx, ankle_idx):
+    """+1 or -1: the sign of shin X rotation that bends this rig's knee backward (ankle towards -Z, behind the knee)."""
+    j_p = forward_kinematics_joints(skel, bone_map, [0, 0, 0], 0.0, {shin_bone: [30.0, 0.0, 0.0]})
+    j_m = forward_kinematics_joints(skel, bone_map, [0, 0, 0], 0.0, {shin_bone: [-30.0, 0.0, 0.0]})
+    dz_p = j_p[ankle_idx][2] - j_p[knee_idx][2]
+    dz_m = j_m[ankle_idx][2] - j_m[knee_idx][2]
+    return 1.0 if dz_p < dz_m else -1.0
+
+
+def mirrored_yaw(yaw, fwd):
+    """The facing that projects to nearly the same 2D silhouette: reflect the facing (+Z turned by yaw) through the image plane."""
+    d = np.array([math.sin(yaw), 0.0, math.cos(yaw)])
+    f = np.array([fwd[0], 0.0, fwd[2]])
+    f = f / max(1e-9, float(np.linalg.norm(f)))
+    m = d - 2.0 * float(d @ f) * f
+    return math.atan2(m[0], m[2])
+
+
 def fit_ik(skel, bone_map, root_pos, init_yaw, cam, person, min_conf=0.45, root_scale=(1.0, 1.0, 1.0)):
+    check_rig(skel, bone_map)
     cam_pos, right, up, fwd = build_camera_basis(cam["pos"], cam["target"], cam.get("rollDeg", 0.0))
     focal_mm = cam.get("focalLengthMm", 42.0)
     sensor_h_mm = cam.get("sensorHeightMm", 24.0)
@@ -182,15 +220,8 @@ def fit_ik(skel, bone_map, root_pos, init_yaw, cam, person, min_conf=0.45, root_
     )
 
     # Auto-detect backward (-Z) knee-bend X sign for this rig
-    def detect_knee_sign(shin_bone, knee_idx, ankle_idx):
-        j_p = forward_kinematics_joints(skel, bone_map, [0, 0, 0], 0.0, {shin_bone: [30.0, 0.0, 0.0]})
-        j_m = forward_kinematics_joints(skel, bone_map, [0, 0, 0], 0.0, {shin_bone: [-30.0, 0.0, 0.0]})
-        dz_p = j_p[ankle_idx][2] - j_p[knee_idx][2]
-        dz_m = j_m[ankle_idx][2] - j_m[knee_idx][2]
-        return 1.0 if dz_p < dz_m else -1.0
-
-    knee_sign_l = detect_knee_sign("shin.L", 13, 15)
-    knee_sign_r = detect_knee_sign("shin.R", 14, 16)
+    knee_sign_l = detect_knee_sign(skel, bone_map, "shin.L", 13, 15)
+    knee_sign_r = detect_knee_sign(skel, bone_map, "shin.R", 14, 16)
 
     l_arm_ok = sc[7] >= min_conf and sc[9] >= min_conf
     r_arm_ok = sc[8] >= min_conf and sc[10] >= min_conf
@@ -291,35 +322,48 @@ def fit_ik(skel, bone_map, root_pos, init_yaw, cam, person, min_conf=0.45, root_
     theta = best_th
 
     # Damped Gauss-Newton (Levenberg-Marquardt)
-    lam = 1e-2
-    r = residual(theta)
-    cost = float(np.dot(r, r))
     eps = np.array([1e-3] + [0.1] * 26, dtype=float)
 
-    for _ in range(45):
-        J = np.zeros((len(r), len(theta)), dtype=float)
-        for j in range(len(theta)):
-            th_p = theta.copy()
-            th_p[j] += eps[j]
-            J[:, j] = (residual(th_p) - r) / eps[j]
-        A = J.T @ J + lam * np.eye(len(theta))
-        g = J.T @ r
-        step = -np.linalg.solve(A, g)
-        th_new = np.clip(theta + step, lb, ub)
-        r_new = residual(th_new)
-        c_new = float(np.dot(r_new, r_new))
-        if c_new < cost:
-            theta, r, cost = th_new, r_new, c_new
-            lam = max(1e-4, lam * 0.5)
-            if np.linalg.norm(step) < 1e-4:
-                break
-        else:
-            lam = min(1e2, lam * 2.0)
+    def refine(theta):
+        lam = 1e-2
+        r = residual(theta)
+        cost = float(np.dot(r, r))
+        for _ in range(45):
+            J = np.zeros((len(r), len(theta)), dtype=float)
+            for j in range(len(theta)):
+                th_p = theta.copy()
+                th_p[j] += eps[j]
+                J[:, j] = (residual(th_p) - r) / eps[j]
+            A = J.T @ J + lam * np.eye(len(theta))
+            g = J.T @ r
+            step = -np.linalg.solve(A, g)
+            th_new = np.clip(theta + step, lb, ub)
+            r_new = residual(th_new)
+            c_new = float(np.dot(r_new, r_new))
+            if c_new < cost:
+                theta, r, cost = th_new, r_new, c_new
+                lam = max(1e-4, lam * 0.5)
+                if np.linalg.norm(step) < 1e-4:
+                    break
+            else:
+                lam = min(1e2, lam * 2.0)
+        return theta, cost
+
+    # Mirrored-yaw candidate: front/back flips project alike, so refine both and keep the lower cost. The residual carries the
+    # visibility (occluded side is farther) and RTMW3D depth-order priors that break the tie.
+    theta, cost = refine(theta)
+    mirror = theta.copy()
+    mirror[0] = mirrored_yaw(theta[0], fwd)
+    mirror_theta, mirror_cost = refine(mirror)
+    costs = {"primary": round(cost, 4), "mirrored": round(mirror_cost, 4), "mirroredYawRad": round(float(mirror_theta[0]), 4)}
+    chosen = "mirrored" if mirror_cost < cost else "primary"
+    if chosen == "mirrored":
+        theta, cost = mirror_theta, mirror_cost
 
     yaw, ov = unpack(theta)
     for k in ov:
         ov[k] = [round(v, 3) for v in ov[k]]
-    return {"rootYawRad": round(yaw, 4), "boneOverrides": ov, "finalCost": round(cost, 4)}
+    return {"rootYawRad": round(yaw, 4), "boneOverrides": ov, "finalCost": round(cost, 4), "mirror": {"chosen": chosen, **costs}}
 
 
 def main():
