@@ -105,6 +105,18 @@ pub fn router(svc: Arc<Service>) -> Router {
             "/api/v1/assets/{id}/poses/{pose}",
             put(|State(s): S, Path((id, pose)): Path<(String, String)>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.upsert_pose(id, pose, r))) }),
         )
+        .route(
+            "/api/v1/assets/{id}/assembly",
+            put(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r: Value| reply(s.upsert_assembly(id, r))) }),
+        )
+        .route(
+            "/api/v1/placements/{id}/assembly",
+            put(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.set_assembly_choice(id, r))) }),
+        )
+        .route(
+            "/api/v1/license-allowlist",
+            put(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.set_license_allowlist(r))) }),
+        )
         .route("/api/v1/scene", get(|State(s): S| async move { reply(s.get_scene()) }))
         .route("/api/v1/scene/summary", get(|State(s): S| async move { reply(s.get_scene_summary()) }))
         .route("/api/v1/scene/inspect", post(|State(s): S, b: Option<Json<Value>>| async move {

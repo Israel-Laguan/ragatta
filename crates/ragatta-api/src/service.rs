@@ -58,6 +58,7 @@ impl From<RuntimeError> for ApiError {
     }
 }
 
+mod assembly;
 mod authoring;
 mod beats;
 mod capture;
@@ -72,6 +73,7 @@ mod poses;
 mod scene;
 mod sessions;
 mod sheet;
+pub use assembly::{SetAssemblyChoiceReq, SetLicenseAllowlistReq};
 pub use authoring::*;
 pub use capture::CaptureStillReq;
 pub(crate) use capture::Shot;
