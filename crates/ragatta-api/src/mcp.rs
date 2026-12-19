@@ -419,14 +419,14 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "List a cut's timeline beats. Beats run over startFrame..=endFrame of the cut, on top of the start/end interpolation (id). Includes path conflict warnings."
+        description = "List a cut's timeline beats. Beats run over startFrame..=endFrame of the cut, on top of the start/end interpolation (id). Includes path conflict and camera_follow warnings."
     )]
     async fn list_beats(&self, Parameters(r): Parameters<IdReq>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.list_beats(&r.id))
     }
 
     #[tool(
-        description = "Add or replace (same id) a beat on a cut. beat is one of {kind:'light',id,startFrame,endFrame,lightId,intensity:[from,to]?,colorHex:['#rrggbb','#rrggbb']?}, {kind:'camera_shake',id,startFrame,endFrame,amplitudeM,amplitudeRollDeg?,frequencyHz} (noise is seeded by the cut's deterministicSeed), {kind:'placement_path',id,startFrame,endFrame,placementId,waypoints:[[x,y,z],...],speedMetersPerSec} (replaces local position, holds at the last waypoint, warns on anchor conflicts), {kind:'particles',id,startFrame,endFrame,origin:[x,y,z],ratePerSec?,lifetimeSec?,speedMetersPerSec?,gravityMps2?,sizeM?,colorHex?} (seeded burst of camera-facing quads in the pbr pass, none outside the frame range; ratePerSec*lifetimeSec at most 5000 per beat, and all beats together show at most 5000 particles per frame, cut in list order, so a later overlapping beat can lose its particles). Other kinds are stored but not rendered. Undoable."
+        description = "Add or replace (same id) a beat on a cut. beat is one of {kind:'light',id,startFrame,endFrame,lightId,intensity:[from,to]?,colorHex:['#rrggbb','#rrggbb']?}, {kind:'camera_shake',id,startFrame,endFrame,amplitudeM,amplitudeRollDeg?,frequencyHz} (noise is seeded by the cut's deterministicSeed), {kind:'placement_path',id,startFrame,endFrame,placementId,waypoints:[[x,y,z],...],speedMetersPerSec} (replaces local position, holds at the last waypoint, warns on anchor conflicts), {kind:'particles',id,startFrame,endFrame,origin:[x,y,z],ratePerSec?,lifetimeSec?,speedMetersPerSec?,gravityMps2?,sizeM?,colorHex?} (seeded burst of camera-facing quads in the pbr pass, none outside the frame range; ratePerSec*lifetimeSec at most 5000 per beat, and all beats together show at most 5000 particles per frame, cut in list order, so a later overlapping beat can lose its particles), {kind:'camera_follow',id,startFrame,endFrame,placementId,offsetM:[x,y,z],lookOffsetM?:[x,y,z],lookAtPlacementId?} (camera at the placement's world position + offsetM, aimed at lookAtPlacementId, default the same placement, + lookOffsetM; applied after paths and group transforms, before shake; lens and roll stay interpolated; the last active follow wins; a missing placement leaves it dormant with a warning, and one active on an anchor frame warns that it replaces that anchor's camera). Other kinds are stored but not rendered. Undoable."
     )]
     async fn upsert_beat(&self, Parameters(r): Parameters<UpsertBeatReq>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.upsert_beat(r.cut_id, r.beat))

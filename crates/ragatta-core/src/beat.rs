@@ -1,8 +1,8 @@
 //! Timeline beats: effects that run over a frame range of a cut, on top of the start/end interpolation.
 //!
 //! A beat is active for `startFrame <= frame <= endFrame` (inclusive) and has no effect outside that range, so a frame outside every
-//! beat renders exactly like the same cut without beats. Four kinds are typed (`light`, `camera_shake`, `placement_path`, `particles`). Any other
-//! `kind` is kept as raw JSON so a manifest written by a newer version round-trips untouched.
+//! beat renders exactly like the same cut without beats. Five kinds are typed (`light`, `camera_shake`, `placement_path`, `particles`,
+//! `camera_follow`). Any other `kind` is kept as raw JSON so a manifest written by a newer version round-trips untouched.
 //!
 //! Everything here is pure and wall-clock free: camera shake is a hash of (cut seed, beat id, sample index), never a thread RNG.
 
@@ -88,6 +88,22 @@ pub enum KnownBeat {
         #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
         extra: serde_json::Map<String, Value>,
     },
+    /// Camera at `world(placement) + offsetM` looking at `world(lookAtPlacementId or placement) + lookOffsetM` (world-space metres),
+    /// after paths and before shake. Lens and roll keep their interpolated values; the last active follow wins.
+    #[serde(rename_all = "camelCase")]
+    CameraFollow {
+        id: String,
+        start_frame: u32,
+        end_frame: u32,
+        placement_id: String,
+        offset_m: [f32; 3],
+        #[serde(default)]
+        look_offset_m: [f32; 3],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        look_at_placement_id: Option<String>,
+        #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
+        extra: serde_json::Map<String, Value>,
+    },
 }
 
 fn d_rate() -> f32 {
@@ -103,7 +119,7 @@ fn d_white() -> String {
     "#ffffff".into()
 }
 
-const KNOWN_KINDS: [&str; 4] = ["light", "camera_shake", "placement_path", "particles"];
+const KNOWN_KINDS: [&str; 5] = ["light", "camera_shake", "placement_path", "particles", "camera_follow"];
 
 impl CutBeat {
     pub fn id(&self) -> Option<&str> {
@@ -191,7 +207,11 @@ fn along(points: &[[f32; 3]], mut dist: f32) -> [f32; 3] {
 impl KnownBeat {
     pub fn id(&self) -> &str {
         match self {
-            KnownBeat::Light { id, .. } | KnownBeat::CameraShake { id, .. } | KnownBeat::PlacementPath { id, .. } | KnownBeat::Particles { id, .. } => id,
+            KnownBeat::Light { id, .. }
+            | KnownBeat::CameraShake { id, .. }
+            | KnownBeat::PlacementPath { id, .. }
+            | KnownBeat::Particles { id, .. }
+            | KnownBeat::CameraFollow { id, .. } => id,
         }
     }
 
@@ -201,7 +221,8 @@ impl KnownBeat {
             KnownBeat::Light { start_frame, end_frame, .. }
             | KnownBeat::CameraShake { start_frame, end_frame, .. }
             | KnownBeat::PlacementPath { start_frame, end_frame, .. }
-            | KnownBeat::Particles { start_frame, end_frame, .. } => (*start_frame, *end_frame),
+            | KnownBeat::Particles { start_frame, end_frame, .. }
+            | KnownBeat::CameraFollow { start_frame, end_frame, .. } => (*start_frame, *end_frame),
         }
     }
 
@@ -251,6 +272,17 @@ impl KnownBeat {
                     return Err(format!("beat `{id}`: colorHex must be `#rrggbb`"));
                 }
             }
+            KnownBeat::CameraFollow { placement_id, offset_m, look_offset_m, look_at_placement_id, .. } => {
+                if placement_id.is_empty() || look_at_placement_id.as_ref().is_some_and(String::is_empty) {
+                    return Err(format!("beat `{id}`: placementId and lookAtPlacementId must not be empty"));
+                }
+                if !finite(offset_m) || !finite(look_offset_m) {
+                    return Err(format!("beat `{id}`: offsetM and lookOffsetM must be finite"));
+                }
+                if look_at_placement_id.as_ref().is_none_or(|l| l == placement_id) && offset_m == look_offset_m {
+                    return Err(format!("beat `{id}`: offsetM equals lookOffsetM on the same placement, so the camera would sit on its target"));
+                }
+            }
         }
         Ok(())
     }
@@ -298,8 +330,8 @@ impl KnownBeat {
                 let Some(p) = placements.get_mut(placement_id) else { return };
                 p.transform.pos = along(waypoints, speed_m_s * local as f32 / fps);
             }
-            // Spawns no scene change; `emit` adds the particles.
-            KnownBeat::Particles { .. } => {}
+            // Particles: `emit` adds them. Follow needs the scene's world transforms (`sequence.rs`).
+            KnownBeat::Particles { .. } | KnownBeat::CameraFollow { .. } => {}
         }
     }
 

@@ -48,10 +48,40 @@ pub(super) fn path_warnings(scene: &SceneDoc, cut: &CutDef, scope: PathScope<'_>
     warnings
 }
 
+/// Follow beats that name a missing placement (dormant), and follows active on an anchor's frame, which replace that anchor's
+/// camera position and target when rendered. `only` limits the second check to one anchor (an edit of that anchor's camera).
+pub(super) fn follow_warnings(scene: &SceneDoc, cut: &CutDef, only: Option<CutAnchorMode>) -> Vec<Value> {
+    let last = cut.duration_frames.max(1) - 1;
+    let mut warnings = vec![];
+    for beat in &cut.beats {
+        let CutBeat::Known(KnownBeat::CameraFollow { id, placement_id, look_at_placement_id, start_frame, end_frame, .. }) = beat else { continue };
+        let missing: Vec<_> =
+            [Some(placement_id), look_at_placement_id.as_ref()].into_iter().flatten().filter(|p| !scene.placements.contains_key(*p)).collect();
+        if !missing.is_empty() {
+            if only.is_none() {
+                warnings.push(json!({"reason":"followPlacementMissing","cutId":cut.id,"beatId":id,"placementIds":missing,
+                    "message":"camera_follow is dormant: it names a placement the scene does not have."}));
+            }
+            continue;
+        }
+        let anchors: Vec<_> = [(CutAnchorMode::Start, 0), (CutAnchorMode::End, last)]
+            .into_iter()
+            .filter(|(a, f)| only.is_none_or(|o| o == *a) && (*start_frame..=*end_frame).contains(f))
+            .map(|(a, _)| a)
+            .collect();
+        if !anchors.is_empty() {
+            warnings.push(json!({"reason":"cameraFollowOverridesCamera","cutId":cut.id,"beatId":id,"anchors":anchors,
+                "message":"camera_follow replaces this anchor's camera position and target while it is active; lens and roll still apply."}));
+        }
+    }
+    warnings
+}
+
 /// Path warnings plus anchor clip samples that no longer apply because the selection at that anchor does not play.
 /// Samples are validated when set, but a later pose or library edit can freeze the selection.
 pub(super) fn cut_warnings(state: &AppState, scene: &SceneDoc, cut: &CutDef) -> Vec<Value> {
     let mut warnings = path_warnings(scene, cut, PathScope::Cut);
+    warnings.extend(follow_warnings(scene, cut, None));
     for anchor in [CutAnchorMode::Start, CutAnchorMode::End] {
         for (placement_id, o) in &cut.anchor(anchor).placements {
             let Some(p) = o.anim_time_sec.and(scene.placements.get(placement_id)) else { continue };
@@ -78,7 +108,7 @@ impl Service {
         let scene = state.active_scene().ok_or_else(missing)?;
         let cut = scene.cuts.iter().find(|c| c.id == cut_id).ok_or_else(missing)?;
         Ok(json!({"cutId":cut_id,"durationFrames":cut.duration_frames,"seed":cut.deterministic_seed,"beats":cut.beats,
-            "warnings":path_warnings(scene, cut, PathScope::Cut)}))
+            "warnings":([path_warnings(scene, cut, PathScope::Cut), follow_warnings(scene, cut, None)].concat())}))
     }
 
     /// `beat` is the beat itself: `{kind, id, startFrame, endFrame, ...}`. The same id replaces the existing beat.
