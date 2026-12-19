@@ -28,7 +28,7 @@ A plan file (items, order, file estimate) lives here only while its PR is planne
 | [#19](https://github.com/Israel-Laguan/ragatta/pull/19) | m6-poses | T-059, T-065, T-063; #18 closeout | merged 2026-12-18. 39 files, 1,022 changed lines (+896 / −126), 22 over the line cap after review fixes. Owner's merge recorded as acceptance of the over-cap size (waiver documented retrospectively). |
 | [#20](https://github.com/Israel-Laguan/ragatta/pull/20) | m6-sockets | T-057, T-062 | merged 2026-12-18. 24 files, 1,358 changed lines (+1,276 / −82). Owner's merge recorded as acceptance of the over-cap size (waiver documented retrospectively). |
 | [#21](https://github.com/Israel-Laguan/ragatta/pull/21) | m6-fx | T-066, B-021 (B-015 stays in backlog) | merged 2026-12-19. 25 files, 993 changed lines (+800 / −193). |
-| [#22](https://github.com/Israel-Laguan/ragatta/pull/22) | m6-characters | T-069 (T-068 moved to m6-motion) | open. 28 files, about 1,040 changed lines (+962 / −78) with the tracker closeout (±2 for this row); 1,016 before it. Owner waived the line cap on the 16-line estimate. |
+| [#22](https://github.com/Israel-Laguan/ragatta/pull/22) | m6-characters | T-069 (T-068 moved to m6-motion) | open. 29 files, about 1,250 changed lines (+1,170 / −80) after review fixes; 1,016 at first review. Owner waived the 16-line overage; the review fixes (about 200 lines, mostly tests) are not covered by that waiver. |
 
 ## Planned PRs
 
