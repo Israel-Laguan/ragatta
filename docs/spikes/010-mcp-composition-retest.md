@@ -1,6 +1,6 @@
 # Spike 010: Real-Agent MCP Composition Retest
 
-Status: blocked | Tracker: S-010 | Milestone: M-006
+Status: prerequisites complete, blocked on direct agent access | Tracker: S-010 | Milestone: M-006
 
 ## Gate
 
@@ -20,3 +20,20 @@ Keep this spike blocked until **F-021, F-022, F-023, F-024, F-029, F-030, F-031,
 5. Save the named session, restart the server, reopen it, and recapture. Verify cuts, pose samples, asset references, and selected cut are preserved, or that the documented fallback applies. Check that a stale explicit save is rejected, a strict open with a missing glTF dependency leaves the current session intact, and a portable export either opens from a clean location or reports its remaining external dependencies explicitly. Use T-046 for independent cross-process sync evidence.
 
 The agent portion must work without shell/file access, manual manifest round-trips, or duplicate dancers. An operator may prepare fixtures, start and restart the server, and independently verify results. Record tool calls, payload sizes, corrective attempts, discrepancies, and any remaining workarounds. Compare render hashes only for equivalent state and renderer, not across arbitrary agent decisions or machines.
+
+
+## Preflight on 2026-12-19
+
+All 14 gate items are done with T-070. The current Codex session has no direct Ragatta MCP connection. The authorized client must be able to perform the exercise with only the Ragatta tools. No other client or paid run was used. The three-shot acceptance exercise, inline visual corrections, restart and friction comparison remain pending.
+
+The scripted Python stdio MCP client used an isolated temporary session and the local dancing-forest library. Three `inspect_asset` calls succeeded without retries. The same explicit 1.75 m test height was used for arithmetic on each asset, including the forest pack. Each source height times its recommended scale reproduced 1.75 m within 0.00001 m. No height was inferred, no assets were modified and this check produced no PNGs.
+
+| ID | Source height | Recommended unit scale | Selectable nodes | Clip duration | Local scene.gltf SHA-256 |
+|---|---:|---:|---:|---|---|
+| DANCER | 188.833801 | 0.00926741 | 100 | Take 001, 44.667 s | `51d5ea1d97a3ada4d18d912cb194c53d68adc0226ef1557f8c306a1afb98993c` |
+| DANCER_FEMALE | 0.284656 | 6.147765 | 69 | TheFirst_upload, 2 s | `6d0e288ff4224da08aa0fb43e724318cc9f81176f49ce3081401f0565a135e9f` |
+| FOREST | 33.754551 | 0.051845 | 63 | None | `474e5559611289a8caabed950ef1bbd49b807c01b765cc6e18bf447e0bd2d999` |
+
+The three local Sketchfab downloads carry their own attribution and licence files. See [automated retest evidence](012-motion-retests.md) for transport coverage and the T-078 head-clearance limitation.
+
+The independent T-046 watcher check passed with two cold editor/watcher pairs. Each pair reproduced the same 160×96 llvmpipe mask after cross-process reload. The SHA-256 was `34d6e73af1629757cfe1e76283ffd3b5b9cac672ce2c1b009b92f7f937a516f9`. Reproduce with `WGPU_ADAPTER_NAME=llvmpipe cargo test -p ragatta-api --test smoke mcp_session_watcher_cold_runs -- --ignored --nocapture`.

@@ -21,7 +21,7 @@ use bevy::{
     window::ExitCondition,
     world_serialization::WorldAssetRoot,
 };
-use ragatta_capture::frame::{HEAD_TOP, LANDMARKS, PlacementObservation};
+use ragatta_capture::frame::{HEAD_TOP, PlacementObservation, observed_landmarks};
 use ragatta_core::{AppState, BoneTag, BoneTarget, Placement, RenderPassMode, SceneDoc, Vec3Arr};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};

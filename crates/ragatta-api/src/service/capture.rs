@@ -117,7 +117,7 @@ impl Service {
         // The overlay is drawn from the report of this same evaluated state, observed before the state moves into the capture.
         let overlay = match &selection {
             Some((.., true)) if pass == RenderPassMode::Depth => return Err(ApiError::bad("overlay is not available for the depth pass")),
-            Some((.., true)) => Some(self.observe_frame(&state, req.width, req.height).map_err(&with_warnings)?),
+            Some((.., true)) => Some(self.observe_frame(&state, req.width, req.height, false).map_err(&with_warnings)?),
             _ => None,
         };
         let mut result = self.engine.capture(state, req).map_err(|error| with_warnings(error.into()))?;

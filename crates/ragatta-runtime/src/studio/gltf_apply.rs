@@ -121,7 +121,7 @@ pub(super) fn spawn(
             rigged,
             assembly,
         },
-        Placed { landmarks: LANDMARKS.iter().map(|&b| (b, a.bone_map.get(b).map_or(b, |t| t.node()).to_string())).collect(), ..placed },
+        Placed { landmarks: observed_landmarks().map(|b| (b, a.bone_map.get(b).map_or(b, |t| t.node()).to_string())).collect(), ..placed },
         Projected,
     ));
     Ok(())

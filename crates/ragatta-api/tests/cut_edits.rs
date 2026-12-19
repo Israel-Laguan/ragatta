@@ -225,3 +225,71 @@ fn bulk_edits_are_all_or_nothing() {
     assert!(bulk(&svc, "ghost", json!({"placement_ids":["actor"],"visible":false})).is_err());
     assert_eq!(svc.bus.state(), before);
 }
+
+#[test]
+fn freeze_and_hide_two_crowds_matches_590_individual_overrides_at_every_frame() {
+    let (svc, _dir) = service();
+    let mut scene = json!({"schemaVersion":1,"id":"street","name":"street","groups":{},"placements":{},
+        "cuts":[{"id":"freeze","name":"freeze","order":1,"durationFrames":60,"deterministicSeed":1,
+        "start":{"camera":{"pos":[0,2,6],"target":[0,1,0],"focalLengthMm":35}},"end":{"camera":{"pos":[0,2,5],"target":[0,1,0],"focalLengthMm":35}},"beats":[]}]});
+    for (group, count) in [("walk", 245), ("wait", 50)] {
+        scene["groups"][group] = json!({"id":group});
+        for i in 0..count {
+            let id = format!("{group}{i}");
+            scene["placements"][&id] =
+                json!({"id":id,"assetId":"CITIZEN-M","group":group,"poseOrAnim":"walking","transform":{"rot":[0,0,0],"scale":[1,1,1],"pos":[i,0,0]}});
+            if group == "walk" {
+                scene["cuts"][0]["beats"].as_array_mut().unwrap().push(json!({"kind":"placement_path","id":id,"placementId":id,
+                    "startFrame":0,"endFrame":59,"waypoints":[[i,0,1]],"speedMetersPerSec":0}));
+            }
+        }
+    }
+    svc.load_scene(LoadSceneReq { path: None, scene: Some(scene.clone()) }).unwrap();
+    for anchor in ["start", "end"] {
+        let mut overrides = json!({});
+        for (group, count, fields, ovr) in
+            [("walk", 245, json!({"pose_or_anim":"frozen"}), json!({"poseOrAnim":"frozen"})), ("wait", 50, json!({"visible":false}), json!({"visible":false}))]
+        {
+            let mut args = fields;
+            args["group_id"] = json!(group);
+            args["anchor"] = json!(anchor);
+            let before = svc.bus.state();
+            let t = std::time::Instant::now();
+            let result = bulk(&svc, "freeze", args).unwrap();
+            println!("{anchor} {group}: {:?}", t.elapsed());
+            assert_eq!(result["placementIds"].as_array().unwrap().len(), count);
+            svc.undo().unwrap();
+            assert_eq!(svc.bus.state(), before);
+            svc.redo().unwrap();
+            for i in 0..count {
+                overrides[format!("{group}{i}")] = ovr.clone();
+            }
+        }
+        scene["cuts"][0][anchor]["placements"] = overrides;
+    }
+    let actual = svc.bus.state();
+    let expected = ragatta_core::reconcile(&actual, Diff::LoadScene { scene: serde_json::from_value(scene).unwrap() }).unwrap().0;
+    for f in 0..60 {
+        let at = |s| ragatta_core::state_at(s, "freeze", f).unwrap().active_scene().unwrap().placements.clone();
+        assert_eq!(at(&actual), at(&expected), "frame {f}");
+    }
+}
+
+#[test]
+fn facing_uses_s011_anchor_geometry_for_the_camera_and_agent() {
+    let (svc, _dir) = service();
+    let camera = json!({"pos":[14.85,1.38,0.15],"target":[13.25,1.44,1.55],"focalLengthMm":42});
+    let scene = json!({"schemaVersion":1,"id":"street","name":"street","placements":{
+        "morpheus":{"id":"morpheus","assetId":"man","transform":{"rot":[0,0,0],"scale":[1,1,1],"pos":[13.42,0,1.55]}},
+        "neo":{"id":"neo","assetId":"man","transform":{"rot":[0,0,0],"scale":[1,1,1],"pos":[14,0,1.2]}},
+        "agent":{"id":"agent","assetId":"suit","transform":{"rot":[0,0,0],"scale":[1,1,1],"pos":[13,0,1.2]}}},
+        "cuts":[{"id":"three","order":1,"name":"three","durationFrames":48,"deterministicSeed":1,
+        "start":{"camera":camera},"end":{"camera":camera}}]});
+    svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
+    let yaw = |id, args| face(&svc, id, args).unwrap()["transform"]["rot"][1].as_f64().unwrap().to_degrees();
+    let mor = yaw("morpheus", json!({"scope":"cut","cut_id":"three","camera":{"cut_id":"three"}}));
+    let neo = yaw("neo", json!({"scope":"cut","cut_id":"three","target_placement_id":"agent"}));
+    // The S-011 generator sets Morpheus to 180 degrees by hand. Its actual camera is diagonally behind him.
+    assert!((mor - 134.393).abs() < 0.5, "{mor}");
+    assert!((neo + 90.).abs() < 0.5, "{neo}");
+}

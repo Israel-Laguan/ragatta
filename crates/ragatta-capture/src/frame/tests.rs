@@ -185,3 +185,14 @@ fn a_long_id_near_the_right_edge_stays_inside_the_image() {
     // The 18th glyph starts at x 157, so the whole ID is drawn.
     assert_eq!((img.get_pixel(157, 85).0, img.get_pixel(158, 85).0), ([0, 230, 90, 255], [0, 0, 0, 255]), "last glyph's top row");
 }
+
+#[test]
+fn body_landmarks_are_opt_in_and_keep_missing_joint_reasons() {
+    let actor = figure(1.8);
+    assert!(one(actor.clone())["landmarks"].get("upper_arm.L").is_none());
+    let report = report_with_body(&cam(), 160, 90, &[actor], true);
+    let p = &report[0];
+    assert_eq!(p["landmarks"]["upper_arm.L"]["world"], json!([0.2, 1.5, 0.0]));
+    near(&p["landmarks"]["upper_arm.L"]["screen"][1], 0.29167);
+    assert_eq!(p["unavailable"]["landmarks.foot.R"], "missingBone");
+}

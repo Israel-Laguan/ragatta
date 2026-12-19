@@ -103,20 +103,45 @@ class McpClient:
         self.close()
 
 
-def calibration_library(out_path):
-    """Writes an isolated library: the two test rigs with their complete rig profiles from docs/spikes/*.map.json.
+# The default pair ships with the repository. These optional local characters keep their
+# library attribution and axis conventions. Complete the maps only in the run directory.
+LOCAL_RIGS = {
+    "ROCKETBOX": ("spikes/s013-pose-retarget/rocketbox.json", {}),
+    "CHAR-SKETCHFAB-B": ("assets/library.json", {
+        "spine": "mixamorig_Spine_02", "chest": "mixamorig_Spine2_04", "neck": "mixamorig_Neck_05",
+        "head": "mixamorig_Head_06", "eye.L": "mixamorig_LeftEye_09", "eye.R": "mixamorig_RightEye_08",
+        "hand.L": "mixamorig_LeftHand_013", "hand.R": "mixamorig_RightHand_037",
+        "foot.L": "mixamorig_LeftFoot_064", "foot.R": "mixamorig_RightFoot_059",
+    }),
+    "SUIT": ("spikes/s011-matrix-stress/library.json", {
+        "hand.L": "Hand_L_029", "hand.R": "Hand_R_048", "foot.L": "Foot_L_065", "foot.R": "Foot_R_069",
+        "eye.L": "Eye_L_015", "eye.R": "Eye_R_016",
+    }),
+}
 
-    The originals in assets/test/test-library.json keep their incomplete bone maps (missing-joint regressions rely on them).
-    """
-    lib = json.loads((ROOT / "assets/test/test-library.json").read_text())
+
+def calibration_library(out_path, rigs=None):
+    """Write an isolated library for the selected rigs, leaving the source profiles intact."""
     maps = {"TEST-RIGGEDFIGURE": "figure.map.json", "TEST-CESIUMMAN": "cesium.map.json"}
     out = []
-    for asset in lib:
-        if asset["id"] in maps:
-            asset = dict(asset)
-            asset["boneMap"] = json.loads((ROOT / "docs/spikes" / maps[asset["id"]]).read_text())["boneMap"]
-            asset["sourceUri"] = str((ROOT / "assets/test" / asset["sourceUri"]).resolve())
-            out.append(asset)
+    for rig in dict.fromkeys(rigs or maps):
+        if rig in maps:
+            path = ROOT / "assets/test/test-library.json"
+            extra = json.loads((ROOT / "docs/spikes" / maps[rig]).read_text())["boneMap"]
+        else:
+            library, extra = LOCAL_RIGS[rig]
+            path = ROOT / library
+        if not path.is_file():
+            raise FileNotFoundError(f"{rig} needs the local library at {path}")
+        asset = next((a for a in json.loads(path.read_text()) if a["id"] == rig), None)
+        if not asset:
+            raise ValueError(f"{rig} is missing from {path}")
+        source = (path.parent / asset["sourceUri"]).resolve()
+        if not source.is_file():
+            raise FileNotFoundError(f"{rig} needs the local model at {source}")
+        asset["boneMap"] = {**asset.get("boneMap", {}), **extra}
+        asset["sourceUri"] = str(source)
+        out.append(asset)
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(out, indent=2))

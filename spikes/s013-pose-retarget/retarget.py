@@ -235,7 +235,10 @@ def rtmw3d_to_canonical(person: dict, min_conf: float = 0.45) -> dict:
 
     # Torso & facing (use pt() so facing_deg and unyaw share the same depth scale)
     facing_deg = 0.0
-    if ok(5, 6, 11, 12):
+    measured = set()
+    torso = ok(5, 6, 11, 12) and vec_len(vec_sub(vec_add(pt(5), pt(6)), vec_add(pt(11), pt(12)))) > 1e-6
+    torso = torso and math.hypot(pt(5)[0] - pt(6)[0], pt(5)[2] - pt(6)[2]) > 1e-6
+    if torso:
         sh_vec = vec_sub(pt(5), pt(6))
         facing_deg = round(math.degrees(math.atan2(-sh_vec[2], sh_vec[0])), 2)
 
@@ -248,7 +251,7 @@ def rtmw3d_to_canonical(person: dict, min_conf: float = 0.45) -> dict:
     bones = {}
     q_spine = (0.0, 0.0, 0.0, 1.0)
     hip_thr = max(min_conf, 0.65)
-    if ok(5, 6, 11, 12) and scores[11] >= hip_thr and scores[12] >= hip_thr:
+    if torso and scores[11] >= hip_thr and scores[12] >= hip_thr:
         pelvis_c = vec_scale(vec_add(spt(11), spt(12)), 0.5)
         sh_c = vec_scale(vec_add(spt(5), spt(6)), 0.5)
         torso_dir = vec_norm(vec_sub(sh_c, pelvis_c))
@@ -269,6 +272,7 @@ def rtmw3d_to_canonical(person: dict, min_conf: float = 0.45) -> dict:
             pitch_rad = -math.asin(max(-0.5, min(0.5, head_fwd_local[1]))) * 0.3
         bones["head"] = [round(math.degrees(pitch_rad), 3), round(math.degrees(yaw_rad), 3), 0.0]
 
+    measured.update(bones)
     limb_specs = [
         ("leftUpperArm", "leftLowerArm", 5, 7, 9, True),
         ("rightUpperArm", "rightLowerArm", 6, 8, 10, True),
@@ -282,6 +286,8 @@ def rtmw3d_to_canonical(person: dict, min_conf: float = 0.45) -> dict:
                 d_upper = quat_rotate(quat_conj(q_spine), d_upper)
             q_upper = quat_from_two_vectors(VRM_TPOSE_DIRS[upper_name], d_upper)
             bones[upper_name] = quat_to_euler_xyz_deg(q_upper)
+            if vec_len(d_upper) > 0:
+                measured.add(upper_name)
             if ok(i2):
                 d_lower = vec_norm(vec_sub(spt(i2), spt(i1)))
                 if is_arm:
@@ -290,6 +296,8 @@ def rtmw3d_to_canonical(person: dict, min_conf: float = 0.45) -> dict:
                 d_lower_local = quat_rotate(quat_conj(q_upper), d_lower)
                 q_lower = quat_from_two_vectors(VRM_TPOSE_DIRS[lower_name], d_lower_local)
                 bones[lower_name] = quat_to_euler_xyz_deg(q_lower)
+                if upper_name in measured and vec_len(d_lower) > 0:
+                    measured.add(lower_name)
         elif is_arm:
             # Neutral standing fallback for occluded arms (hang naturally at sides)
             bones[upper_name] = [0.0, 0.0, -78.0] if upper_name == "leftUpperArm" else [0.0, 0.0, 78.0]
@@ -304,6 +312,8 @@ def rtmw3d_to_canonical(person: dict, min_conf: float = 0.45) -> dict:
         "bones": bones,
         "source": {
             "extractor": "rtmw3d",
+            "facingMeasured": torso,
+            "measuredBones": sorted(measured) if torso else [],
             "layout": "coco-wholebody-133",
             "personIndex": person.get("personIndex", 0),
             "bodyConf": person.get("bodyConf", 0.0),
@@ -626,12 +636,21 @@ def swap_lr(person):
     return p
 
 
+def has_limb_coverage(bones):
+    """A single visible limb or just the torso is insufficient for a whole-body comparison."""
+    return sum(name.endswith(("UpperArm", "UpperLeg")) for name in bones) >= 2
+
+
 def pose_diff(ref_doc, ref_i, rag_doc, rag_i, allow_swap=False):
     """17-joint COCO comparison of a reference and a render (RTMW3D docs): canonical bone deltas, PCK@0.15th, sw/th.
 
     allow_swap: also score the render with left/right labels exchanged and keep the closer match (`renderLabelsSwapped`).
     RTMW3D cannot tell front from back on a faceless figure (the test rigs), which flips facing by 180 deg and mirrors limbs.
     """
+    if not ref_doc.get("people") or not rag_doc.get("people"):
+        return {"refPerson": None, "ragPerson": None, "measuredJoints": 0, "facingDeltaDeg": None,
+                "boneDeltas": {}, "jointOffsetsTh": {}, "renderLabelsSwapped": False, "pck015Th": None,
+                "meanDistTh": None, "swToThRef": None, "swToThRag": None, "viewport": None, "coverageComplete": False}
     ref_p = pick_foreground(ref_doc, ref_i)
     rag_p = pick_foreground(rag_doc, rag_i)
     out = _diff_people(ref_doc, ref_p, rag_doc, rag_p)
@@ -648,9 +667,10 @@ def _diff_people(ref_doc, ref_p, rag_doc, rag_p):
     rag_c = rtmw3d_to_canonical(rag_p)
 
     bone_deltas = {}
-    for b in ref_c["bones"]:
-        if b in rag_c["bones"]:
-            bone_deltas[b] = [round(ref_c["bones"][b][i] - rag_c["bones"][b][i], 2) for i in range(3)]
+    required = set(ref_c["source"]["measuredBones"])
+    for b in sorted(required.intersection(rag_c["source"]["measuredBones"])):
+        bone_deltas[b] = [round((a - c + 180) % 360 - 180, 2) for a, c in zip(ref_c["bones"][b], rag_c["bones"][b])]
+    torso = ref_c["source"]["facingMeasured"] and rag_c["source"]["facingMeasured"]
 
     def norm2(p):
         k = p["keypoints2d"]
@@ -692,7 +712,8 @@ def _diff_people(ref_doc, ref_p, rag_doc, rag_p):
     out = {
         "refPerson": ref_p["personIndex"],
         "ragPerson": rag_p["personIndex"],
-        "facingDeltaDeg": round(facing_delta, 2),
+        "facingDeltaDeg": round(facing_delta, 2) if torso else None,
+        "coverageComplete": torso and required.issubset(bone_deltas) and has_limb_coverage(required),
         "swToThRef": round(r_sw_th, 3),
         "swToThRag": round(g_sw_th, 3),
         "measuredJoints": len(dists),
@@ -734,8 +755,12 @@ def main():
 
     if args.compare:
         ref_j, ref_i, rag_j, rag_i = args.compare
-        ref_p = json.loads(Path(ref_j).read_text())["people"][int(ref_i)]
+        ref_doc = json.loads(Path(ref_j).read_text())
         rag_doc = json.loads(Path(rag_j).read_text())
+        if not ref_doc.get("people") or not rag_doc.get("people"):
+            print("No person detected in one or both images. PCK and angular residuals unavailable.")
+            return
+        ref_p = pick_foreground(ref_doc, ref_i)
         if rag_i == "auto":
             w_img = rag_doc.get("width", 960)
             cands = [p for p in rag_doc["people"] if p["keypoints2d"][0][0] > 0.35 * w_img]
@@ -782,6 +807,8 @@ def main():
 
     if args.from_rtmw3d:
         data = json.loads(args.from_rtmw3d.read_text())
+        if not 0 <= args.person < len(data.get("people", [])):
+            parser.error("no detection for the requested person")
         canonical = rtmw3d_to_canonical(data["people"][args.person], min_conf=args.min_conf)
         print(json.dumps(canonical, indent=2))
         return

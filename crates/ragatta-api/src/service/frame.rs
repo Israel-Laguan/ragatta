@@ -12,13 +12,16 @@ pub struct FrameReportReq {
     pub frame: Option<u32>,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    /// Include the rig's bilateral shoulder, elbow, hip, knee and ankle joints.
+    #[serde(default)]
+    pub include_body_landmarks: bool,
 }
 
 impl Service {
     /// One report record per effective placement of `state` as the renderer sees it at `width` x `height`.
-    pub(crate) fn observe_frame(&self, state: &AppState, width: u32, height: u32) -> Result<Vec<Value>, ApiError> {
+    pub(crate) fn observe_frame(&self, state: &AppState, width: u32, height: u32, include_body: bool) -> Result<Vec<Value>, ApiError> {
         let observed = self.engine.observe(state.clone(), width, height)?;
-        Ok(frame::report(&state.active_camera, width, height, &observed))
+        Ok(frame::report_with_body(&state.active_camera, width, height, &observed, include_body))
     }
 
     /// Selection and default size follow `capture_still`. Nothing is written and no scene state changes.
@@ -34,7 +37,7 @@ impl Service {
         let (state, frame) = still.evaluate(&self.bus.state())?;
         let scene = state.active_scene().ok_or_else(|| rejected(ReconcileError::NoActiveScene))?;
         let (width, height) = (width.unwrap_or(scene.render_width), height.unwrap_or(scene.render_height));
-        let placements = self.observe_frame(&state, width, height)?;
+        let placements = self.observe_frame(&state, width, height, r.include_body_landmarks)?;
         Ok(json!({"cutId":still.cut_id,"frame":frame,"width":width,"height":height,"placements":placements}))
     }
 }

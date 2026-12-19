@@ -266,3 +266,46 @@ fn the_shared_action_example_plays_in_both_cuts() {
         assert_eq!(spans.iter().map(|p| (p.beat_id, p.via)).collect::<Vec<_>>(), vec![("walk", Some(("crowd", "crowd-walk")))], "{}", cut.id);
     }
 }
+
+#[test]
+fn independent_follows_track_a_shared_bend_after_edit_reload_and_random_access() {
+    let cameras = [(CUT, OFF, LOOK), ("CUT-01", [-2.0, 3.0, 2.0], [0.0, 0.8, 0.0])];
+    let initial = edit(&state_with(json!([])), |scene| {
+        for (id, offset, look) in cameras {
+            let cut = scene.cuts.iter_mut().find(|c| c.id == id).unwrap();
+            cut.duration_frames = 9;
+            let camera = follow("track", json!({"startFrame":0,"endFrame":8,"offsetM":offset,"lookOffsetM":look}));
+            cut.beats = serde_json::from_value(json!([camera, action_ref("shared", 0, 0)])).unwrap();
+        }
+    });
+    // Four equal-length segments approximate a bend. Reflecting the bend edits both cuts with one action.
+    let bend = |sign: f32| {
+        let mut path = action_path("walk", 24.0);
+        path["waypoints"] = json!([[0, 0, 0], [2, 0, 0], [3.6, 0, sign * 1.2], [4.8, 0, sign * 2.8], [4.8, 0, sign * 4.8]]);
+        json!([path])
+    };
+    let check = |state: &AppState, sign: f32| {
+        let snapshot = state.clone();
+        for (id, offset, look) in cameras {
+            let frames: Vec<_> = (0..9).map(|f| state_at(state, id, f).unwrap()).collect();
+            for (f, x, z) in [(0, 0., 0.), (4, 3.6, 1.2), (8, 4.8, 4.8)] {
+                let expected = [x, 0., sign * z];
+                let s = &frames[f];
+                let close = |a: [f32; 3], b: [f32; 3]| assert!(a.iter().zip(b).all(|(v, w)| (v - w).abs() < 1e-5), "{id} frame {f}: {a:?} vs {b:?}");
+                close(s.active_scene().unwrap().world_transform("pl_subject").unwrap().pos, expected);
+                close(s.active_camera.pos, plus(expected, offset));
+                close(s.active_camera.target, plus(expected, look));
+            }
+            for f in [8, 3, 0, 6, 4, 7, 2, 5, 1, 4] {
+                assert_eq!(state_at(state, id, f).unwrap(), frames[f as usize]);
+            }
+        }
+        assert_eq!(*state, snapshot);
+    };
+    let first = upsert_action(&initial, bend(1.)).unwrap();
+    check(&first, 1.);
+    let edited = upsert_action(&first, bend(-1.)).unwrap();
+    check(&edited, -1.);
+    let scene = serde_json::from_slice(&serde_json::to_vec(edited.active_scene().unwrap()).unwrap()).unwrap();
+    check(&reconcile(&initial, Diff::LoadScene { scene }).unwrap().0, -1.);
+}

@@ -674,7 +674,10 @@ mod authoring;
 #[test]
 fn rest_authoring() {
     let d = tempfile::tempdir().unwrap();
-    let mut srv = spawn(d.path(), &["--rest", "127.0.0.1:0", "--library", "assets/test/test-library.json"]);
+    let mut srv = spawn(
+        d.path(),
+        &["--rest", "127.0.0.1:0", "--library", "assets/test/test-library.json", "--sessions-dir", d.path().join("sessions").to_str().unwrap()],
+    );
     let addr = rest_addr(&mut srv);
     authoring::run(|name, method, path, mut args, expected| {
         let fields: &[&str] = if matches!(name, "add_placement" | "import_asset") { &["pose_id", "placement_id"] } else { &["id", "pose_id", "placement_id"] };

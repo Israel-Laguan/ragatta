@@ -205,7 +205,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Inspect a library asset by asset_id or a server-local glTF by path. Returns selectable nodes, mesh/armature relationships, transformed bounds and per-node groundingBounds, height, clip durations, forward-axis availability and attribution."
+        description = "Inspect a library asset by asset_id or a server-local glTF by path. Optional positive target_height_m returns recommendedUnitScale (null for unavailable height) without modifying the asset. Returns selectable nodes, mesh/armature relationships, transformed bounds and per-node groundingBounds, height, clip durations, forward-axis availability and attribution."
     )]
     async fn inspect_asset(&self, Parameters(r): Parameters<InspectAssetReq>) -> Result<CallToolResult, ErrorData> {
         self.blocking(move |s| s.inspect_asset(r)).await
@@ -539,7 +539,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Read-only frame report for cut_id at anchor (start by default, or end) or frame (width, height default to the scene's). Returns {cutId, frame, width, height, placements:[{id, visible, screen:[u,v], bounds:{left,top,right,bottom}, height, visibleFraction, landmarks:{head,neck,hand.L,hand.R,eye.L,eye.R:{world,screen}}, headClipped, headTopMargin, headTopSource, torsoHeightFraction, unavailable}]} in normalized viewport units, origin top-left. Unavailable values are null with the reason in `unavailable`."
+        description = "Read-only frame report for cut_id at anchor (start by default, or end) or frame (width, height default to the scene's). Returns {cutId, frame, width, height, placements:[{id, visible, screen:[u,v], bounds:{left,top,right,bottom}, height, visibleFraction, landmarks:{head,neck,hand.L,hand.R,eye.L,eye.R:{world,screen}}, headClipped, headTopMargin, headTopSource, torsoHeightFraction, unavailable}]} in normalized viewport units, origin top-left. Set include_body_landmarks to add upper_arm, forearm, thigh, shin and foot on each side. Unavailable values are null with the reason in `unavailable`."
     )]
     async fn frame_report(&self, Parameters(r): Parameters<FrameReportReq>) -> Result<CallToolResult, ErrorData> {
         self.blocking(move |s| s.frame_report(r)).await

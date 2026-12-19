@@ -1378,17 +1378,20 @@
     {
       "id": "S-010",
       "type": "spike",
-      "title": "Real-agent MCP composition retest: three forest cuts, previews and save/reopen (waiting for F-029, F-030 and F-032 through F-034)",
+      "title": "Real-agent MCP composition retest: three forest cuts, previews and save/reopen",
       "status": "blocked",
       "milestone": "M-006",
       "notes": [
         "Follow-up to S-006. Keep blocked until all listed prerequisites are done; the tracker does not auto-unblock. Run the real-agent acceptance procedure in docs/spikes/010-mcp-composition-retest.md and record outcomes per client/transport.",
         "2026-12-16: F-021 and F-022 merged in #10. Recheck all 13 prerequisites in docs/spikes/010-mcp-composition-retest.md before unblocking. T-046 alone does not establish real-agent coverage.",
         "2026-12-17: T-070 is an additional prerequisite for this retest; verify target-height unitScale recommendations during the acceptance run.",
-        "2026-12-18: Plan merged with S-012 into tracker/prs/pr-m6-retests.md (branch m6-retests), with shared regression tests and a manual QA checklist for the M-006 tools. S-010 may still run as soon as its own gate passes."
+        "2026-12-18: Plan merged with S-012 into tracker/prs/pr-m6-retests.md (branch m6-retests), with shared regression tests and a manual QA checklist for the M-006 tools. S-010 may still run as soon as its own gate passes.",
+        "2026-12-19: All 14 prerequisites now done. Fixture inspection and three-transport regressions ran. Still blocked on access to the authorized direct Ragatta MCP client for the no-shell agent exercise. Scripted results do not count as agent acceptance.",
+        "2026-12-19: T-078 covers the skinned head clearance limitation. See docs/spikes/010-mcp-composition-retest.md for local fixture preflight and docs/spikes/012-motion-retests.md for scripted results.",
+        "2026-12-19: T-068 closed against its original canonical retargeting and MCP persistence scope. Detector-based film-pose reproduction is tracked separately in S-017 and is not a prerequisite for the forest agent exercise. S-010 remains blocked pending the authorized direct Ragatta MCP client."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-18"
+      "updated": "2026-12-19"
     },
     {
       "id": "T-047",
@@ -1572,7 +1575,9 @@
         "2026-12-16: PR #9 landed the stress fixes including B-019. The full retest remains blocked by the expanded workflow. Track any missing implementations separately after the spikes. B-015 has a guard test and remains unconfirmed.",
         "2026-12-16: Blocked pending T-068 and T-069 plus T-057, T-060 and T-062. Require working MCP demonstrations before retest.",
         "2026-12-18: Plan merged with S-010 into tracker/prs/pr-m6-retests.md (branch m6-retests). Adds regressions for real-rig POV, scaled-rig head clearance, clip residency, crowd-scale bulk overrides and S-011 facing yaws.",
-        "2026-12-19: T-068 calibration ran through MCP but did not reach < 5 deg residuals (see docs/spikes/013-pose.md); still blocked."
+        "2026-12-19: T-068 calibration ran through MCP but did not reach < 5 deg residuals (see docs/spikes/013-pose.md); still blocked.",
+        "2026-12-19: m6-motion-followup: isolated renderer and service regressions ran, including the four screen-order checks. Full agent stress retest blocked on T-068. See docs/spikes/012-motion-retests.md and T-078, T-079 and T-080.",
+        "2026-12-19: T-068 closed against its original canonical retargeting and MCP persistence scope. Its expanded f-048 detector-angle gate does not block S-012. S-012 remains blocked pending the direct MCP agent exercise and its other listed scene retest prerequisites."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-19"
@@ -1848,7 +1853,7 @@
       "id": "T-068",
       "type": "task",
       "title": "Convert canonical joint JSON to calibrated named poses on two glTF rigs through MCP",
-      "status": "doing",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
         "S-013 → S-012. Verify missing joints, twist limits, clip layering and persisted results after T-059 and T-065.",
@@ -1860,7 +1865,13 @@
         "2026-12-19: Not started in m6-characters, split at the task boundary (PR was 912 lines with T-069 alone). The closed loop needs rtmlib/ONNX models, cv2 and the reference shots in renders/matrix-ref, none of which are in the repo or this environment, so no PCK or sw/th numbers were recorded.",
         "2026-12-19: Moved from m6-characters to the m6-motion plan (tracker/prs/pr-m6-motion.md); it still gates the S-012 stress retest. Optional spike: crate character-retargeting 0.1.0 exists on crates.io (PartiiGames, license (MIT OR Apache-2.0) AND Apache-2.0, 1 version, 3 downloads); its landmark input is unverified.",
         "2026-12-19: MCP closed loop built (branch m6-motion): stdlib MCP client, isolated ragatta-api --mcp-stdio, upsert_pose/update_placement/capture_still/frame_report/save_session/open_session, calibration library from the full rig profiles, canonical v1 validation with explicit missingBone, mirrored-yaw candidates, bind-relative head offsets, L/R label-swap scoring, 2D-target refit corrections; portable unit tests in CI. Not converged: CesiumMan shot-10 100% PCK@0.15th on 6 joints, facing 2.6 deg, max bone 7.4 deg; CesiumMan f-048 68.8% on 16 joints, bones 23 deg; RiggedFigure: RTMW3D detector failure (0-7 joints). headClipped false and persistence after reload held in all four runs. Stays open; S-012 stays blocked. Evidence: docs/spikes/013-pose.md.",
-        "2026-12-19: 2026-12-19 human review of the CesiumMan x shot-10 strips: no visible match (figure much smaller, torso and limbs off) despite 100% PCK on 6 joints; few-joint PCK is not acceptance evidence. Recorded in docs/spikes/013-pose.md."
+        "2026-12-19: 2026-12-19 human review of the CesiumMan x shot-10 strips: no visible match (figure much smaller, torso and limbs off) despite 100% PCK on 6 joints; few-joint PCK is not acceptance evidence. Recorded in docs/spikes/013-pose.md.",
+        "2026-12-19: m6-motion-followup: verified 12 rendered joints per rig with <0.1 mm FK error on the best poses, fixed cache and evidence, reviewed 4 strips. Shot-10 body max 0.04 deg on both. f-048 body max 13.12 and 19.10 deg. All four persist after reopen but fail torso scale and visual review. See docs/spikes/013-pose.md and T-078. S-012 remains blocked.",
+        "2026-12-19: Tried two optional human-proportioned rigs on the same references. SUIT passed the numerical checks at 4.13° on shot-10 and 4.44° on f-048. Mixamo reached 3.99° and 12.90°. Both shot-10 crops improved, but neither f-048 pose reproduced the officer's gaze and hands. Keep S-012 blocked. See docs/spikes/013-pose.md#human-proportions-on-two-local-rigs.",
+        "2026-12-19: Downloaded and tested the 80-joint Microsoft Rocketbox Male Adult 01. Both poses matched framing and persisted across reload. Shot-10 passed at 4.79°. The officer pose on f-048 failed at 8.48° with the sideways reach and gaze mismatch seen on SUIT. See docs/spikes/013-pose.md#microsoft-rocketbox-follow-up.",
+        "2026-12-19: Reference correction after reviewing f-048 through f-050. The officer stands on his left leg, right foot propped on a bumper. He looks down at the pad held in his left hand and writes with his right. Both knees are detected on the raised leg. All five fits separate the wrists too far horizontally. See docs/spikes/013-pose.md#officer-writing-a-ticket-f-048.",
+        "2026-12-19: Retried f-048 using opt-in --writing-on-knee action priors from the corrected reference review. Rocketbox, SUIT and Mixamo show a raised right leg, downward gaze and wrists over a pad. All three pass FK, framing and strict reload. Detector angle residuals remain 46-52 degrees on body segments because the detector disagrees with the reference. Visual writing pose is still rough. Keep T-068 open. See docs/spikes/013-pose.md#action-guided-retry-for-the-officer.",
+        "2026-12-19: Closed against the original task scope. Canonical pose validation and rig calibration resolve on both bundled glTF rigs. MCP named-pose application, frame reporting, save/reopen persistence and clip layering are covered by the MCP round-trip regression; iterative closed-loop calibration persisted on both rigs and was also tried on three local human rigs. Reference detector accuracy and film-pose reproduction moved to S-017. This closure does not claim the officer pose passes the 5-degree detector-angle gate."
       ],
       "created": "2026-12-16",
       "updated": "2026-12-19"
@@ -1886,13 +1897,14 @@
       "id": "T-070",
       "type": "task",
       "title": "Suggest unit scale from target real-world height",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
-        "Given an explicit target real-world height, derive and report a unitScale recommendation from inspected source height; do not infer intended stature."
+        "Given an explicit target real-world height, derive and report a unitScale recommendation from inspected source height; do not infer intended stature.",
+        "2026-12-19: Added optional target_height_m and recommendedUnitScale to inspect_asset over MCP and REST on m6-motion-followup. Verified path, selected node, missing/zero height, existing unitScale, invalid targets, and three local S-010 assets. See docs/spikes/010-mcp-composition-retest.md."
       ],
       "created": "2026-12-17",
-      "updated": "2026-12-17"
+      "updated": "2026-12-19"
     },
     {
       "id": "S-016",
@@ -1987,6 +1999,54 @@
       "milestone": "M-006",
       "notes": [
         "Priority 3"
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "T-078",
+      "type": "task",
+      "title": "Measure skinned head clearance at the evaluated rig scale",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "S-010 / S-012, T-068. Both calibration rigs clipped while the fixed 20 cm bone estimate reported clearance. Check evaluated mesh bounds for skinned heads, preserve unverified bone diagnostics and compare with the scaled fixture. See docs/spikes/012-motion-retests.md."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "T-079",
+      "type": "task",
+      "title": "Reconcile the S-011 facing baseline with the three-shot camera position",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "S-012 / T-056. The generator uses 180 degrees for Morpheus but the direction to the camera is 134.39 degrees. Establish whether the artistic yaw or direct camera aim is intended before accepting the 0.5-degree comparison. See docs/spikes/012-motion-retests.md."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "T-080",
+      "type": "task",
+      "title": "Diagnose conflicting multi-character framing goals and report achievable margins",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "S-012 / F-033. All four isolated screen-order tests require four rounds. BUMP-OTS misses a neck target by 0.134 and some intended close crops violate margins. Review full-scene targets and document or improve the compromise. See docs/spikes/012-motion-retests.md."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "S-017",
+      "type": "spike",
+      "title": "Reference pose extraction and reproduction with occlusion-aware evidence",
+      "status": "doing",
+      "milestone": "M-006",
+      "notes": [
+        "Separate from T-068 rig retargeting. Compare RTMW3D and alternative detectors on the cropped police officer frames f-048 through f-050. Validate confidence, left/right labels, depth and occlusion against visual review or reference keypoints. Design a pose reproduction objective for the standing officer writing on a pad with his right foot on the car bumper. Separate detector, solver, rig and acceptance-gate errors. Recommend reproducible closure criteria and report limitations. Evidence: docs/spikes/013-pose.md#t-068-detector-audit-2026-12-19."
       ],
       "created": "2026-12-19",
       "updated": "2026-12-19"
