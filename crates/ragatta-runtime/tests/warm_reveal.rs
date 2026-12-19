@@ -1,6 +1,6 @@
 //! B-015: what a placement looks like must not depend on what the same engine rendered before it.
 
-use ragatta_core::{AppState, Diff, RenderPassMode, load_library_file, load_scene_file, reconcile};
+use ragatta_core::{AppState, CutAnchorMode, CutDef, Diff, RenderPassMode, load_library_file, load_scene_file, reconcile};
 use ragatta_runtime::{CaptureEngine, CaptureRequest, RuntimeError};
 use std::path::Path;
 
@@ -42,4 +42,41 @@ fn a_placement_revealed_on_a_warm_engine_looks_like_one_on_a_fresh_engine() {
     let (_, revealed, again) = (hidden.expect("capture"), revealed.expect("capture"), again.expect("capture"));
     assert_eq!(revealed, want, "hidden, then revealed");
     assert_eq!(again, want, "revealed twice");
+}
+
+/// The fixture with two cuts and an identical camera: `early` hides the skinned CesiumMan, `late` shows it (clip at 0.5 s).
+fn cut_state(cut: &str) -> AppState {
+    let s = state(true);
+    let cut_def = |id: &str, order: u32, hidden: bool| -> CutDef {
+        let placements = if hidden { serde_json::json!({ "pl_man": { "visible": false } }) } else { serde_json::json!({}) };
+        let anchor = serde_json::json!({ "camera": s.active_camera, "placements": placements });
+        serde_json::from_value(serde_json::json!({
+            "id": id, "order": order, "name": id, "durationFrames": 24, "deterministicSeed": 0, "start": anchor, "end": anchor,
+        }))
+        .unwrap()
+    };
+    let s = reconcile(&s, Diff::UpsertCut { cut: cut_def("early", 0, true) }).unwrap().0;
+    let s = reconcile(&s, Diff::UpsertCut { cut: cut_def("late", 1, false) }).unwrap().0;
+    reconcile(&s, Diff::SwitchCut { cut_id: cut.into(), anchor: CutAnchorMode::Start, hard_cut: true }).unwrap().0
+}
+
+/// B-015 isolation: hidden by an earlier cut, revealed by a later one, on the same warm engine.
+#[test]
+fn a_skinned_placement_revealed_by_a_later_cut_looks_like_a_fresh_render() {
+    let dir = tempfile::tempdir().unwrap();
+    let fresh = CaptureEngine::spawn(24);
+    let want = match shot(&fresh, cut_state("late"), "fresh.png", dir.path()) {
+        Err(RuntimeError::EngineUnavailable(m)) => return eprintln!("SKIP: no render engine: {m}"),
+        r => r.expect("capture"),
+    };
+    fresh.shutdown();
+    let warm = CaptureEngine::spawn(24);
+    let hidden = shot(&warm, cut_state("early"), "early.png", dir.path());
+    let revealed = shot(&warm, cut_state("late"), "late.png", dir.path());
+    let again = shot(&warm, cut_state("late"), "late-again.png", dir.path());
+    warm.shutdown();
+    let (hidden, revealed, again) = (hidden.expect("capture"), revealed.expect("capture"), again.expect("capture"));
+    assert_ne!(hidden, want, "the early cut must hide the man, or this compares nothing");
+    assert_eq!(revealed, want, "early cut, then late cut");
+    assert_eq!(again, want, "late cut twice");
 }

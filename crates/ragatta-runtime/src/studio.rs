@@ -9,7 +9,6 @@ use bevy::{
     camera::RenderTarget,
     core_pipeline::tonemapping::Tonemapping,
     gltf::GltfMaterialName,
-    image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor},
     log::LogPlugin,
     prelude::*,
     render::{
@@ -23,7 +22,7 @@ use bevy::{
     world_serialization::WorldAssetRoot,
 };
 use ragatta_capture::frame::{HEAD_TOP, LANDMARKS, PlacementObservation};
-use ragatta_core::{AppState, AssetDef, BoneTag, BoneTarget, Placement, RenderPassMode, SceneDoc, Vec3Arr};
+use ragatta_core::{AppState, BoneTag, BoneTarget, Placement, RenderPassMode, SceneDoc, Vec3Arr};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -34,6 +33,7 @@ mod clip;
 mod gltf_apply;
 mod particles;
 mod rig;
+mod sprite;
 mod util;
 
 use gltf_apply::PendingGltf;
@@ -298,8 +298,7 @@ impl Studio {
         world.insert_resource(GlobalAmbientLight { color: Color::WHITE, brightness: if mask { 0.0 } else { 400.0 }, ..default() });
 
         let cam = &state.active_camera;
-        let mut tf = Transform::from_translation(Vec3::from(cam.pos)).looking_at(Vec3::from(cam.target), Vec3::Y);
-        tf.rotate_local_z(-cam.roll_deg.to_radians());
+        let tf = Transform::from_translation(Vec3::from(cam.pos)).with_rotation(util::camera_rotation(cam));
         let mut camera = world.spawn((
             Camera3d::default(),
             RenderTarget::from(target.clone()),
@@ -327,12 +326,13 @@ impl Studio {
     fn spawn_placement(
         world: &mut World,
         resident: &mut Resident,
-        scene: &SceneDoc,
-        asset: Option<&AssetDef>,
+        state: &AppState,
         p: &Placement,
         pass: RenderPassMode,
         hidden: bool,
     ) -> Result<(), RuntimeError> {
+        let scene = state.active_scene().ok_or(RuntimeError::NoActiveScene)?;
+        let asset = state.library.get(&p.asset_id);
         let t = &p.transform;
         let rotation = Quat::from_euler(EulerRot::XYZ, t.rot[0], t.rot[1], t.rot[2]);
         // T-049: the asset's pivot point lands on the placement position, turned and scaled with the placement (every asset kind).
@@ -382,6 +382,9 @@ impl Studio {
                     c.spawn((Mesh3d(cube), MeshMaterial3d(box_m), Transform::from_xyz(0.0, 0.5, 0.0)));
                 });
             }
+            Some(a) if a.source_uri == sprite::URI => {
+                sprite::spawn(world, resident, a, p, (tf, vis, placed), mask_c, util::camera_rotation(&state.active_camera))?;
+            }
             Some(a) if !a.source_uri.starts_with("builtin:") => {
                 let path = a.source_uri.trim_start_matches('/').to_string();
                 // T-030: glTF textures are kept render-world only (no CPU copy after upload): -300 MB on the classroom, -1.3 GB with a 4k character, same PNG bytes.
@@ -423,28 +426,7 @@ impl Studio {
                     BTreeMap::new()
                 } else {
                     slot_values(a.material_slots.iter().chain(p.material_overrides.iter()), |tex| {
-                        // A PathBuf is never parsed for `#label` syntax. A failed handle is reloaded so a fixed file is retried.
-                        // T-032: tile (UV > 1 wraps) with linear filtering, like glTF's own default; T-030: no CPU copy after upload.
-                        let load = || {
-                            let sampler = ImageSamplerDescriptor {
-                                address_mode_u: ImageAddressMode::Repeat,
-                                address_mode_v: ImageAddressMode::Repeat,
-                                ..ImageSamplerDescriptor::linear()
-                            };
-                            server
-                                .load_builder()
-                                .with_settings(move |s: &mut ImageLoaderSettings| {
-                                    s.sampler = ImageSampler::Descriptor(sampler.clone());
-                                    s.asset_usage = RenderAssetUsages::RENDER_WORLD;
-                                })
-                                .load::<Image>(std::path::PathBuf::from(tex))
-                                .untyped()
-                        };
-                        let h = resident.entry(tex.to_string()).or_insert_with(load);
-                        if matches!(server.load_state(&*h), LoadState::Failed(_)) {
-                            *h = load();
-                        }
-                        h.clone().typed()
+                        util::load_texture(&server, resident, tex.to_string(), tex, RenderAssetUsages::RENDER_WORLD)
                     })?
                 };
                 let mut pose = named.map(|np| resolve_bones(&np.bone_overrides, &a.bone_map)).unwrap_or_default();
@@ -532,7 +514,7 @@ fn spawn_content(
     }
     for ((p, show), need) in all.iter().zip(&shown).zip(&needed) {
         if *need {
-            Studio::spawn_placement(world, resident, scene, state.library.get(&p.asset_id), p, pass, !show)?;
+            Studio::spawn_placement(world, resident, state, p, pass, !show)?;
         }
     }
     if !mask {

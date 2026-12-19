@@ -24,7 +24,7 @@ to check evaluated frames 0, 12 and 23 without a renderer.
 | Theater, light | Dim only close | upsert_light with key, then upsert_cut with overrides on both anchors. The dim beat further reduces intensity on frames 8–15 |
 | Theater, posture | Seat only actor | set_cut_override on both anchors with pose_or_anim seated. Clear both to inherit clip0 |
 | Theater, blocking | Turn, direct gaze, attach a hand prop | Manual update_placement affects the base. Facing T-056, lookAt/aimAt T-062, sockets T-057 |
-| Theater, effects | Layer a flash over close | Textured billboards T-066. Particle beats only approximate sparks |
+| Theater, effects | Layer a flash over close | `FX-SPRITE` placement, shown only in close with set_cut_override visible, optionally socketed to a hand (T-066). Particle beats only approximate sparks |
 | Human Pose, asset | Author seated once | upsert_pose edits a shared library entry in memory. Use a fresh pose ID for independent edits. Persistence T-065 |
 | Editor, review | Compare the shots | render_sequence for evaluated frames. export_contact_sheet via MCP, direct still by frame F-031 |
 
@@ -68,7 +68,7 @@ to check evaluated frames 0, 12 and 23 without a renderer.
   ```json
   "poseVariation": { "seed": 42, "maxDeg": 4.0, "joints": ["spine", "neck", "upper_arm.L"] }
   ```
-- **T-066 (`billboard` FX beat):**
+- **T-066 (`builtin:sprite` placement, not a beat):** superseded the `billboard` beat proposed here. A placement already has cut `visible` overrides, undo and history, groups, socket attachment and mask/depth/cel passes; a beat would have needed each one again. A placement shows per cut, not per frame. Frame-level flicker inside a cut stays out of scope until a shot needs it.
   ```json
-  { "kind": "billboard", "id": "flash", "texture": "fx/muzzle.png", "origin": [0.5, 1.2, 0.2], "sizeM": 0.6, "startFrame": 10, "endFrame": 12 }
+  { "asset_id": "FX-SPRITE", "transform": { "pos": [0.5, 1.2, 0.2], "scale": [0.6, 0.6, 1] }, "material_overrides": { "color": "fx/muzzle.png" } }
   ```

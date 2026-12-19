@@ -1437,10 +1437,11 @@
       "milestone": "M-006",
       "notes": [
         "2026-12-15: Not reproduced (2026-12-15): hidden->visible on a warm engine renders identically to a fresh one, on fixtures (runtime/tests/warm_reveal.rs, kept as a guard) and on the real scene-4-agent (cuts and sequence, hide via visible:false, SUIT agent). Pre-fix commit cb093b4 also matched. No runtime change made; gen_scenes.py now hides the agent instead of moving it off-stage. Reopen with a repro if it returns.",
-        "2026-12-16: Conditional in m6-fx. Require a reproducible warm versus fresh mismatch before changing runtime code. At M-006 closeout a confirmed regression blocks closure. If still unconfirmed, keep in backlog and clear the milestone."
+        "2026-12-16: Conditional in m6-fx. Require a reproducible warm versus fresh mismatch before changing runtime code. At M-006 closeout a confirmed regression blocks closure. If still unconfirmed, keep in backlog and clear the milestone.",
+        "2026-12-18: Not reproduced in m6-fx. warm_reveal.rs gained a cut-based isolation: skinned pl_man hidden by cut early, shown by cut late, warm engine early then late twice vs a fresh late render, same camera, size and frame. All hashes equal. No runtime change; the test stays as a guard and B-015 stays in backlog. Not covered: the CLI cuts/render_sequence path named in the title."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-16"
+      "updated": "2026-12-18"
     },
     {
       "id": "T-049",
@@ -1662,10 +1663,11 @@
       "status": "backlog",
       "milestone": "M-006",
       "notes": [
-        "S-011: Morpheus's brown clothing came out purple on the citizen's textured slot; red only worked because that texture is light."
+        "S-011: Morpheus's brown clothing came out purple on the citizen's textured slot; red only worked because that texture is light.",
+        "2026-12-18: Fixed on m6-fx: a #RRGGBB slot value now replaces the texture (base_color_texture cleared) instead of multiplying it. Unedited slots keep their original handles. Tests: gltf_apply unit test (dark and light textures, same flat result) and runtime tests/slot_color.rs (CesiumMan #808080: body channel spread <= 20 vs 78 with the old multiply)."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-18"
     },
     {
       "id": "T-060",
@@ -1808,10 +1810,11 @@
       "status": "backlog",
       "milestone": "M-006",
       "notes": [
-        "Theater language: allow textured alpha-blended 2D billboard quads (explosions, muzzle flashes, smoke, impact cards) to be placed in world space, toggled per cut, or attached to bone sockets (T-057) for photo/cut composition."
+        "Theater language: allow textured alpha-blended 2D billboard quads (explosions, muzzle flashes, smoke, impact cards) to be placed in world space, toggled per cut, or attached to bone sockets (T-057) for photo/cut composition.",
+        "2026-12-18: Implemented on m6-fx as a builtin:sprite placement (library FX-SPRITE), not a beat. Unit XY quad centred on its pivot, scale = size in metres, color slot = PNG (unlit, double-sided, alpha-blended) or #hex. Faces the capture camera from state.active_camera, roll included; the placement rotation is ignored; a socket sets position only (rig::attach keeps the Billboard rotation). Mask/depth use a white alpha matte with Mask(0.5), so transparent texels neither count nor occlude, and cel follows. Texture: resident under its own key with a CPU copy; capture waits for it; a failed load errors and is reloaded next capture. Tests: runtime tests/sprites.rs (facing under turn+roll, alpha in pbr/depth/cel, mask px ratio, per-cut visible, retry, socket follow via clip). Limit: the live viewport faces active_camera, not the orbit view; the matte is rebuilt per mask render."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-18"
     },
     {
       "id": "T-067",
