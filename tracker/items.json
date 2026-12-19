@@ -1934,10 +1934,11 @@
       "id": "T-073",
       "type": "task",
       "title": "P1 App: selection highlight in the viewport (outline or bounding box); no new dependency (S-008 follow-up)",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
-        "Priority 1 from docs/spikes/008-ux-ui-improvements.md"
+        "Priority 1 from docs/spikes/008-ux-ui-improvements.md",
+        "2026-12-19: m6-visual: orange bounding-box gizmo per selected placement (union of descendant mesh Aabbs, runtime exports Placed). Unit-tested bounds math; not seen in the running app (no input tool to select). Lights, groups and skinned bounds not covered."
       ],
       "created": "2026-12-19",
       "updated": "2026-12-19"

@@ -30,7 +30,7 @@ A plan file (items, order, file estimate) lives here only while its PR is planne
 | [#21](https://github.com/Israel-Laguan/ragatta/pull/21) | m6-fx | T-066, B-021 (B-015 stays in backlog) | merged 2026-12-19. 25 files, 993 changed lines (+800 / −193). |
 | [#22](https://github.com/Israel-Laguan/ragatta/pull/22) | m6-characters | T-069 (T-068 moved to m6-motion) | merged 2026-12-19. 29 files, about 1,250 changed lines (+1,170 / −80) after review fixes; 1,016 at first review. Owner waived the 16-line overage; the review fixes (about 200 lines, mostly tests) are not covered by that waiver. |
 | [#23](https://github.com/Israel-Laguan/ragatta/pull/23) | m6-motion | T-055, T-061, T-068 | merged 2026-12-19: 38 files, about 1,940 changed lines (+1,565 / −374). Owner waiver granted 2026-12-19 for one bundled PR over the line cap. T-055 and T-061 done; T-068 calibration built but not converged, so T-068 stays open and S-012 blocked. |
-| (pending) | m6-visual | S-008, T-043, S-007, T-067 | ready for review; PR number to be linked in the closeout commit. |
+| (pending) | m6-visual | S-008, T-043, S-007, T-067, T-073 | ready for review; PR number to be linked in the closeout commit. |
 
 ## Planned PRs
 

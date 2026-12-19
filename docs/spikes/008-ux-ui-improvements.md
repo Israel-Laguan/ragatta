@@ -60,7 +60,7 @@ Current state of ragatta-app (from `docs/app.md` and `tracker/BOARD.md`):
 - [ ] No safe frame guides
 
 ### 4. Viewport Feedback
-- [ ] No selection highlighting
+- [x] No selection highlighting (T-073: bounding box on selected placements; lights and groups not yet)
 - [ ] No wireframe overlay mode
 - [ ] No bounding box display
 - [ ] No distance measurements
@@ -264,7 +264,7 @@ Delivered with T-043, no new dependency: viewport toggles (Axes, Grid, Loader bl
 
 Follow-ups, in priority order (tracked in `tracker/items.json`, all need the owner's approval where they add a dependency):
 
-1. **P1** Selection highlight in the viewport (outline or bounding box): the biggest feedback gap, no new dependency.
+1. ~~**P1** Selection highlight in the viewport~~ done in this PR as T-073 (orange bounding box gizmo around each selected placement).
 2. **P1** Transform gizmos (translate/rotate/scale). Needs `transform-gizmo-bevy` or hand-rolled gizmos: approval first.
 3. **P2** Camera bookmarks (save/recall a camera as a cut anchor).
 4. **P2** Library thumbnails and drag-and-drop import (`egui_extras` for images: approval first).

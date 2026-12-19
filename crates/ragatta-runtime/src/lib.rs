@@ -14,7 +14,7 @@ pub use bevy;
 /// F-012: the capture engine's `AppState` projection for a caller-owned Bevy world (ragatta-app's live viewport).
 /// The caller's app needs `AssetPlugin { file_path: "/" }`: library source paths are absolute.
 pub mod live {
-    pub use crate::studio::{Resident, apply_ready_gltfs, face_sprites, project};
+    pub use crate::studio::{Placed, Resident, apply_ready_gltfs, face_sprites, project};
 }
 // The contract lives in the Bevy-free `ragatta-capture`; re-exported so existing paths keep working.
 pub use ragatta_capture::{CaptureRequest, CaptureResult, Capturer, RuntimeError, blob};

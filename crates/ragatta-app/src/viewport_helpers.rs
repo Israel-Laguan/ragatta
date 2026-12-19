@@ -1,14 +1,16 @@
 //! Viewport helpers (T-043): depth-tested world axes, origin marker and ground grid as Bevy gizmos, and the loader blur
 //! as a fullscreen post-process on the scene camera. App-only: the headless capture never builds this plugin.
 
-use crate::{camera::SceneCamera, hud::Hud, shell::Shell};
+use crate::{Panels, camera::SceneCamera, hud::Hud, scene::Sel, shell::Shell};
 use bevy::{
     asset::embedded_asset,
+    camera::primitives::Aabb,
     core_pipeline::fullscreen_material::{FullscreenMaterial, FullscreenMaterialPlugin},
     prelude::*,
     render::{RenderApp, extract_component::ExtractComponent, render_resource::ShaderType},
     shader::ShaderRef,
 };
+use ragatta_runtime::live::Placed;
 use std::f32::consts::FRAC_PI_2;
 
 /// Blur radius in pixels at full loader opacity.
@@ -34,7 +36,7 @@ pub struct ViewportHelpers;
 impl Plugin for ViewportHelpers {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "shaders/loader_blur.wgsl");
-        app.add_plugins(FullscreenMaterialPlugin::<LoaderBlur>::default()).add_systems(Update, draw_gizmos);
+        app.add_plugins(FullscreenMaterialPlugin::<LoaderBlur>::default()).add_systems(Update, (draw_gizmos, highlight_selection));
     }
 }
 
@@ -65,5 +67,50 @@ pub fn sync_blur(mut commands: Commands, hud: Res<Hud>, shell: Res<Shell>, camer
             commands.entity(entity).remove::<LoaderBlur>();
         }
         (false, false) => {}
+    }
+}
+
+/// World-space min/max of a local `Aabb` under `gt` (the box of its eight transformed corners).
+fn world_bounds(aabb: &Aabb, gt: &GlobalTransform) -> (Vec3, Vec3) {
+    let (c, h) = (Vec3::from(aabb.center), Vec3::from(aabb.half_extents));
+    (0..8)
+        .map(|i| {
+            gt.transform_point(c + h * Vec3::new(if i & 1 == 0 { -1.0 } else { 1.0 }, if i & 2 == 0 { -1.0 } else { 1.0 }, if i & 4 == 0 { -1.0 } else { 1.0 }))
+        })
+        .fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(p), hi.max(p)))
+}
+
+/// T-073: an orange box around each selected placement (the union of its meshes' bounds).
+// shortcut: axis-aligned box from bind-pose mesh bounds, placements only (not lights or groups); use skinned bounds / outlines if it reads badly.
+fn highlight_selection(
+    panels: Res<Panels>,
+    roots: Query<(Entity, &Placed)>,
+    children: Query<&Children>,
+    meshes: Query<(&Aabb, &GlobalTransform)>,
+    mut gizmos: Gizmos,
+) {
+    for sel in &panels.scene.selection {
+        let Sel::Placement(id) = sel else { continue };
+        let Some((root, _)) = roots.iter().find(|(_, p)| &p.id == id) else { continue };
+        let (lo, hi) = std::iter::once(root)
+            .chain(children.iter_descendants(root))
+            .filter_map(|e| meshes.get(e).ok())
+            .map(|(a, gt)| world_bounds(a, gt))
+            .fold((Vec3::MAX, Vec3::MIN), |(lo, hi), (l, h)| (lo.min(l), hi.max(h)));
+        if lo.cmple(hi).all() {
+            gizmos.cube(Transform::from_translation((lo + hi) / 2.0).with_scale(hi - lo), Color::srgb(1.0, 0.6, 0.1));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bounds_follow_the_transform() {
+        let aabb = Aabb { center: Vec3::ZERO.into(), half_extents: Vec3::new(1.0, 2.0, 3.0).into() };
+        let gt = GlobalTransform::from(Transform::from_translation(Vec3::new(10.0, 0.0, 0.0)).with_scale(Vec3::splat(2.0)));
+        assert_eq!(world_bounds(&aabb, &gt), (Vec3::new(8.0, -4.0, -6.0), Vec3::new(12.0, 4.0, 6.0)));
     }
 }
