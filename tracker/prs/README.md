@@ -27,6 +27,7 @@ A plan file (items, order, file estimate) lives here only while its PR is planne
 | [#18](https://github.com/Israel-Laguan/ragatta/pull/18) | m6-framing | F-033, T-056, T-058, T-060 renderer fix | merged 2026-12-18. 29 files, 1,756 changed lines (+1,665 / −91). Owner's merge recorded as acceptance of the over-cap size (waiver documented retrospectively). |
 | [#19](https://github.com/Israel-Laguan/ragatta/pull/19) | m6-poses | T-059, T-065, T-063; #18 closeout | merged 2026-12-18. 39 files, 1,022 changed lines (+896 / −126), 22 over the line cap after review fixes. Owner's merge recorded as acceptance of the over-cap size (waiver documented retrospectively). |
 | [#20](https://github.com/Israel-Laguan/ragatta/pull/20) | m6-sockets | T-057, T-062 | merged 2026-12-18. 24 files, 1,358 changed lines (+1,276 / −82). Owner's merge recorded as acceptance of the over-cap size (waiver documented retrospectively). |
+| [#21](https://github.com/Israel-Laguan/ragatta/pull/21) | m6-fx | T-066, B-021 (B-015 stays in backlog) | merged 2026-12-19. 25 files, 993 changed lines (+800 / −193). |
 
 ## Planned PRs
 
@@ -34,7 +35,6 @@ Estimates include tests, docs and mechanical changes. Each row owns its listed i
 
 | Plan | Branch | Items in order | Dependencies and estimates |
 |---|---|---|---|
-| [Plan](pr-m6-fx.md) | m6-fx | T-066, B-021, B-015 (conditional) | Planned after #20. 16–24 files, 550–850 lines. Bundle before opening. |
 | [Plan](pr-m6-retests.md) | m6-retests | S-010, S-012, regression and manual QA | After #18, m6-assets, #14, m6-cuts, m6-preview, m6-characters and #20. S-010 may run as soon as its gate passes. 16–28 files, 600–950 lines. Bundle if below 25 files. |
 | [Plan](pr-m6-characters.md) | m6-characters | T-068, T-069 | After #19 and #20. 30–45 files, 850–1,000 lines. |
 | [Plan](pr-m6-motion.md) | m6-motion | T-055, T-061 | Planned after m6-cuts, #18. 15–23 files, 500–800 lines. Bundle before opening. |
