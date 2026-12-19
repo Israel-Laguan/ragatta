@@ -2056,10 +2056,11 @@
       "id": "S-017",
       "type": "spike",
       "title": "Reference pose extraction and reproduction with occlusion-aware evidence",
-      "status": "doing",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
-        "Separate from T-068 rig retargeting. Compare RTMW3D and alternative detectors on the cropped police officer frames f-048 through f-050. Validate confidence, left/right labels, depth and occlusion against visual review or reference keypoints. Design a pose reproduction objective for the standing officer writing on a pad with his right foot on the car bumper. Separate detector, solver, rig and acceptance-gate errors. Recommend reproducible closure criteria and report limitations. Evidence: docs/spikes/013-pose.md#t-068-detector-audit-2026-12-19."
+        "Separate from T-068 rig retargeting. Compare RTMW3D and alternative detectors on the cropped police officer frames f-048 through f-050. Validate confidence, left/right labels, depth and occlusion against visual review or reference keypoints. Design a pose reproduction objective for the standing officer writing on a pad with his right foot on the car bumper. Separate detector, solver, rig and acceptance-gate errors. Recommend reproducible closure criteria and report limitations. Evidence: docs/spikes/013-pose.md#t-068-detector-audit-2026-12-19.",
+        "2026-12-19: Decision: NO-GO on OpenPose/2D-3D keypoint JSON (and SMPL/4D-Humans) for camera/distance math, closed-loop pose fitting, or acceptance gating. GO on semantic NamedPose libraries + face_placement + lookAt/aimAt + sockets + frame_cut/frame_report + VLM visual self-critique over MCP. Error breakdown, option comparison, and closure criteria recorded in docs/spikes/013-pose.md#s-017-decision-keypoint-posecamera-math-vs-native-mcp-blocking-2026-12-19."
       ],
       "created": "2026-12-19",
       "updated": "2026-12-19"
@@ -2137,6 +2138,116 @@
       "milestone": "M-006",
       "notes": [
         "2026-12-19: Fixed in m6-retest-fixes: render_cel disables DebandDither on the cel PBR input pass; ragatta-runtime tests pass without golden changes."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "T-086",
+      "type": "task",
+      "title": "Starter semantic pose library: Canonical Humanoid Pose v1 presets in assets/poses/ with retarget verification (S-017 follow-up)",
+      "status": "done",
+      "milestone": "M-006",
+      "notes": [
+        "2026-12-19: Added 5 Canonical Humanoid Pose v1 presets in assets/poses/ (stand_idle, stand_talk, seated, aim_pistol, write_pad_knee) and verified validation + retargeting (< 1.0 deg) on TEST-RIGGEDFIGURE and TEST-CESIUMMAN in test_retarget.py."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "T-087",
+      "type": "task",
+      "title": "Document MCP blocking and VLM self-critique workflow in docs/ai-api.md (S-017 follow-up)",
+      "status": "done",
+      "milestone": "M-006",
+      "notes": [
+        "2026-12-19: Documented the 6-step MCP blocking & VLM self-critique workflow in docs/ai-api.md."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "M-008",
+      "type": "milestone",
+      "title": "M8: Parametric characters (Teatrino layers): morph-target morphology, proportion compilation with IBM recomputation, reusable CharacterDef, garment fitting, and limb IK + grounding",
+      "status": "backlog",
+      "milestone": null,
+      "notes": [
+        "After M-007 (or split into a separate repo after S-018 proves the canonical rig pipeline). Builds on S-015/T-069 assemblies and T-057/T-062 sockets/rigging."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "T-088",
+      "type": "task",
+      "title": "glTF morph-target inspection: enable gltf/extras, extract morphTargets (extras.targetNames / target<N>) into GltfInspection and AssetDef, expose in inspect_asset and list_assets",
+      "status": "done",
+      "milestone": "M-008",
+      "notes": [
+        "Small foundational task for Layer 3 (Morphology); zero new crates (serde_json already in Cargo.lock).",
+        "2026-12-19: Implemented: enabled gltf/extras (0 new crates), added AssetDef.morph_targets & GltfInspection.morph_targets (mesh.extras.targetNames with target<N> fallback across scene 0), hydrated on import, exposed in inspect_asset/list_assets, and verified with ingest + service tests."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "T-089",
+      "type": "task",
+      "title": "Runtime morph weights: Placement.morphWeights (+ cut-anchor override & state_at interpolation), Diff::SetMorphWeights, MCP/REST update_placement & set_cut_override, and Bevy MorphWeights sync across base and rebound garment meshes",
+      "status": "done",
+      "milestone": "M-008",
+      "notes": [
+        "Small foundational task for Layer 3 (Morphology) + shared-morph clothing (Section 5 Option A); materializes MeshMorphWeights::Value on rebound garments before despawning unused garment nodes.",
+        "2026-12-19: Implemented: Placement.morph_weights, PlacementOverride.morph_weights with linear state_at interpolation, Diff::SetMorphWeights, API add_placement/update_placement/set_cut_override + docs, and Bevy MorphWeights sync across base and rebound skinned garments (materializing MeshMorphWeights::Value before despawning garment nodes). Verified with unit, API, and headless llvmpipe render test (morph_weights.rs) + full workspace fmt/clippy/test."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "S-018",
+      "type": "spike",
+      "title": "Canonical parametric base rig & proportion compilation spike: one canonical rigged GLB with proportion + morphology targets and 1-2 shared-morph garments; decide compiled-GLB cache vs runtime joint-refit + IBM recomputation",
+      "status": "backlog",
+      "milestone": "M-008",
+      "notes": [
+        "Validate bounds/Aabb recalculation, socket surface offsets, and whether Teatrino should stay a compiled-GLB pipeline in Ragatta or seed a separate repo."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "F-035",
+      "type": "feature",
+      "title": "First-class CharacterDef & compiled character cache: reusable character identity (baseModel, proportions, morphology, appearance) above AssetDef with recomputed rest joints, inverseBindMatrices, and dynamic grounding/framing bounds",
+      "status": "backlog",
+      "milestone": "M-008",
+      "notes": [
+        "Depends on S-018; also accounts for per-character geometry budget in ResourcePolicy and replaces adult-only HEAD_TOP_OFFSET_M/static-bound assumptions."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "F-036",
+      "type": "feature",
+      "title": "Constraint-based posing: 2-bone/chain limb IK and floor grounding in studio/rig.rs so poses survive variable limb lengths without hardcoded rootOffset",
+      "status": "backlog",
+      "milestone": "M-008",
+      "notes": [
+        "Extends T-062 LookAt/AimAt in ragatta-core::rig and studio/rig.rs; keeps foot/hand targets valid across proportion changes."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "F-037",
+      "type": "feature",
+      "title": "Garment fitting & body-part masking: morph/cage transfer and occluded-skin hiding for clothing across wide proportion and morphology changes",
+      "status": "backlog",
+      "milestone": "M-008",
+      "notes": [
+        "Depends on S-018 and F-035; start with shared morphs + cage transfer + body-part triangle masking before runtime collision."
       ],
       "created": "2026-12-19",
       "updated": "2026-12-19"

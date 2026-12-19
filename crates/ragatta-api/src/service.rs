@@ -185,6 +185,9 @@ pub struct AddPlacementReq {
     pub pose_or_anim: Option<String>,
     #[serde(default)]
     pub material_overrides: BTreeMap<String, String>,
+    /// Morph target weights `{ name: weight }` applied to base and rebound garment meshes.
+    #[serde(default)]
+    pub morph_weights: BTreeMap<String, f32>,
     /// Seeded joint offsets layered on the pose or clip: `{ seed, maxDeg, joints }` (degrees, canonical bone names).
     pub pose_variation: Option<PoseVariation>,
 }
@@ -203,6 +206,8 @@ pub struct UpdatePlacementReq {
     pub visible: Option<bool>,
     #[serde(default)]
     pub material_overrides: BTreeMap<String, String>,
+    /// Replace the placement's morph target weights `{ name: weight }`; `{}` clears them. Omitted: unchanged.
+    pub morph_weights: Option<BTreeMap<String, f32>>,
     /// Set the seeded pose variation `{ seed, maxDeg, joints }`, or `null` to clear it. Omitted: unchanged.
     #[serde(default, deserialize_with = "present")]
     pub pose_variation: Option<Option<PoseVariation>>,
@@ -269,6 +274,9 @@ fn placement_patch_diffs(state: &AppState, scene_id: &str, id: &str, r: UpdatePl
     }
     for (slot, value) in r.material_overrides {
         diffs.push(Diff::SetMaterialOverride { scene_id: scene_id.to_owned(), placement_id: id.to_owned(), slot, value });
+    }
+    if let Some(weights) = r.morph_weights {
+        diffs.push(Diff::SetMorphWeights { scene_id: scene_id.to_owned(), placement_id: id.to_owned(), weights });
     }
     Ok(diffs)
 }
@@ -462,6 +470,7 @@ impl Service {
                         bounds: asset.bounds.clone(),
                         clips: asset.clips.clone(),
                         clip_durations_sec: asset.clip_durations_sec.clone(),
+                        morph_targets: asset.morph_targets.clone(),
                         forward_axis: asset.forward_axis,
                     }
                 };
@@ -503,6 +512,7 @@ impl Service {
             "clips": inspection.clips,
             "clipDurationsSec": inspection.clip_durations_sec,
             "clipsWithoutDuration": clips_without_duration,
+            "morphTargets": inspection.morph_targets,
             "attribution": attribution
         });
         if let Some(warning) = bind_pose_warning {
@@ -687,6 +697,7 @@ impl Service {
             visible: true,
             material_overrides: r.material_overrides,
             assembly_choices: Default::default(),
+            morph_weights: r.morph_weights,
             active_tags: vec![],
             group: None,
             pose_variation: r.pose_variation,
@@ -922,6 +933,9 @@ fn hydrate_asset_nodes(asset: &mut AssetDef) {
         asset.nodes = inspection.nodes;
         if asset.bounds.is_none() {
             asset.bounds = inspection.bounds;
+        }
+        if asset.morph_targets.is_empty() {
+            asset.morph_targets = inspection.morph_targets;
         }
     }
 }

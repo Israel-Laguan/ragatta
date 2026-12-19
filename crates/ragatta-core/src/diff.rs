@@ -130,6 +130,12 @@ pub enum Diff {
         slot: String,
         value: String,
     },
+    /// Replace a placement's morph target weights (`{}` clears them) (T-089).
+    SetMorphWeights {
+        scene_id: SceneId,
+        placement_id: PlacementId,
+        weights: BTreeMap<String, f32>,
+    },
 
     // Photo-Mode camera & cuts
     SetActiveCamera {
@@ -288,6 +294,9 @@ fn validate_cut(c: &CutDef) -> Result<(), ReconcileError> {
         if o.anim_time_sec.is_some_and(|time| !time.is_finite()) {
             return Err(ReconcileError::Invalid(format!("cut `{}`: placement animation time must be finite", c.id)));
         }
+        if let Some(m) = o.morph_weights.as_ref() {
+            validate_morph_weights(m)?;
+        }
         Ok(())
     })?;
     crate::beat::validate_all(&c.beats).map_err(ReconcileError::Invalid)
@@ -299,6 +308,18 @@ fn scene_mut<'a>(s: &'a mut AppState, scene_id: &str) -> Result<&'a mut SceneDoc
 
 fn validate_transform(t: &Transform3D) -> Result<(), ReconcileError> {
     if t.pos.iter().chain(&t.rot).chain(&t.scale).all(|v| v.is_finite()) { Ok(()) } else { Err(ReconcileError::Invalid("non-finite transform".into())) }
+}
+
+fn validate_morph_weights(weights: &BTreeMap<String, f32>) -> Result<(), ReconcileError> {
+    for (name, &weight) in weights {
+        if name.trim().is_empty() {
+            return Err(ReconcileError::Invalid("morph target name must not be empty".into()));
+        }
+        if !weight.is_finite() {
+            return Err(ReconcileError::Invalid(format!("morph target `{name}`: weight must be finite")));
+        }
+    }
+    Ok(())
 }
 
 fn placement_mut<'a>(s: &'a mut AppState, scene_id: &str, placement_id: &str) -> Result<&'a mut Placement, ReconcileError> {
@@ -393,6 +414,7 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
                 validate_transform(&p.transform)?;
                 crate::pose::validate_variation(p.pose_variation.as_ref())?;
                 p.material_overrides.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
+                validate_morph_weights(&p.morph_weights)?;
             }
             scene.groups.values().try_for_each(crate::group::validate_group)?;
             crate::group::check_membership(&scene)?;
@@ -423,6 +445,7 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
             validate_transform(&placement.transform)?;
             crate::pose::validate_variation(placement.pose_variation.as_ref())?;
             placement.material_overrides.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
+            validate_morph_weights(&placement.morph_weights)?;
             let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::UnknownScene(scene_id))?;
             crate::assembly::validate_choices(scene, &s.library[&placement.asset_id], &placement.assembly_choices)?;
             if placement.group.as_ref().is_some_and(|g| !scene.groups.contains_key(g)) {
@@ -447,6 +470,7 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
             validate_transform(&placement.transform)?;
             crate::pose::validate_variation(placement.pose_variation.as_ref())?;
             placement.material_overrides.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
+            validate_morph_weights(&placement.morph_weights)?;
             let fx = vec![SideEffect::LoadAsset { asset_id: placement.asset_id.clone() }, SideEffect::SyncPlacement { placement_id: placement.id.clone() }];
             let known = s.scenes.get(&scene_id).ok_or_else(|| ReconcileError::UnknownScene(scene_id.clone()))?;
             crate::assembly::validate_choices(known, &s.library[&placement.asset_id], &placement.assembly_choices)?;
@@ -531,6 +555,11 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
             placement_mut(&mut s, &scene_id, &placement_id)?.material_overrides.insert(slot, value);
             vec![SideEffect::SyncPlacement { placement_id }]
         }
+        Diff::SetMorphWeights { scene_id, placement_id, weights } => {
+            validate_morph_weights(&weights)?;
+            placement_mut(&mut s, &scene_id, &placement_id)?.morph_weights = weights;
+            vec![SideEffect::SyncPlacement { placement_id }]
+        }
         Diff::SetActiveCamera { camera } => {
             validate_camera(&camera)?;
             s.active_camera = camera;
@@ -593,6 +622,9 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
             }
             if ovr.as_ref().and_then(|o| o.anim_time_sec).is_some_and(|time| !time.is_finite()) {
                 return Err(ReconcileError::Invalid("cut placement animation time must be finite".into()));
+            }
+            if let Some(m) = ovr.as_ref().and_then(|o| o.morph_weights.as_ref()) {
+                validate_morph_weights(m)?;
             }
             // Clearing never needs the placement: a stale override of a removed placement must stay removable.
             if ovr.is_some() && !s.active_scene().ok_or(ReconcileError::NoActiveScene)?.placements.contains_key(&placement_id) {

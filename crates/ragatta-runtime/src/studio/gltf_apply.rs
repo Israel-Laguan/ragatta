@@ -22,6 +22,8 @@ pub(super) struct PendingGltf {
     pub(super) rigged: bool,
     /// What the placement wears (T-069).
     pub(super) assembly: super::assembly::Plan,
+    /// Morph target weights applied to base and rebound garment meshes (T-089).
+    pub(super) morph_weights: BTreeMap<String, f32>,
 }
 
 /// T-030: glTF textures are kept render-world only (no CPU copy after upload): -300 MB on the classroom, -1.3 GB with a 4k character, same PNG bytes.
@@ -120,6 +122,7 @@ pub(super) fn spawn(
             clip,
             rigged,
             assembly,
+            morph_weights: p.morph_weights.clone(),
         },
         Placed { landmarks: observed_landmarks().map(|b| (b, a.bone_map.get(b).map_or(b, |t| t.node()).to_string())).collect(), ..placed },
         Projected,
@@ -135,6 +138,7 @@ const LAYER_WAIT: u8 = 2;
 #[derive(Component)]
 pub(super) struct LayerPose {
     pose: BTreeMap<String, Vec3Arr>,
+    morph_weights: BTreeMap<String, f32>,
     entities: Vec<Entity>,
     /// Calls to `apply_ready_gltfs` (one update each) still to wait.
     wait: u8,
@@ -170,14 +174,15 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             world.entity_mut(root).insert(*layer.retry);
             continue;
         }
-        let LayerPose { pose, entities, .. } = layer;
-        for e in entities {
+        let LayerPose { pose, morph_weights, entities, .. } = layer;
+        for &e in &entities {
             let joint = world.get::<Name>(e).and_then(|n| pose.get(n.as_str())).copied();
             if let (Some(r), Some(mut t)) = (joint, world.get_mut::<Transform>(e)) {
                 t.rotation *= euler_deg(r);
             }
             world.entity_mut(e).remove::<AnimationPlayer>();
         }
+        apply_morph_weights(world, &entities, &morph_weights);
     }
     for root in pending {
         let p = world.get::<PendingGltf>(root).expect("queried");
@@ -210,7 +215,7 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
         let pending = world.entity_mut(root).take::<PendingGltf>().expect("queried");
         // A retry must not add the root offset twice to a root that survives the respawn.
         let retry = Box::new(PendingGltf { root_offset: if node == root { [0.0; 3] } else { pending.root_offset }, ..pending.clone() });
-        let PendingGltf { pose, root_offset, colors, mask, source_node, bind_reset, tags, clip, rigged, assembly, .. } = pending;
+        let PendingGltf { pose, root_offset, colors, mask, source_node, bind_reset, tags, clip, rigged, assembly, morph_weights, .. } = pending;
         // Reset first: it rewrites every joint Transform, which would undo the node placement and root offset below if one is a joint.
         if bind_reset {
             super::bind::reset_to_bind_pose(world, &all);
@@ -220,13 +225,19 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
 
         // A rigged projection also waits on a clip without overrides: the rig pass must read (and may write) evaluated joints,
         // and the dropped player can no longer overwrite lookAt/aimAt rotations.
-        let layer = clip.is_some() && (!pose.is_empty() || rigged);
+        let layer = clip.is_some() && (!pose.is_empty() || !morph_weights.is_empty() || rigged);
         if let Some((handle, seconds)) = clip {
             super::clip::play_clip(world, &all, handle, seconds)?;
         }
         if layer {
             all_done = false;
-            world.entity_mut(root).insert(LayerPose { pose: pose.clone(), entities: all.clone(), wait: LAYER_WAIT, retry });
+            world.entity_mut(root).insert(LayerPose {
+                pose: pose.clone(),
+                morph_weights: morph_weights.clone(),
+                entities: all.clone(),
+                wait: LAYER_WAIT,
+                retry,
+            });
         }
         if source_node.is_some() {
             let parent = world.get::<ChildOf>(node).map(|c| c.parent());
@@ -254,11 +265,14 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
                 t.rotation *= euler_deg(r);
             }
         }
+        if !layer {
+            apply_morph_weights(world, &all, &morph_weights);
+        }
         restyle(world, &all, &colors, mask);
         super::assembly::toggle_nodes(world, &all, &assembly);
         if !assembly.skins.is_empty() {
             all_done = false;
-            super::assembly::spawn_garments(world, root, &assembly, &colors, mask);
+            super::assembly::spawn_garments(world, root, &assembly, &colors, mask, &morph_weights);
         }
     }
     if let Some(e) = first_error {
@@ -269,6 +283,46 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
         super::rig::apply(world)?;
     }
     Ok(all_done)
+}
+
+/// Sets named (or `target<index>`) morph target weights on every morphed mesh under `entities` (T-089).
+/// Handles both `MorphWeights` (node holders spawned by `bevy_gltf`) and `MeshMorphWeights::Value` (rebound garments).
+pub(super) fn apply_morph_weights(world: &mut World, entities: &[Entity], weights: &BTreeMap<String, f32>) {
+    if weights.is_empty() {
+        return;
+    }
+    let mut targets: Vec<(Entity, Option<Vec<String>>, bool)> = Vec::new();
+    {
+        let meshes = world.get_resource::<Assets<Mesh>>();
+        let names_of =
+            |handle: &Handle<Mesh>| meshes.and_then(|m| m.get(handle)).and_then(|m| m.try_morph_target_names().ok().flatten()).map(<[String]>::to_vec);
+        for &e in entities {
+            if let Some(mw) = world.get::<bevy::mesh::morph::MorphWeights>(e) {
+                targets.push((e, mw.first_mesh().and_then(names_of), true));
+            } else if let Some(bevy::mesh::morph::MeshMorphWeights::Value { .. }) = world.get::<bevy::mesh::morph::MeshMorphWeights>(e) {
+                targets.push((e, world.get::<Mesh3d>(e).and_then(|m| names_of(&m.0)), false));
+            }
+        }
+    }
+    let write = |slice: &mut [f32], names: &Option<Vec<String>>| {
+        for (i, slot) in slice.iter_mut().enumerate() {
+            let by_name = names.as_ref().and_then(|ns| ns.get(i)).filter(|n| !n.is_empty()).and_then(|n| weights.get(n.as_str()));
+            if let Some(&w) = by_name.or_else(|| weights.get(&format!("target{i}"))) {
+                *slot = w;
+            }
+        }
+    };
+    for (e, names, is_holder) in targets {
+        if is_holder {
+            if let Some(mut mw) = world.get_mut::<bevy::mesh::morph::MorphWeights>(e) {
+                write(mw.weights_mut(), &names);
+            }
+        } else if let Some(mut mmw) = world.get_mut::<bevy::mesh::morph::MeshMorphWeights>(e)
+            && let bevy::mesh::morph::MeshMorphWeights::Value { weights: slice } = mmw.as_mut()
+        {
+            write(slice, &names);
+        }
+    }
 }
 
 /// Apply slot colours/textures and the mask colour to the materials of `entities`.
@@ -355,5 +409,27 @@ mod tests {
         let tex = textured([0; 4]).base_color_texture.unwrap();
         let out = edit_material(StandardMaterial::default(), None, Some(SlotValue::Texture(tex.clone())));
         assert_eq!((out.base_color, out.base_color_texture), (Color::WHITE, Some(tex)));
+    }
+
+    #[test]
+    fn morph_weights_apply_by_target_name_and_index_fallback() {
+        let mut world = World::new();
+        let mut meshes = Assets::<Mesh>::default();
+        let mut mesh = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+        mesh.set_morph_target_names(vec!["body_fullness".into(), String::new(), "muscularity".into()]);
+        let handle = meshes.add(mesh);
+        world.insert_resource(meshes);
+
+        let holder = world.spawn(bevy::mesh::morph::MorphWeights::new(vec![0.0, 0.0, 0.2], Some(handle.clone())).unwrap()).id();
+        let direct = world.spawn((Mesh3d(handle), bevy::mesh::morph::MeshMorphWeights::Value { weights: vec![0.0, 0.0, 0.2] })).id();
+        let weights = BTreeMap::from([("body_fullness".into(), 0.75), ("target1".into(), 0.4), ("unused".into(), 1.0)]);
+
+        apply_morph_weights(&mut world, &[holder, direct], &weights);
+
+        assert_eq!(world.get::<bevy::mesh::morph::MorphWeights>(holder).unwrap().weights(), &[0.75, 0.4, 0.2]);
+        let bevy::mesh::morph::MeshMorphWeights::Value { weights: got } = world.get::<bevy::mesh::morph::MeshMorphWeights>(direct).unwrap() else {
+            panic!("expected direct weights");
+        };
+        assert_eq!(got.as_slice(), &[0.75, 0.4, 0.2]);
     }
 }

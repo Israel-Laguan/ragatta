@@ -210,6 +210,48 @@ Audited RTMW3D, flip TTA, bounding-box sensitivity, foreshortening facing, and t
 - **Facing bias:** `scale_xy = 0.38 / sh_px` with `z * 0.5` yields `+8.98°` on `f-048`, whereas scale-free foreshortening (`sw/th = 0.4916`) implies `|yaw| = 41.8°–51.4°` across the three local rigs. Offline `regate` reproduced all six saved winners within `0.023°` and showed guided `m6-write-final` facing residuals drop from `70°–79°` to `12°–21°` under foreshortening yaw.
 - **Attribution:** Wrists are accurate in 2D (`wrL`/`wrR` agree across all detectors), so wide wrist separation is a fitting/retargeting gap; `knL` and shoulder depth sign are detection failures; frontal facing bias, missing head/gaze checks, and partial-coverage passes are conversion/gate gaps.
 
+## S-017 decision: keypoint pose/camera math vs. native MCP blocking (2026-12-19)
+
+### 1. Error breakdown on `f-048`–`f-050`
+
+- **Detector errors (RTMW3D & 2D alternatives):**
+  - `knL` and both ankles/feet are cropped out below the 256 px bottom edge (`f-048`–`f-050`), yet RTMW3D collapses `knL` onto the raised right leg in all three frames (`f-048`: `knL=(306.1, 209.6, 0.36)` vs `knR=(300.1, 201.0, 0.76)`; `f-049`: `knL` `0.64` vs `knR` `0.50`; `f-050`: `knL` `0.51` vs `knR` `0.65`). Flip TTA (`anL` jumps `148.2 px`, `anR` `68.4 px`), bbox padding, and `rtmw-dw-x-l`, `rtmpose-x-halpe26`, and `rtmo-l` all still misassign or drop `knL` (`rtmo-l` drops all keypoints on `f-049`).
+  - Monocular shoulder depth sign is inverted/unstable: visually the left shoulder is nearer (`earL` `0.747` > `earR` `0.516`), yet RTMW3D predicts `shR` nearer (`-0.646`) than `shL` (`-0.527`) on `f-048` (and similarly on `f-049`/`f-050`), and flip TTA reverses the ordering (`L=-0.697`, `R=-0.521`).
+  - Render-side detection fails on stylized/untextured fixtures (`0`–`4` joints on `TEST-RIGGEDFIGURE`/`TEST-CESIUMMAN`, L/R swaps).
+  - By contrast, 2D wrists (`wrL`/`wrR`) are accurate across all detectors (`0.044 th` horizontal gap, right wrist `0.219 th` above left).
+- **Solver / IK & retargeting errors (`fit_ik.py`, `retarget.py`):**
+  - `scale_xy = 0.38 / sh_px` with `z * 0.5` compresses facing to `+8.98°` (nearly frontal) on `f-048`, whereas scale-free foreshortening (`sw/th = 0.4916`) implies `|yaw| = 41.8°–51.4°` across the three local human rigs (`SUIT` `49.96°`, `ROCKETBOX` `51.44°`, `CHAR-SKETCHFAB-B` `41.76°`).
+  - Without a relational contact constraint, unguided IK spreads the wrists `0.350–0.730 th` apart (`RiggedFigure 0.365`, `CesiumMan 0.350`, `Mixamo 0.566`, `SUIT 0.659`, `Rocketbox 0.730`) despite accurate 2D wrist detections.
+  - Opt-in action priors (`--writing-on-knee` in `writing.py`) fix visual silhouette (`SUIT` `sw/th = 0.489` vs ref `0.492`, `PCK@0.15th = 87.5%`) but encode brittle shot-specific heuristics.
+- **Rig / bone-map errors:**
+  - FK transform parity between Python `fit_ik` and `ragatta-runtime` `frame_report` is **not** at fault (`< 0.1 mm`, max `0.078 mm` across all 12 body joints on `SUIT`, `ROCKETBOX`, `CHAR-SKETCHFAB-B`).
+  - Actual rig limitations are non-human proportions on bundled fixtures (`TEST-CESIUMMAN` `topToShoulderOverTorso = 0.95–1.01` vs human `0.66–0.75`) and heterogeneous local bone axes/unmapped hand bones across third-party rigs (causing uneven transfer of wrist/finger poses).
+- **Acceptance-gate errors (`landmarks.py`, `closed_loop.py`):**
+  - Scoring against `landmarks.reference_directions` treats flawed detector depth/facing (`+8.98°`) as ground truth, producing **false positives** (unguided `m6-proportions` `SUIT` passes `< 5°` at `facing 1.85°`, `body max 4.44°` while failing visual review with `sw/th = 0.69` and wide hands) and **false negatives** (visually better `--writing-on-knee` poses fail at `facing 70.03°–79.15°` and `body max 46.11°–51.79°` on `rightLowerArm`/`leftLowerArm`).
+  - Offline `regate` confirms replacing detector facing with foreshortening yaw (`49°`) drops guided facing residuals from `70°–79°` to `12°–21°` and exposes unguided runs as `50°–65°` off.
+  - Partial-coverage gating omits cropped/low-confidence limbs (`leftUpperLeg`, `leftLowerLeg`, `rightLowerLeg`), head/gaze, and inter-hand contact.
+
+### 2. Option (a) vs. Option (b)
+
+| Criterion | (a) Alternative keypoint/mesh detectors (SMPL / HMR 2.0 / 4D-Humans) | (b) Semantic pose libraries + native MCP blocking + VLM self-critique |
+|---|---|---|
+| **Pose under occlusion** | Better monocular torso/limb priors than 2D keypoints, but still guesses cropped legs/feet (`f-048`) and struggles on stylized/untextured renders. | Explicit semantic `NamedPose` presets + `sockets` + `lookAt`/`aimAt` never hallucinate occluded limbs. |
+| **Camera & relative distance math** | Recovers weak-perspective camera only per single crop; does not solve multi-actor framing, margins, or scene-space distances. | Ragatta already solves this natively: `frame_cut` (screen targets, torso fractions, margins, POV — `0.0016–0.0064` residual in 1–2 rounds), `face_placement`, and `frame_report`. |
+| **Multi-rig compatibility** | Requires SMPL-to-glTF retargeting per rig family (still hits heterogeneous local bone axes and unmapped hands). | `NamedPose` + calibrated `boneMap` + `lookAt`/`aimAt` + `sockets` work directly on each rig. |
+| **Runtime & licensing** | Heavy PyTorch/GPU stack; SMPL/4D-Humans weights carry non-commercial restrictions. | Zero extra ML runtime; Apache-2.0/MIT native `ragatta-api` MCP tools + `capture_still(overlay: true, overlay_placements: [...])`. |
+| **Contact & director intent** | No relational contact (e.g., pen-to-pad) or gaze/story intent without custom priors. | Directable via `sockets`, `lookAt`/`aimAt`, `face_placement`, and VLM visual self-critique over MCP. |
+
+### 3. Recommendation & S-017 closure criteria
+
+- **NO-GO** on OpenPose / 2D–3D keypoint JSON (and on adding SMPL/4D-Humans) for camera placement, relative distance/direction math, closed-loop pose fitting, or automated acceptance gating.
+- **GO** on Option (b): semantic pose libraries (reusing Canonical Humanoid Pose v1 / `NamedPose` on calibrated rigs) + `face_placement` + `lookAt`/`aimAt` + `sockets` + `frame_cut`/`frame_report` + VLM visual self-critique over MCP (`capture_still(overlay: true)`).
+- Retain `spikes/s013-pose-retarget/` (`retarget.py`, canonical schema, unit tests) only as an optional offline authoring/retargeting utility; do not invest further in detector-in-the-loop `closed_loop.py` or SMPL integration.
+- **S-017 closure criteria (all satisfied):**
+  1. Error breakdown separating detector, solver, rig, and acceptance-gate errors on `f-048`–`f-050` documented with reproducible audit numbers.
+  2. Option (a) vs. Option (b) comparison and explicit Go/No-Go decision recorded in `docs/spikes/013-pose.md`.
+  3. Forward blocking/pose workflow defined (semantic `NamedPose` + `sockets` + `face_placement` + `lookAt`/`aimAt` + `frame_cut`/`frame_report` + visual/VLM review; no detector-angle gate).
+  4. Tracker item `S-017` updated and closed via `tracker/tracker.py`, with all temporary renders/outputs kept outside git.
+
 ## Rig axis test sheets (T-059)
 
 `pose_test_sheet` (MCP, `POST /api/v1/capture/pose-test-sheet`) rotates each canonical bone by ±45° about local X, Y and Z through the asset's `boneMap` and renders one probe per sign. Sheets for the S-011 rigs were rendered on 2026-12-18 with `--library spikes/s011-matrix-stress/library.json`. They are in `renders/m6-poses/pose-test-<asset>/`, which is not committed.

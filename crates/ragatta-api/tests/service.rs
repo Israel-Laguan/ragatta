@@ -1523,3 +1523,62 @@ fn t081_inspect_asset_reports_scale_target_placement_scale_and_bind_pose() {
     let rec_place = by_id["recommendedPlacementScale"].as_f64().unwrap();
     assert!((rec_place * 2.0 - rec_unit).abs() < 1e-6);
 }
+
+#[test]
+fn t088_t089_inspect_morph_targets_and_edit_morph_weights_with_undo() {
+    let (svc, dir) = service(Fake::default());
+    let gltf = dir.path().join("morphs.gltf");
+    let zeros = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    std::fs::write(
+        &gltf,
+        format!(
+            r#"{{
+              "asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],
+              "buffers":[{{"uri":"data:application/octet-stream;base64,{zeros}","byteLength":36}}],
+              "bufferViews":[{{"buffer":0,"byteLength":36}}],
+              "accessors":[{{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,1]}}],
+              "meshes":[{{"name":"Body","extras":{{"targetNames":["body_fullness","muscularity"]}},"primitives":[{{"attributes":{{"POSITION":0}},"targets":[{{"POSITION":0}},{{"POSITION":0}}]}}]}}],
+              "nodes":[{{"name":"Body","mesh":0}}]
+            }}"#
+        ),
+    )
+    .unwrap();
+
+    let by_path = svc.inspect_asset(InspectAssetReq { target_height_m: None, asset_id: None, path: Some(gltf.display().to_string()) }).unwrap();
+    assert_eq!(by_path["morphTargets"], json!(["body_fullness", "muscularity"]));
+
+    svc.import_asset(serde_json::from_value(json!({ "path": gltf, "id": "BODY" })).unwrap()).unwrap();
+    let by_id = svc.inspect_asset(InspectAssetReq { target_height_m: None, asset_id: Some("BODY".into()), path: None }).unwrap();
+    assert_eq!(by_id["morphTargets"], json!(["body_fullness", "muscularity"]));
+
+    with_moving_cut(&svc, 5);
+    svc.add_placement(serde_json::from_value(json!({ "id": "actor", "asset_id": "BODY", "morph_weights": { "body_fullness": 0.25 } })).unwrap()).unwrap();
+    assert_eq!(svc.get_scene().unwrap()["scene"]["placements"]["actor"]["morphWeights"], json!({ "body_fullness": 0.25 }));
+
+    // Replace base morph weights and verify undo restores the prior value.
+    svc.update_placement("actor".into(), serde_json::from_value(json!({ "morph_weights": { "muscularity": 0.75 } })).unwrap()).unwrap();
+    assert_eq!(svc.get_scene().unwrap()["scene"]["placements"]["actor"]["morphWeights"], json!({ "muscularity": 0.75 }));
+
+    // Reject empty target name without mutating state.
+    let err = svc.update_placement("actor".into(), serde_json::from_value(json!({ "morph_weights": { "": 0.5 } })).unwrap()).unwrap_err();
+    assert_eq!(err.status, 422);
+    assert_eq!(svc.get_scene().unwrap()["scene"]["placements"]["actor"]["morphWeights"], json!({ "muscularity": 0.75 }));
+
+    // Cut override sets and unsets morph_weights.
+    let set = svc
+        .set_cut_override(
+            "CUT-A".into(),
+            "actor".into(),
+            serde_json::from_value(json!({ "anchor": "end", "morph_weights": { "body_fullness": 0.5 } })).unwrap(),
+        )
+        .unwrap();
+    assert_eq!(set["override"]["morphWeights"], json!({ "body_fullness": 0.5 }));
+    let unset =
+        svc.set_cut_override("CUT-A".into(), "actor".into(), serde_json::from_value(json!({ "anchor": "end", "unset": ["morph_weights"] })).unwrap()).unwrap();
+    assert_eq!(unset["override"], json!(null));
+
+    svc.undo().unwrap();
+    svc.undo().unwrap();
+    svc.undo().unwrap();
+    assert_eq!(svc.get_scene().unwrap()["scene"]["placements"]["actor"]["morphWeights"], json!({ "body_fullness": 0.25 }));
+}

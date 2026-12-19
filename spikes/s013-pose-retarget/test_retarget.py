@@ -72,6 +72,20 @@ class Canonical(unittest.TestCase):
                 with self.subTest(rig=asset_id, reset=reset):
                     self.assertLess(max(e for _, e in errors), 1.0)
 
+    def test_starter_semantic_pose_presets_validate_and_retarget(self):
+        preset_files = sorted((ROOT / "assets/poses").glob("*.json"))
+        self.assertGreaterEqual(len(preset_files), 5)
+        self.assertTrue({"stand_idle", "stand_talk", "seated", "aim_pistol", "write_pad_knee"}.issubset({p.stem for p in preset_files}))
+        for path in preset_files:
+            pose = json.loads(path.read_text())
+            retarget.validate_canonical(pose)
+            for asset_id, (glb, _) in RIGS.items():
+                skel, bone_map = rig(asset_id)
+                with self.subTest(preset=path.stem, rig=asset_id):
+                    self.assertEqual(retarget.missing_bones(skel, bone_map, pose), [])
+                    _, errors = retarget.verify_rig(ROOT / "assets/test" / glb, bone_map, pose, reset_to_bind_pose=True)
+                    self.assertLess(max(e for _, e in errors), 1.0)
+
 
 @unittest.skipIf(np is None, "numpy not installed")
 class Fit(unittest.TestCase):

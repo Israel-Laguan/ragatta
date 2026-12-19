@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "standard": "vrm-1.0-humanoid",
+  "units": "deg",
+  "eulerOrder": "XYZ",
+  "facingDeg": 0.0,
+  "bones": {
+    "spine": [2.0, -6.0, 0.0],
+    "chest": [0.0, -4.0, 0.0],
+    "neck": [0.0, 6.0, 0.0],
+    "head": [-3.0, 6.0, 0.0],
+    "leftUpperArm": [0.0, 0.0, -75.0],
+    "leftLowerArm": [0.0, -25.0, 0.0],
+    "rightUpperArm": [0.0, 20.0, 62.0],
+    "rightLowerArm": [0.0, 75.0, 0.0],
+    "leftUpperLeg": [0.0, 0.0, 0.0],
+    "leftLowerLeg": [0.0, 0.0, 0.0],
+    "rightUpperLeg": [0.0, 0.0, 0.0],
+    "rightLowerLeg": [0.0, 0.0, 0.0]
+  },
+  "source": {
+    "extractor": "semantic-preset",
+    "layout": "vrm-1.0-humanoid"
+  }
+}

@@ -54,11 +54,23 @@ fn placement_at(base: &Placement, cut: &CutDef, t: f32, samples: (Option<f32>, O
         base.anim_time_sec
     };
     let visible = if late { vb } else { va }.unwrap_or(base.visible);
+    let morph_a = a.and_then(|o| o.morph_weights.as_ref()).unwrap_or(&base.morph_weights);
+    let morph_b = b.and_then(|o| o.morph_weights.as_ref()).unwrap_or(&base.morph_weights);
+    let morph_weights = if morph_a == morph_b {
+        morph_a.clone()
+    } else {
+        morph_a
+            .keys()
+            .chain(morph_b.keys())
+            .map(|k| (k.clone(), lerp(morph_a.get(k).copied().unwrap_or(0.0), morph_b.get(k).copied().unwrap_or(0.0), t)))
+            .collect()
+    };
     let mut out = Placement {
         transform: Transform3D { pos: lerp3(ta.pos, tb.pos, t), rot: lerp3(ta.rot, tb.rot, t), scale: lerp3(ta.scale, tb.scale, t) },
         visible,
         pose_or_anim: if late { pb } else { pa }.or_else(|| base.pose_or_anim.clone()),
         anim_time_sec,
+        morph_weights,
         ..base.clone()
     };
     // Sockets, lookAt and aimAt switch with the pose. shortcut: no blending across a cut; add it if a turn must be gradual.
