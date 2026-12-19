@@ -1,6 +1,6 @@
 # Spike 008: App/GUI UX/UI Improvements
 
-Status: pending · Tracker: S-008 · Date: 2026-12-14 · Milestone: M-006
+Status: done (PR m6-visual) · Tracker: S-008 · Date: 2026-12-14 · Milestone: M-006
 
 ## Question
 
@@ -37,10 +37,10 @@ Current state of ragatta-app (from `docs/app.md` and `tracker/BOARD.md`):
 ## Problem Areas
 
 ### 1. Visual Polish
-- [ ] No ground grid in viewport
-- [ ] No world origin axes
+- [x] No ground grid in viewport (T-043: gizmo grid, toggle)
+- [x] No world origin axes (T-043: depth-tested gizmo axes + origin marker, toggle)
 - [ ] Only PBR, cel, depth and mask passes; no wireframe mode
-- [ ] No post-processing (blur, glow, etc.)
+- [x] No post-processing (T-043: loader blur only; glow/DoF stay open)
 - [ ] Flat, unthemed UI
 - [ ] No icons
 - [ ] Inconsistent spacing and alignment
@@ -50,7 +50,7 @@ Current state of ragatta-app (from `docs/app.md` and `tracker/BOARD.md`):
 - [ ] No transform gizmos (translate/rotate/scale)
 - [ ] No snap-to-grid
 - [ ] No alignment tools
-- [ ] No Ctrl+D shortcut for duplicate (the outliner already has a **Clone** action)
+- [x] No Ctrl+D shortcut for duplicate (done: Ctrl+D runs the outliner **Clone** batch, one undo step)
 
 ### 3. Camera Controls
 - [ ] Orbit/fly controls exist but could be smoother
@@ -60,7 +60,7 @@ Current state of ragatta-app (from `docs/app.md` and `tracker/BOARD.md`):
 - [ ] No safe frame guides
 
 ### 4. Viewport Feedback
-- [ ] No selection highlighting
+- [x] No selection highlighting (T-073: bounding box on selected placements; lights and groups not yet)
 - [ ] No wireframe overlay mode
 - [ ] No bounding box display
 - [ ] No distance measurements
@@ -257,3 +257,15 @@ Current state of ragatta-app (from `docs/app.md` and `tracker/BOARD.md`):
 - Real-time collaboration
 - VR/AR support
 - Mobile/tablet support
+
+## Outcome (m6-visual)
+
+Delivered with T-043, no new dependency: viewport toggles (Axes, Grid, Loader blur; session only, all on), shared overlay styling for the HUD readout and toggles, tooltips with shortcuts (Clone = Ctrl+D) and **Ctrl+D**. Ctrl+D is ignored while a scene loads or a text field has focus, and does not fly the camera right.
+
+Follow-ups, in priority order (tracked in `tracker/items.json`, all need the owner's approval where they add a dependency):
+
+1. ~~**P1** Selection highlight in the viewport~~ done in this PR as T-073 (orange bounding box gizmo around each selected placement).
+2. **P1** Transform gizmos (translate/rotate/scale). Needs `transform-gizmo-bevy` or hand-rolled gizmos: approval first.
+3. **P2** Camera bookmarks (save/recall a camera as a cut anchor).
+4. **P2** Library thumbnails and drag-and-drop import (`egui_extras` for images: approval first).
+5. **P3** Snap-to-grid, align tools, scene templates, layers, HDRI, saved preferences and layout presets.

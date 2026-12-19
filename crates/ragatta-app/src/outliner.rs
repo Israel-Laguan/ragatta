@@ -235,22 +235,43 @@ impl ScenePanel {
                 }
             }
             let chosen: Vec<&Placement> = placements_of(scene, &self.selection).collect();
-            if !chosen.is_empty() && ui.button("Clone").clicked() {
-                // Each clone keeps its group and sits 0.5 m aside; ids are unique across the whole batch.
-                let mut taken: Vec<String> = vec![];
-                let mut clones = vec![];
-                for p in chosen {
-                    let id = fresh_id(&format!("{}_", p.id), |id| scene.placements.contains_key(id) || taken.iter().any(|t| t == id));
-                    let c = scene.placement_copy(p, id);
-                    taken.push(c.id.clone());
-                    clones.push(c);
-                }
-                let diffs = clones.iter().map(|c| Diff::AddPlacement { scene_id: sid.clone(), placement: c.clone() }).collect();
-                if self.run(live, "Cloned", Diff::Batch { diffs }) {
-                    self.set_selection(live, taken.into_iter().map(Sel::Placement).collect());
-                }
+            if !chosen.is_empty() && ui.button("Clone").on_hover_text("Ctrl+D").clicked() {
+                self.clone_selected(live);
             }
         });
+    }
+
+    /// Clones the selected placements as one batch (one undo step) and selects the copies. Shared by the Clone button and Ctrl+D.
+    pub fn clone_selected(&mut self, live: &mut LiveScene) {
+        // A scene change (e.g. Undo of an Open) in the same frame as Ctrl+D must not clone through the old scene's selection.
+        self.prune_selection(live);
+        let Some(scene) = live.state.active_scene().cloned() else { return };
+        let chosen: Vec<&Placement> = placements_of(&scene, &self.selection).collect();
+        if chosen.is_empty() || live.loading {
+            return;
+        }
+        // Each clone keeps its group and sits 0.5 m aside; ids are unique across the whole batch.
+        let mut taken: Vec<String> = vec![];
+        let mut diffs = vec![];
+        for p in chosen {
+            let id = fresh_id(&format!("{}_", p.id), |id| scene.placements.contains_key(id) || taken.iter().any(|t| t == id));
+            let placement = scene.placement_copy(p, id);
+            taken.push(placement.id.clone());
+            diffs.push(Diff::AddPlacement { scene_id: scene.id.clone(), placement });
+        }
+        if self.run(live, "Cloned", Diff::Batch { diffs }) {
+            self.set_selection(live, taken.into_iter().map(Sel::Placement).collect());
+        }
+    }
+
+    /// Ctrl+D clones the selection, unless a text field has the keyboard.
+    pub fn shortcuts(&mut self, ctx: &egui::Context, live: &mut LiveScene) {
+        if live.loading || ctx.egui_wants_keyboard_input() {
+            return;
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::D))) {
+            self.clone_selected(live);
+        }
     }
 
     fn delete(&mut self, live: &mut LiveScene, scene: &SceneDoc, targets: &[Sel], with_contents: bool) {

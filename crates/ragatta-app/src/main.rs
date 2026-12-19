@@ -13,7 +13,7 @@ use clap::Parser;
 use dock::{Dock, Viewer, ViewportRect};
 use egui_dock::DockArea;
 use ragatta_app::sessions::Sessions;
-use ragatta_app::{Panels, assets, camera, dock, hud, shell, viewport};
+use ragatta_app::{Panels, assets, camera, dock, hud, shell, viewport, viewport_helpers};
 use ragatta_core::{AppState, Diff, load_libraries, load_scene_file, reconcile};
 use shell::Shell;
 use std::path::PathBuf;
@@ -72,7 +72,7 @@ fn main() -> Result<(), String> {
                 // Library source paths are absolute (resolved at load), as in the capture engine.
                 .set(AssetPlugin { file_path: "/".into(), ..default() }),
         )
-        .add_plugins(EguiPlugin::default())
+        .add_plugins((EguiPlugin::default(), viewport_helpers::ViewportHelpers))
         .init_resource::<Dock>()
         .init_resource::<ViewportRect>()
         .init_resource::<hud::Hud>()
@@ -82,7 +82,7 @@ fn main() -> Result<(), String> {
         .add_systems(Startup, setup)
         .add_systems(Update, (camera::input, camera::apply, viewport::sync, shell::session_sync).chain())
         .add_systems(Last, shell::flush_on_exit)
-        .add_systems(EguiPrimaryContextPass, (hud::compute, dock_ui, fit_camera_to_viewport).chain())
+        .add_systems(EguiPrimaryContextPass, (hud::compute, dock_ui, viewport_helpers::sync_blur, fit_camera_to_viewport).chain())
         .run();
     Ok(())
 }
@@ -118,6 +118,7 @@ fn dock_ui(
     rect.0 = None;
     shell.update_fade(ctx, live.loading);
     shell.shortcuts(ctx, &mut live);
+    panels.scene.shortcuts(ctx, &mut live);
     // A root Ui on the background layer: the dock paints its own tab backgrounds, except the Viewport tab.
     let mut root = egui::Ui::new(ctx.clone(), "dock".into(), egui::UiBuilder::new().layer_id(egui::LayerId::background()).max_rect(ctx.viewport_rect()));
     egui::Panel::top("menu").show(&mut root, |ui| shell.menu_bar(ui, &mut live));

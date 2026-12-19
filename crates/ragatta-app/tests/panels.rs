@@ -73,6 +73,72 @@ fn clone_adds_a_placement_and_selects_it() {
     assert!(h.state().0.has_selection());
 }
 
+/// An outliner whose frame also runs the Ctrl+D shortcut, as `dock_ui` does.
+fn outliner_with_shortcuts() -> Harness<'static, World> {
+    let mut h = Harness::builder().with_size(egui::vec2(420.0, 700.0)).build_ui_state(
+        |ui, (panel, live): &mut World| {
+            panel.outliner_ui(ui, live);
+            panel.shortcuts(ui.ctx(), live);
+        },
+        (ScenePanel::default(), live()),
+    );
+    h.run();
+    h
+}
+
+#[test]
+fn ctrl_d_clones_the_selection_as_one_undo_step() {
+    let mut h = outliner_with_shortcuts();
+    h.get_by_label_contains("pl_subject_desk_top").click();
+    h.run();
+    h.key_combination_modifiers(egui::Modifiers::COMMAND, &[egui::Key::D]);
+    h.run();
+    assert_eq!(placements(&h), 16);
+    h.state_mut().1.dispatch(Diff::Undo).unwrap();
+    assert_eq!(placements(&h), 15, "one undo reverts the clone");
+}
+
+#[test]
+fn ctrl_d_after_a_scene_swap_in_the_same_frame_clones_nothing() {
+    let mut h = outliner_with_shortcuts();
+    h.get_by_label_contains("pl_subject_desk_top").click();
+    h.run();
+    let scene = load_scene_file(&root().join("docs/schemas/scene-manifest.example.json")).unwrap();
+    let (panel, live) = h.state_mut();
+    live.dispatch(Diff::LoadScene { scene }).unwrap();
+    live.loading = false;
+    panel.clone_selected(live); // the shortcut runs before the outliner has pruned the old selection
+    assert_eq!(live.state.active_scene().unwrap().placements.len(), 15);
+}
+
+#[test]
+fn ctrl_d_does_nothing_while_loading_or_without_a_selection() {
+    let mut h = outliner_with_shortcuts();
+    h.key_combination_modifiers(egui::Modifiers::COMMAND, &[egui::Key::D]);
+    h.run();
+    assert_eq!(placements(&h), 15, "nothing selected");
+    h.get_by_label_contains("pl_subject_desk_top").click();
+    h.run();
+    h.state_mut().1.loading = true;
+    h.key_combination_modifiers(egui::Modifiers::COMMAND, &[egui::Key::D]);
+    h.run();
+    assert_eq!(placements(&h), 15, "edits wait for the load");
+}
+
+#[test]
+fn viewport_toggles_default_on_and_flip_from_the_hud() {
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(600.0, 300.0))
+        .build_ui_state(|ui, hud: &mut ragatta_app::hud::Hud| ragatta_app::hud::draw(ui, ui.max_rect(), hud), ragatta_app::hud::Hud::default());
+    h.run();
+    assert!(h.state().axes && h.state().grid && h.state().blur);
+    for label in ["Axes", "Grid", "Loader blur"] {
+        h.get_by_label(label).click();
+        h.run();
+    }
+    assert!(!h.state().axes && !h.state().grid && !h.state().blur);
+}
+
 #[test]
 fn add_light_puts_a_new_light_in_the_scene() {
     let mut h = outliner();

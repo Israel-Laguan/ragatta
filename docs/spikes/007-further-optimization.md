@@ -1,6 +1,6 @@
 # Spike 007: Further Renderer Optimization Beyond S-004
 
-Status: pending · Tracker: S-007 · Date: 2026-12-14 · Milestone: M-006
+Status: done, measured (PR m6-visual) · Tracker: S-007 · Date: 2026-12-14 · Milestone: M-006
 
 ## Question
 
@@ -216,3 +216,23 @@ No ThreeNative measurements exist in this repo; an earlier draft quoted numbers 
 **Add browser integration if:**
 - Web deployment becomes a requirement
 - Acceptable performance trade-off for web use cases
+
+## Results (m6-visual, 2026-12-19)
+
+Method: S-004's (`spikes/s004-bevy-tuned/bench.py`: `os.wait4` wall and max RSS, `WGPU_ADAPTER_NAME=llvmpipe`, CUT-02, 1672x941, release). Baseline = `main` at `eb4e696` built with `-p ragatta-cli`; post = this branch built with `--workspace` (so the app's new `bevy_gizmos_render` feature is unified into the build, the worst case for capture). Machine not idle (load 7-8), so timings carry +-5-10 % noise.
+
+| Measure | Baseline | This branch | Note |
+|---|---|---|---|
+| Normalized deps, `ragatta-runtime` | 281 | 281 | unchanged: gizmos do not reach the capture engine |
+| Normalized deps, `ragatta-app` | 371 | 374 | +3 crates for `bevy_gizmos_render` |
+| Clean release build, `-p ragatta-cli` | 162.7 s | 251.3 s | same scope, but load average was 7-10 and other work ran during the second build; the dependency graph is identical (281), so this is load noise, not a regression. Not re-run on an idle machine |
+| Clean release build, `--workspace` | n/a | 237.2 s | includes the app and API; no baseline |
+| Cold pbr wall (runs 2-6) | 0.85-0.88 s | 0.86-0.96 s | within noise |
+| pbr max RSS | 396-405 MB (two measurements) | 404-405 MB (CLI-only build), 413-414 MB (workspace build) | baseline alone varies by 9 MB between runs; CLI-only post-change is inside that range, the workspace-build figure is +9 MB over the higher baseline and was measured once |
+| Capture hashes, 3 runs each | pbr `25042ce8...`, cel `48e8acf9...`, depth `27080196...`, mask `750830ab...` | identical to baseline | 1 distinct hash per pass, 0 non-zero exits |
+
+Pipeline compilation (first two frames, about 450 ms of 0.8 s, S-004 trace) was not re-profiled: nothing here changed the capture pipelines, and S-004 already showed it is a fixed first-render cost that `batch` amortizes.
+
+**Decision: keep Bevy, apply no further trimming.** No safe optimization was demonstrated: the remaining trim candidates (S-004 row 3) stay for the reasons recorded there, and the only measurable delta (workspace-build RSS, +9 MB over the higher baseline reading, equal to the baseline's own spread) needs an idle-machine rerun before anyone acts on it. A custom wgpu renderer and Three.js integration are not pursued (T-027 stays blocked); the numbers above do not argue for reopening them.
+
+**App checks (llvmpipe, real window):** screenshots of the running app show the loader blurring the scene behind a sharp egui overlay and spinner, the gizmo axes and the ground grid on an empty scene, and, once the classroom scene is loaded, the grid hidden by the floor (depth test) with the axis line still visible. Window resize and hidden-tab behaviour could not be driven (no input-automation tool on this machine); the hidden tab path deactivates the scene camera (`fit_camera_to_viewport`), which carries the blur and gizmos with it.

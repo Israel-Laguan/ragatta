@@ -70,8 +70,8 @@ pub struct Studio {
 /// A projected placement's root: its id and, for glTF, the node behind each canonical landmark bone, so `observe` can read
 /// evaluated joint positions. The rig pass (T-057, T-062) resolves sockets and targets through the same `bone_map`.
 #[derive(Component, Clone)]
-struct Placed {
-    id: String,
+pub struct Placed {
+    pub id: String,
     landmarks: Vec<(&'static str, String)>,
     /// The asset's pivot at the placement's scale, in metres: where a socket puts the root relative to the joint.
     pivot: Vec3,

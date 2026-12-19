@@ -60,9 +60,10 @@ impl TabViewer for Viewer<'_> {
                 *self.viewport = Some(rect);
                 crate::hud::draw(ui, rect, self.hud);
                 if self.overlay > 0.0 {
-                    // shortcut: a dim, not a blur (egui and Bevy have no ready-made blur for this); a post-process pass would do it.
+                    // The scene camera blurs itself (`viewport_helpers`); the overlay only dims, less so when blurred.
                     let painter = ui.painter();
-                    painter.rect_filled(rect, 0.0, egui::Color32::from_black_alpha((self.overlay * 200.0) as u8));
+                    let dim = if self.hud.blur { 110.0 } else { 200.0 };
+                    painter.rect_filled(rect, 0.0, egui::Color32::from_black_alpha((self.overlay * dim) as u8));
                     if self.live.loading {
                         egui::Spinner::new()
                             .size(36.0)

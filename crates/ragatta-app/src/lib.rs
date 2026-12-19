@@ -13,6 +13,7 @@ pub mod scene;
 pub mod sessions;
 pub mod shell;
 pub mod viewport;
+pub mod viewport_helpers;
 
 use bevy::prelude::*;
 
