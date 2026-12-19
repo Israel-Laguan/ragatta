@@ -106,16 +106,38 @@ impl CharacterAssemblyDef {
     }
 }
 
-/// A placement's choices must name real slots and variants of `asset`'s assembly.
-pub fn validate_choices(asset: &AssetDef, choices: &BTreeMap<String, String>) -> Result<(), ReconcileError> {
+impl SceneDoc {
+    /// The assembly of `asset`: this scene's override, else the library's.
+    pub fn assembly<'a>(&'a self, asset: &'a AssetDef) -> Option<&'a CharacterAssemblyDef> {
+        self.assembly_overrides.get(&asset.id).or(asset.assembly.as_ref())
+    }
+}
+
+/// A placement's choices must name real slots and variants of `asset`'s assembly in `scene`.
+pub fn validate_choices(scene: &SceneDoc, asset: &AssetDef, choices: &BTreeMap<String, String>) -> Result<(), ReconcileError> {
     if choices.is_empty() {
         return Ok(());
     }
-    let a = asset.assembly.as_ref().ok_or_else(|| ReconcileError::Invalid(format!("asset `{}` has no assembly", asset.id)))?;
+    let a = scene.assembly(asset).ok_or_else(|| ReconcileError::Invalid(format!("asset `{}` has no assembly", asset.id)))?;
     for (slot, variant) in choices {
         let ok = a.slots.get(slot).is_some_and(|s| s.variants.contains_key(variant)) || a.materials.get(slot).is_some_and(|m| m.contains_key(variant));
         if !ok {
             return Err(ReconcileError::Invalid(format!("asset `{}`: no slot `{slot}` variant `{variant}`", asset.id)));
+        }
+    }
+    Ok(())
+}
+
+/// A loading scene: its assemblies pass its own allowlist, and every placement's choices name real slots and variants.
+pub fn validate_scene(scene: &SceneDoc, library: &BTreeMap<AssetId, AssetDef>) -> Result<(), ReconcileError> {
+    let allow = allowlist(Some(scene));
+    for (id, a) in &scene.assembly_overrides {
+        library.get(id).ok_or_else(|| ReconcileError::UnknownAsset(id.clone()))?;
+        a.validate(&allow)?;
+    }
+    for p in scene.placements.values() {
+        if let Some(asset) = library.get(&p.asset_id) {
+            validate_choices(scene, asset, &p.assembly_choices)?;
         }
     }
     Ok(())

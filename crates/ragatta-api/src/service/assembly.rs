@@ -24,11 +24,7 @@ pub struct SetLicenseAllowlistReq {
 impl Service {
     pub fn upsert_assembly(&self, asset_id: String, assembly: serde_json::Value) -> ApiResult {
         let assembly: CharacterAssemblyDef = serde_json::from_value(assembly).map_err(|e| ApiError::bad(format!("assembly: {e}")))?;
-        self.dispatch_with(|state| {
-            let mut asset = state.library.get(&asset_id).ok_or_else(|| ReconcileError::UnknownAsset(asset_id.clone()))?.clone();
-            asset.assembly = Some(assembly.clone());
-            Ok(Diff::ImportAsset { asset })
-        })?;
+        self.dispatch_with(|_| Ok(Diff::UpsertAssembly { asset_id: asset_id.clone(), assembly: assembly.clone() }))?;
         Ok(json!({ "assetId": asset_id, "assembly": assembly }))
     }
 

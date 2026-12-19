@@ -47,6 +47,8 @@ impl Service {
                     continue;
                 };
                 let mut portable = asset.clone();
+                // The scene's assembly wins; the bundle's library carries it, so the scene file drops its copy below.
+                portable.assembly = scene.assembly(asset).cloned();
                 for (slot, path) in asset.material_slots.iter().filter(|(_, value)| !value.starts_with('#')) {
                     unresolved.push(json!({
                         "assetId": asset.id,
@@ -87,7 +89,7 @@ impl Service {
                 library.push(portable);
             }
 
-            write_new(&destination.join("scene.json"), &scene)?;
+            write_new(&destination.join("scene.json"), &ragatta_core::SceneDoc { assembly_overrides: Default::default(), ..scene.clone() })?;
             write_new(&destination.join("library.json"), &library)?;
             let attribution = ragatta_core::attribution_notice(&library);
             write_text_new(&destination.join("ATTRIBUTION.md"), &format!("# Third-party assets\n\n{attribution}"))?;

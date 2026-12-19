@@ -533,6 +533,10 @@ pub struct SceneDoc {
     /// the scene; the library file is never written.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pose_overrides: BTreeMap<AssetId, BTreeMap<String, NamedPose>>,
+    /// Scene-local assemblies (T-069): asset id -> assembly. They shadow the asset's library assembly, are saved with the scene
+    /// and checked against `license_allowlist` when it loads.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub assembly_overrides: BTreeMap<AssetId, crate::assembly::CharacterAssemblyDef>,
     /// Licences an assembly may use (T-069); `None` means CC0-1.0 and CC-BY-4.0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub license_allowlist: Option<Vec<String>>,

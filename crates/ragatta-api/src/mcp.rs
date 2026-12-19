@@ -365,7 +365,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Create or replace the character assembly of a library asset (id, assembly). An assembly is {skeleton, slots:{slot:{variants:{variantId:component}}}, materials?:{slot:{variantId:'#RRGGBB'|texture}}}; a component is {kind:'skin', sourceUri, provenance} (a skinned glTF rebound onto the asset's skeleton) or {kind:'node', node, provenance} (a node of the asset's own glTF shown or hidden). Every component needs provenance {author, sourceUrl, version, license}; the license must be in the active scene's allowlist (default CC0-1.0, CC-BY-4.0; see set_license_allowlist). Nothing is changed when validation fails. Undoable."
+        description = "Create or replace the character assembly of a library asset in the active scene (id, assembly). Scene-local like upsert_pose: it shadows the library assembly, is saved with the session and is never written to the library file. An assembly is {skeleton, slots:{slot:{variants:{variantId:component}}}, materials?:{slot:{variantId:'#RRGGBB'|texture}}}; a component is {kind:'skin', sourceUri, provenance} (a skinned glTF rebound onto the asset's skeleton) or {kind:'node', node, provenance} (a node of the asset's own glTF shown or hidden). Every component needs provenance {author, sourceUrl, version, license}; the license must be in the active scene's allowlist (default CC0-1.0, CC-BY-4.0; see set_license_allowlist). Nothing is changed when validation fails. Undoable."
     )]
     async fn upsert_assembly(&self, Parameters(r): Parameters<UpsertAssemblyTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.upsert_assembly(r.id, r.assembly))

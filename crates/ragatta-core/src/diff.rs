@@ -96,6 +96,11 @@ pub enum Diff {
         placement_id: PlacementId,
         visible: bool,
     },
+    /// Add or replace a scene-local assembly of a library asset in the active scene (the library is never written).
+    UpsertAssembly {
+        asset_id: AssetId,
+        assembly: crate::assembly::CharacterAssemblyDef,
+    },
     /// Choose the variant a placement wears in an assembly slot (T-069).
     SetAssemblyChoice {
         scene_id: SceneId,
@@ -367,6 +372,7 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
         }
         Diff::LoadScene { mut scene } => {
             crate::pose::validate_scene_poses(&scene, &s.library)?;
+            crate::assembly::validate_scene(&scene, &s.library)?;
             for p in scene.placements.values() {
                 validate_transform(&p.transform)?;
                 crate::pose::validate_variation(p.pose_variation.as_ref())?;
@@ -469,10 +475,20 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
             placement_mut(&mut s, &scene_id, &placement_id)?.visible = visible;
             vec![SideEffect::SyncPlacement { placement_id }]
         }
+        Diff::UpsertAssembly { asset_id, assembly } => {
+            if !s.library.contains_key(&asset_id) {
+                return Err(ReconcileError::UnknownAsset(asset_id));
+            }
+            assembly.validate(&crate::assembly::allowlist(s.active_scene()))?;
+            let scene_id = s.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;
+            s.scenes.get_mut(&scene_id).ok_or(ReconcileError::NoActiveScene)?.assembly_overrides.insert(asset_id, assembly);
+            vec![SideEffect::RebuildProjection]
+        }
         Diff::SetAssemblyChoice { scene_id, placement_id, slot, variant } => {
             let asset_id = placement_mut(&mut s, &scene_id, &placement_id)?.asset_id.clone();
             let asset = s.library.get(&asset_id).ok_or(ReconcileError::UnknownAsset(asset_id))?;
-            crate::assembly::validate_choices(asset, &BTreeMap::from([(slot.clone(), variant.clone())]))?;
+            let scene = s.scenes.get(&scene_id).ok_or_else(|| ReconcileError::UnknownScene(scene_id.clone()))?;
+            crate::assembly::validate_choices(scene, asset, &BTreeMap::from([(slot.clone(), variant.clone())]))?;
             placement_mut(&mut s, &scene_id, &placement_id)?.assembly_choices.insert(slot, variant);
             vec![SideEffect::SyncPlacement { placement_id }]
         }

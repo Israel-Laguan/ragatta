@@ -54,5 +54,7 @@ fn export_carries_garments_choices_and_component_provenance() {
     assert_eq!(scene.placements["a"].assembly_choices["outfit"], "suit");
     assert!(scene.placements["b"].assembly_choices.is_empty(), "choices are per placement");
     assert_eq!(scene.license_allowlist.as_ref().unwrap().len(), 3);
+    assert!(scene.assembly_overrides.is_empty(), "the bundle's library carries the assembly, not the scene file");
+    assert!(svc.get_scene().unwrap()["scene"]["assemblyOverrides"]["MAN"]["slots"]["outfit"].is_object(), "the live scene keeps it for saving");
     assert!(std::fs::read_to_string(dir.join("ATTRIBUTION.md")).unwrap().contains("Ada, CC-BY-SA-4.0, https://example.test/suit"));
 }

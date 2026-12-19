@@ -79,7 +79,9 @@ pub(super) fn spawn(
     let colors = if mask {
         BTreeMap::new()
     } else {
-        slot_values(super::assembly::materials(a, p), |tex| util::load_texture(&server, resident, tex.to_string(), tex, RenderAssetUsages::RENDER_WORLD))?
+        slot_values(super::assembly::materials(a, scene.assembly(a), p), |tex| {
+            util::load_texture(&server, resident, tex.to_string(), tex, RenderAssetUsages::RENDER_WORLD)
+        })?
     };
     let mut pose = named.map(|np| resolve_bones(&np.bone_overrides, &a.bone_map)).unwrap_or_default();
     // T-063: seeded offsets add to the pose's own rotation per axis, on top of a clip too (clip time is untouched).
@@ -87,7 +89,7 @@ pub(super) fn spawn(
     let root_offset = named.map(|np| np.root_offset).unwrap_or_default();
     let tf = Transform { scale: tf.scale * a.unit_scale, ..tf };
     let rigged = world.contains_resource::<rig::RigPending>();
-    let assembly = super::assembly::plan(a, p, |uri| {
+    let assembly = super::assembly::plan(scene.assembly(a), p, |uri| {
         let path = uri.trim_start_matches('/').to_string();
         let handle: Handle<WorldAsset> = world
             .resource::<AssetServer>()

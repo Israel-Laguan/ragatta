@@ -7,7 +7,7 @@ use super::util::{SlotValue, descendants};
 use super::*;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use ragatta_core::AssetDef;
-use ragatta_core::assembly::Component as Part;
+use ragatta_core::assembly::{CharacterAssemblyDef, Component as Part};
 use std::collections::HashSet;
 
 /// Largest inverse-bind-pose difference (per matrix element) still counted as the same skeleton.
@@ -30,9 +30,9 @@ pub(super) struct Garment {
 }
 
 /// Worn components of `a`'s assembly for `p`. `load` starts loading a skin's file and returns its handle.
-pub(super) fn plan(a: &AssetDef, p: &Placement, mut load: impl FnMut(&str) -> UntypedHandle) -> Plan {
+pub(super) fn plan(asm: Option<&CharacterAssemblyDef>, p: &Placement, mut load: impl FnMut(&str) -> UntypedHandle) -> Plan {
     let mut plan = Plan::default();
-    let Some(asm) = &a.assembly else { return plan };
+    let Some(asm) = asm else { return plan };
     for (slot, def) in &asm.slots {
         let worn = asm.worn(slot, &p.assembly_choices).map(|(id, _)| id.to_string());
         for (id, part) in &def.variants {
@@ -48,8 +48,8 @@ pub(super) fn plan(a: &AssetDef, p: &Placement, mut load: impl FnMut(&str) -> Un
 }
 
 /// Material values of the worn variants, under the asset's slots and the placement's own overrides.
-pub(super) fn materials<'a>(a: &'a AssetDef, p: &'a Placement) -> impl Iterator<Item = (&'a String, &'a String)> {
-    let worn = a.assembly.iter().flat_map(|asm| asm.materials.iter()).filter_map(|(slot, variants)| {
+pub(super) fn materials<'a>(a: &'a AssetDef, asm: Option<&'a CharacterAssemblyDef>, p: &'a Placement) -> impl Iterator<Item = (&'a String, &'a String)> {
+    let worn = asm.into_iter().flat_map(|asm| asm.materials.iter()).filter_map(|(slot, variants)| {
         let id = p.assembly_choices.get(slot).filter(|v| variants.contains_key(*v)).or_else(|| variants.keys().next())?;
         Some((slot, &variants[id]))
     });
@@ -221,7 +221,7 @@ mod tests {
             |choices: serde_json::Value| -> Placement { serde_json::from_value(json!({"id":"p","assetId":"H","assemblyChoices":choices})).unwrap() };
         let mut loads = vec![];
         let plan_of = |p: &Placement, loads: &mut Vec<String>| {
-            plan(&a, p, |uri| {
+            plan(a.assembly.as_ref(), p, |uri| {
                 loads.push(uri.to_string());
                 UntypedHandle::Uuid { type_id: std::any::TypeId::of::<Image>(), uuid: bevy::asset::uuid::Uuid::nil() }
             })
@@ -234,14 +234,18 @@ mod tests {
 
         let value = |choices: serde_json::Value, slot: &str| {
             let p = placement(choices);
-            materials(&a, &p).filter(|(s, _)| s.as_str() == slot).map(|(_, v)| v.clone()).last()
+            materials(&a, a.assembly.as_ref(), &p).filter(|(s, _)| s.as_str() == slot).map(|(_, v)| v.clone()).last()
         };
         assert_eq!(value(json!({}), "hair").as_deref(), Some("#000000"));
         assert_eq!(value(json!({"hair":"red"}), "hair").as_deref(), Some("#ff0000"));
         assert_eq!(value(json!({}), "skin").as_deref(), Some("#111111"));
         let mut p = placement(json!({"hair":"red"}));
         p.material_overrides.insert("hair".into(), "#00ff00".into());
-        assert_eq!(materials(&a, &p).filter(|(s, _)| s.as_str() == "hair").map(|(_, v)| v.as_str()).last(), Some("#00ff00"), "an override wins");
+        assert_eq!(
+            materials(&a, a.assembly.as_ref(), &p).filter(|(s, _)| s.as_str() == "hair").map(|(_, v)| v.as_str()).last(),
+            Some("#00ff00"),
+            "an override wins"
+        );
     }
 
     #[test]

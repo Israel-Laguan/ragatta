@@ -67,3 +67,43 @@ fn placements_choose_variants_independently_and_bad_choices_change_nothing() {
     let again: SceneDoc = serde_json::from_str(&serde_json::to_string(scene).unwrap()).unwrap();
     assert_eq!(&again, scene);
 }
+
+fn upsert(s: &AppState, license: &str) -> Result<AppState, ReconcileError> {
+    let a: ragatta_core::assembly::CharacterAssemblyDef = serde_json::from_value(json!({ "skeleton": "mpfb", "slots": {
+        "top": { "variants": { "cape": comp(license) } } } }))
+    .unwrap();
+    reconcile(s, Diff::UpsertAssembly { asset_id: "HERO".into(), assembly: a }).map(|r| r.0)
+}
+
+#[test]
+fn a_scene_assembly_shadows_the_library_one_and_is_checked_by_the_scene_allowlist() {
+    let s = scene_state();
+    let before = s.clone();
+    assert!(upsert(&s, "PENDING-VERIFICATION").is_err());
+    assert!(reconcile(&s, Diff::UpsertAssembly { asset_id: "NOPE".into(), assembly: Default::default() }).is_err());
+    assert_eq!(s, before, "a rejected upsert changes nothing");
+
+    let s = upsert(&s, "CC-BY-4.0").unwrap();
+    let scene = s.active_scene().unwrap();
+    assert!(scene.assembly(&s.library["HERO"]).unwrap().slots.contains_key("top"));
+    assert!(scene.assembly(&s.library["HERO"]).unwrap().slots["top"].variants.contains_key("cape"), "the scene's assembly wins");
+    assert!(s.library["HERO"].assembly.as_ref().unwrap().slots["top"].variants.contains_key("jacket"), "the library entry is untouched");
+    // Choices follow the effective assembly.
+    let choose = |s: &AppState, v: &str| {
+        reconcile(s, Diff::SetAssemblyChoice { scene_id: "s".into(), placement_id: "p1".into(), slot: "top".into(), variant: v.into() })
+    };
+    assert!(choose(&s, "cape").is_ok());
+    assert!(choose(&s, "jacket").is_err(), "the library's variant is shadowed");
+
+    // It is saved with the scene and re-checked on load against that scene's own allowlist.
+    let saved = serde_json::to_string(scene).unwrap();
+    let reloaded: SceneDoc = serde_json::from_str(&saved).unwrap();
+    assert_eq!(&reloaded, scene);
+    assert!(reconcile(&s, Diff::LoadScene { scene: reloaded.clone() }).is_ok());
+    let mut stricter = reloaded;
+    stricter.license_allowlist = Some(vec!["CC0-1.0".into()]);
+    assert!(reconcile(&s, Diff::LoadScene { scene: stricter }).is_err(), "CC-BY-4.0 is not in this scene's list");
+    let mut bad_choice = scene.clone();
+    bad_choice.placements.get_mut("p1").unwrap().assembly_choices.insert("top".into(), "ghost".into());
+    assert!(reconcile(&s, Diff::LoadScene { scene: bad_choice }).is_err());
+}
