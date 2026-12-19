@@ -59,7 +59,7 @@ fn dependency_warnings(state: &AppState) -> Vec<Value> {
             continue;
         };
         match asset.source_uri.as_str() {
-            "builtin:box" | "builtin:room" => {}
+            "builtin:box" | "builtin:room" | "builtin:sprite" => {}
             uri if !Path::new(uri).is_file() => warn("missingSource", uri),
             _ => {}
         }

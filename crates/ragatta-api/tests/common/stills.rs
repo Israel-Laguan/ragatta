@@ -54,7 +54,7 @@ fn preflight_and_one_frame_stills_preserve_history_and_session() {
 #[test]
 fn reports_only_visible_dependencies_in_the_evaluated_frame() {
     let (svc, d) = service(Fake::default());
-    for (id, uri) in [("box", "builtin:box"), ("room", "builtin:room"), ("gone", d.path().join("missing.glb").to_str().unwrap())] {
+    for (id, uri) in [("box", "builtin:box"), ("room", "builtin:room"), ("fx", "builtin:sprite"), ("gone", d.path().join("missing.glb").to_str().unwrap())] {
         let asset = serde_json::from_value(json!({"id":id,"name":id,"sourceUri":uri})).unwrap();
         svc.dispatch(Diff::ImportAsset { asset }).unwrap();
     }
@@ -62,6 +62,7 @@ fn reports_only_visible_dependencies_in_the_evaluated_frame() {
     scene["placements"]["actor"]["assetId"] = json!("gone");
     scene["placements"]["room"] = json!({"id":"room","assetId":"room"});
     scene["placements"]["box"] = json!({"id":"box","assetId":"box"});
+    scene["placements"]["fx"] = json!({"id":"fx","assetId":"fx"});
     scene["cuts"][1]["end"]["placements"]["actor"]["visible"] = json!(false);
     scene["cuts"][1]["end"]["placements"]["partner"] = json!({"visible":false});
     svc.load_scene(LoadSceneReq { scene: Some(scene), path: None }).unwrap();

@@ -70,5 +70,5 @@ to check evaluated frames 0, 12 and 23 without a renderer.
   ```
 - **T-066 (`builtin:sprite` placement, not a beat):** superseded the `billboard` beat proposed here. A placement already has cut `visible` overrides, undo and history, groups, socket attachment and mask/depth/cel passes; a beat would have needed each one again. A placement shows per cut, not per frame. Frame-level flicker inside a cut stays out of scope until a shot needs it.
   ```json
-  { "asset_id": "FX-SPRITE", "transform": { "pos": [0.5, 1.2, 0.2], "scale": [0.6, 0.6, 1] }, "material_overrides": { "color": "fx/muzzle.png" } }
+  { "id": "flash", "asset_id": "FX-SPRITE", "transform": { "pos": [0.5, 1.2, 0.2], "scale": [0.6, 0.6, 1] }, "material_overrides": { "color": "fx/muzzle.png" } }
   ```

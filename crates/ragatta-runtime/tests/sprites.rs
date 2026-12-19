@@ -184,3 +184,32 @@ fn a_socketed_sprite_follows_the_hand_through_a_clip_and_still_faces_the_camera(
     engine.shutdown();
     assert!((centres[0].0 - centres[1].0).hypot(centres[0].1 - centres[1].1) > 2.0, "the hand moved between clip times: {centres:?}");
 }
+
+#[test]
+fn a_sprite_sharing_a_png_with_a_glb_slot_still_gets_its_mask() {
+    let dir = tempfile::tempdir().unwrap();
+    let tex = dir.path().join("disc.png");
+    disc(&tex);
+    let tex = tex.display().to_string();
+    // The glTF slot loads the file render-world only, first; the sprite then asks for the same path.
+    let shared = state(&tex, |p| {
+        p.get_mut("man").unwrap().material_overrides.insert("Cesium_Man-effect".into(), tex.clone());
+        p.get_mut("fx").unwrap().visible = false;
+    });
+    let engine = CaptureEngine::spawn(24);
+    let first = shot(&engine, &shared, RenderPassMode::PbrLit, dir.path(), "slot.png");
+    if let Err(RuntimeError::EngineUnavailable(m)) = &first {
+        eprintln!("SKIP: no render engine: {m}");
+        return engine.shutdown();
+    }
+    let both = state(&tex, |p| {
+        p.get_mut("man").unwrap().material_overrides.insert("Cesium_Man-effect".into(), tex.clone());
+    });
+    let pbr = shot(&engine, &both, RenderPassMode::PbrLit, dir.path(), "both.png");
+    let mask = engine.observe(both, W, H);
+    engine.shutdown();
+    first.expect("slot capture");
+    pbr.expect("pbr capture");
+    let px = obs(&mask.expect("the mask pass needs the sprite's alpha"), "fx").expect("the sprite is observed").silhouette_px;
+    assert!(px > 0, "the sprite has a silhouette");
+}

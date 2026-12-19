@@ -24,6 +24,8 @@ struct Mattes(HashMap<AssetId<Image>, Handle<Image>>);
 #[derive(Component)]
 pub(super) struct PendingSprite {
     texture: Handle<Image>,
+    /// The PNG on disk: the matte is read from it, as the image asset keeps no CPU copy (T-030).
+    file: std::path::PathBuf,
     quad: Entity,
     matte: Option<Color>,
 }
@@ -50,16 +52,15 @@ pub(super) fn spawn(
         Some(v) => {
             let path = texture_asset_path(v);
             let server = world.resource::<AssetServer>().clone();
-            // Kept on the CPU too (unlike slot textures): the mask passes derive an alpha matte from it. Its own key, so a glTF
-            // slot loading the same file render-world only does not share the handle.
-            let usage = RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD;
-            texture = Some(load_texture(&server, resident, format!("\0sprite\0{path}"), &path, usage));
+            // Render-world only, like slot textures: Bevy shares one asset per path, so a CPU copy could not be relied on anyway.
+            let handle = load_texture(&server, resident, path.clone(), &path, RenderAssetUsages::RENDER_WORLD);
+            texture = Some((handle, std::path::absolute(v).unwrap_or_else(|_| v.into())));
         }
         None => {}
     }
     let material = StandardMaterial {
         base_color: mask.unwrap_or(color),
-        base_color_texture: texture.clone().filter(|_| mask.is_none()),
+        base_color_texture: texture.as_ref().filter(|_| mask.is_none()).map(|(h, _)| h.clone()),
         alpha_mode: if texture.is_some() && mask.is_none() { AlphaMode::Blend } else { AlphaMode::Opaque },
         unlit: true,
         double_sided: true,
@@ -72,8 +73,8 @@ pub(super) fn spawn(
     let tf = Transform { translation: Vec3::from(p.transform.pos) - facing * placed.pivot, rotation: facing, ..tf };
     let root = world.spawn((tf, vis, placed, Billboard(facing), Projected)).id();
     let quad = world.spawn((Mesh3d(quad), MeshMaterial3d(material), ChildOf(root))).id();
-    if let Some(texture) = texture {
-        world.entity_mut(root).insert(PendingSprite { texture, quad, matte: mask });
+    if let Some((texture, file)) = texture {
+        world.entity_mut(root).insert(PendingSprite { texture, file, quad, matte: mask });
     }
     Ok(())
 }
@@ -93,7 +94,7 @@ pub(super) fn apply_ready(world: &mut World) -> (bool, Option<RuntimeError>) {
             Some(LoadState::Loaded) => {
                 let s = world.entity_mut(root).take::<PendingSprite>().expect("queried");
                 let Some(c) = s.matte else { continue };
-                let image = match matte_of(world, &s.texture) {
+                let image = match matte_of(world, &s.texture, &s.file) {
                     Ok(h) => h,
                     Err(why) => {
                         error.get_or_insert(RuntimeError::Asset(format!("{URI} texture: {why}")));
@@ -118,13 +119,12 @@ pub(super) fn apply_ready(world: &mut World) -> (bool, Option<RuntimeError>) {
     (done, error)
 }
 
-/// The cached matte of a loaded texture, built from its CPU copy on first use.
-fn matte_of(world: &mut World, texture: &Handle<Image>) -> Result<Handle<Image>, String> {
+/// The cached matte of a loaded texture, built from its file on first use.
+fn matte_of(world: &mut World, texture: &Handle<Image>, file: &std::path::Path) -> Result<Handle<Image>, String> {
     if let Some(h) = world.get_resource::<Mattes>().and_then(|m| m.0.get(&texture.id())) {
         return Ok(h.clone());
     }
-    let src = world.resource::<Assets<Image>>().get(texture).cloned().ok_or("no CPU copy")?;
-    let img = matte(src.try_into_dynamic().map_err(|e| e.to_string())?.to_rgba8());
+    let img = matte(image::open(file).map_err(|e| format!("{}: {e}", file.display()))?.to_rgba8());
     let h = world.resource_mut::<Assets<Image>>().add(Image::from_dynamic(image::DynamicImage::ImageRgba8(img), true, RenderAssetUsages::RENDER_WORLD));
     world.get_resource_or_insert_with(Mattes::default).0.insert(texture.id(), h.clone());
     Ok(h)

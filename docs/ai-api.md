@@ -214,7 +214,7 @@ T-066 uses the library's `FX-SPRITE` (`builtin:sprite`), a unit quad centred on 
 A sprite is an ordinary placement: undo, groups, cut `visible` overrides and sockets apply. Show a muzzle flash in one cut only by hiding it in the base and showing it at that cut's anchor:
 
 ```json
-{ "tool": "add_placement", "args": { "asset_id": "FX-SPRITE", "transform": { "pos": [0, 1.2, 0], "scale": [0.4, 0.4, 1] }, "material_overrides": { "color": "fx/muzzle.png" } } }
+{ "tool": "add_placement", "args": { "id": "fx_1", "asset_id": "FX-SPRITE", "transform": { "pos": [0, 1.2, 0], "scale": [0.4, 0.4, 1] }, "material_overrides": { "color": "fx/muzzle.png" } } }
 { "tool": "update_placement", "args": { "id": "agent", "sockets": [{ "joint": "hand.R", "placementId": "fx_1", "offsetM": [0, 0.15, 0] }] } }
 { "tool": "update_placement", "args": { "id": "fx_1", "visible": false } }
 { "tool": "set_cut_override", "args": { "id": "shot_3", "placement_id": "fx_1", "visible": true } }
