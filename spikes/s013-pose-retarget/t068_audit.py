@@ -30,6 +30,13 @@ DEFAULT_FRAMES = [
 ]
 
 
+def ensure_unique_stems(images):
+    stems = [Path(image).stem for image in images]
+    duplicates = sorted({stem for stem in stems if stems.count(stem) > 1})
+    if duplicates:
+        raise ValueError(f"duplicate image stems: {', '.join(duplicates)}")
+
+
 def draw_labeled_overlay(img, kpts2d, scores, out_path, thr=0.3, selected_index=0):
     import cv2
     from rtmlib import draw_skeleton
@@ -45,7 +52,8 @@ def draw_labeled_overlay(img, kpts2d, scores, out_path, thr=0.3, selected_index=
             color = (0, 255, 0) if sc >= 0.45 else (0, 200, 255) if sc >= thr else (0, 0, 255)
             cv2.circle(vis, (x, y), 3, color, -1)
             cv2.putText(vis, f"{j}:{sc:.2f}", (x + 3, y - 3), cv2.FONT_HERSHEY_SIMPLEX, 0.32, color, 1, cv2.LINE_AA)
-    cv2.imwrite(str(out_path), vis)
+    if not cv2.imwrite(str(out_path), vis):
+        raise OSError(f"failed to write audit overlay: {out_path}")
 
 
 def unflip_swap_person(person, width):
@@ -91,6 +99,7 @@ def bind_sw_th_for_rig(lib_path, rig_id):
 def cmd_rtmw3d(args):
     import cv2
 
+    ensure_unique_stems(args.images)
     out = args.out_dir / "rtmw3d"
     out.mkdir(parents=True, exist_ok=True)
     model, config = detection_cache.detector("balanced")
@@ -138,6 +147,7 @@ def cmd_rtmw3d(args):
 def cmd_flip(args):
     import cv2
 
+    ensure_unique_stems(args.images)
     out = args.out_dir / "flip"
     out.mkdir(parents=True, exist_ok=True)
     model, _ = detection_cache.detector("balanced")
@@ -202,6 +212,7 @@ def cmd_flip(args):
 def cmd_bbox(args):
     import cv2
 
+    ensure_unique_stems(args.images)
     out = args.out_dir / "bbox"
     out.mkdir(parents=True, exist_ok=True)
     model, _ = detection_cache.detector("balanced")
@@ -211,17 +222,18 @@ def cmd_bbox(args):
         img = cv2.imread(str(img_path))
         h, w = img.shape[:2]
         yolox_boxes = model.det_model(img)
-        # Pick the officer box (largest area / center-right)
-        if len(yolox_boxes) == 0:
-            report[img_path.stem] = {name: {"measurementsAvailable": False, "reason": "detector returned no boxes"}
-                                     for name in ("yolox", "padded_bottom", "manual_officer")}
-            continue
-        officer_box = max(yolox_boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
-        padded_box = np.array([officer_box[0], max(0.0, officer_box[1] - 10.0), officer_box[2], float(h - 1)], dtype=np.float32)
-        manual_box = np.array([240.0, 15.0, 510.0, float(h - 1)], dtype=np.float32)
-
-        variants = {"yolox": officer_box, "padded_bottom": padded_box, "manual_officer": manual_box}
         frame_res = {}
+        # Keep the supplied manual officer box independent of detector output.
+        manual_box = np.array([240.0, 15.0, 510.0, float(h - 1)], dtype=np.float32)
+        variants = {"manual_officer": manual_box}
+        if len(yolox_boxes):
+            # Pick the officer box (largest area / center-right)
+            officer_box = max(yolox_boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+            padded_box = np.array([officer_box[0], max(0.0, officer_box[1] - 10.0), officer_box[2], float(h - 1)], dtype=np.float32)
+            variants = {"yolox": officer_box, "padded_bottom": padded_box, **variants}
+        else:
+            frame_res = {name: {"measurementsAvailable": False, "reason": "detector returned no boxes"}
+                         for name in ("yolox", "padded_bottom")}
         for vname, box in variants.items():
             k3, sc, _, k2 = model.pose_model(img, bboxes=[box])
             if len(k2) == 0:
@@ -243,6 +255,7 @@ def cmd_bbox(args):
 
 
 def cmd_facing(args):
+    ensure_unique_stems(args.images)
     out = args.out_dir / "facing"
     out.mkdir(parents=True, exist_ok=True)
     lib_path = ROOT / "renders/m6-write-final/calibration-library.json"
