@@ -1444,14 +1444,15 @@
       "id": "B-015",
       "type": "bug",
       "title": "Skinned placement hidden in an earlier cut renders in bind pose when shown in a later cut (warm renderer: cuts command)",
-      "status": "backlog",
+      "status": "dropped",
       "milestone": null,
       "notes": [
         "2026-12-15: Not reproduced (2026-12-15): hidden->visible on a warm engine renders identically to a fresh one, on fixtures (runtime/tests/warm_reveal.rs, kept as a guard) and on the real scene-4-agent (cuts and sequence, hide via visible:false, SUIT agent). Pre-fix commit cb093b4 also matched. No runtime change made; gen_scenes.py now hides the agent instead of moving it off-stage. Reopen with a repro if it returns.",
         "2026-12-16: Conditional in m6-fx. Require a reproducible warm versus fresh mismatch before changing runtime code. At M-006 closeout a confirmed regression blocks closure. If still unconfirmed, keep in backlog and clear the milestone.",
         "2026-12-18: Not reproduced in m6-fx. warm_reveal.rs gained a cut-based isolation: skinned pl_man hidden by cut early, shown by cut late, warm engine early then late twice vs a fresh late render, same camera, size and frame. All hashes equal. No runtime change; the test stays as a guard and B-015 stays in backlog. Not covered: the CLI cuts/render_sequence path named in the title.",
         "2026-12-19: m6-fx closeout: still not reproduced, kept in backlog with the warm_reveal.rs guard; milestone cleared per tracker/prs/README.md.",
-        "2026-12-19: 2026-12-19 retest 2: still not reproduced. A warm REST process switched forest and Matrix cuts over 3 rounds with stable hashes, and AGENT-GUN/AGENT-3SHOT pbr and mask matched a cold process exactly. Stays in backlog, milestone null."
+        "2026-12-19: 2026-12-19 retest 2: still not reproduced. A warm REST process switched forest and Matrix cuts over 3 rounds with stable hashes, and AGENT-GUN/AGENT-3SHOT pbr and mask matched a cold process exactly. Stays in backlog, milestone null.",
+        "2026-12-19: Dropped per owner direction after 4 non-reproductions (2026-12-15, 2026-12-18, m6-fx, and S-012 warm vs cold AGENT-GUN/AGENT-3SHOT). warm_reveal.rs stays as a regression guard."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-19"
@@ -1914,13 +1915,14 @@
       "id": "S-016",
       "type": "spike",
       "title": "Stable cel two-tone shading: stop render dither speckling surfaces near SHADE_THRESHOLD",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
-        "Found 2026-12-18 while viewing T-066 sprite renders (m6-fx). Cel (studio/cel.rs::compose) picks the shade tone per pixel by sRGB luma < SHADE_THRESHOLD (0.30). A flat red sprite at (202,44,34) has luma ~0.30, and PBR render dither moves pixels by +/-1, so the disc speckled about 70/30 between the two tones. Any surface whose lit colour lands near 0.30 does the same (skin, dark clothes, dim light), so this predates the sprite. Questions: (1) Where does the +/-1 noise come from: Bevy deband dither in tonemapping, lighting or texture filtering? Measure each with it disabled. (2) Options to compare on the fixture and classroom scenes: a) disable deband dither for the cel pbr input only; b) hysteresis or dead-band around the threshold (e.g. one tone per mask region when its luma spread straddles the band); c) decide the tone per placement/material region from the mask pass (median luma) instead of per pixel; d) smooth luma (small blur) before thresholding. (3) Cost: every existing cel hash changes, so list the tests and goldens to rebaseline. Done when: a recommendation with before/after crops of a flat colour at luma 0.29-0.31 and of a lit character, proof that cel output stays deterministic (same hash twice, warm vs fresh), and follow-up task(s) filed. Repro: tests/sprites.rs scene, CelOutline pass, sprite colour #CA2C22."
+        "Found 2026-12-18 while viewing T-066 sprite renders (m6-fx). Cel (studio/cel.rs::compose) picks the shade tone per pixel by sRGB luma < SHADE_THRESHOLD (0.30). A flat red sprite at (202,44,34) has luma ~0.30, and PBR render dither moves pixels by +/-1, so the disc speckled about 70/30 between the two tones. Any surface whose lit colour lands near 0.30 does the same (skin, dark clothes, dim light), so this predates the sprite. Questions: (1) Where does the +/-1 noise come from: Bevy deband dither in tonemapping, lighting or texture filtering? Measure each with it disabled. (2) Options to compare on the fixture and classroom scenes: a) disable deband dither for the cel pbr input only; b) hysteresis or dead-band around the threshold (e.g. one tone per mask region when its luma spread straddles the band); c) decide the tone per placement/material region from the mask pass (median luma) instead of per pixel; d) smooth luma (small blur) before thresholding. (3) Cost: every existing cel hash changes, so list the tests and goldens to rebaseline. Done when: a recommendation with before/after crops of a flat colour at luma 0.29-0.31 and of a lit character, proof that cel output stays deterministic (same hash twice, warm vs fresh), and follow-up task(s) filed. Repro: tests/sprites.rs scene, CelOutline pass, sprite colour #CA2C22.",
+        "2026-12-19: Completed in docs/spikes/016-cel-shading-stability.md: root cause is Bevy DebandDither::Enabled; recommend DebandDither::Disabled on cel PBR input pass with follow-up task filed."
       ],
       "created": "2026-12-18",
-      "updated": "2026-12-18"
+      "updated": "2026-12-19"
     },
     {
       "id": "T-071",
@@ -1975,10 +1977,11 @@
       "id": "T-075",
       "type": "task",
       "title": "P2 App: camera bookmarks (save and recall a camera, e.g. as a cut anchor) (S-008 follow-up)",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
-        "Priority 2"
+        "Priority 2",
+        "2026-12-19: Implemented in m6-retest-fixes: CameraBookmarks in ragatta-app PhotoPanel (save, recall, apply to selected cut start/end, delete)."
       ],
       "created": "2026-12-19",
       "updated": "2026-12-19"
@@ -2011,10 +2014,11 @@
       "id": "T-078",
       "type": "task",
       "title": "Measure skinned head clearance at the evaluated rig scale",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
-        "S-010 / S-012, T-068. Both calibration rigs clipped while the fixed 20 cm bone estimate reported clearance. Check evaluated mesh bounds for skinned heads, preserve unverified bone diagnostics and compare with the scaled fixture. See docs/spikes/012-motion-retests.md."
+        "S-010 / S-012, T-068. Both calibration rigs clipped while the fixed 20 cm bone estimate reported clearance. Check evaluated mesh bounds for skinned heads, preserve unverified bone diagnostics and compare with the scaled fixture. See docs/spikes/012-motion-retests.md.",
+        "2026-12-19: Fixed in m6-retest-fixes: skinned_head_top evaluates head-weighted vertices in world space at rig scale when no rigid child mesh is attached to head."
       ],
       "created": "2026-12-19",
       "updated": "2026-12-19"
@@ -2119,6 +2123,16 @@
         "2026-12-19 operator review of 960x402 overlays vs renders/matrix-ref: AGENT-3SHOT aims the gun at Morpheus' chest, not Neo's head (ref shot 16), and Neo's head is clipped (headClipped true, headTopMargin 0.0302); RED-POV renders the woman in red at torsoHeightFraction 0.074 among the crowd, not distinguishable (ref shot 10); BUMP-OTS start frame fully occludes bump_a (visibleFraction 0.0). CROSSWALK matches the waiting-wall staging apart from known wardrobe. See docs/spikes/012-motion-retests.md and T-080.",
         "2026-12-19: Fixed in m6-retest-fixes: updated BUMP-OTS, RED-POV, and AGENT-3SHOT in gen_scenes.py and verified via frame_report and filtered overlay captures."
       ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "T-085",
+      "type": "task",
+      "title": "Disable DebandDither on cel PBR input pass and rebaseline cel goldens (S-016)",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [],
       "created": "2026-12-19",
       "updated": "2026-12-19"
     }

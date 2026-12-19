@@ -208,7 +208,7 @@ impl Studio {
                 for (bone, node) in nodes {
                     let at = all.iter().copied().find(|&e| world.get::<Name>(e).is_some_and(|n| n.as_str() == node));
                     found.insert(bone.to_string(), at.and_then(|e| world.get::<GlobalTransform>(e)).map(|g| g.translation().to_array()));
-                    if let Some(top) = at.filter(|_| bone == "head").and_then(|e| util::mesh_top(world, e)) {
+                    if let Some(top) = at.filter(|_| bone == "head").and_then(|e| util::mesh_top(world, e).or_else(|| util::skinned_head_top(world, root, e))) {
                         found.insert(HEAD_TOP.into(), Some(top));
                     }
                 }

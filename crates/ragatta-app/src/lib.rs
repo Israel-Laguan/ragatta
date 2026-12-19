@@ -2,6 +2,7 @@
 //! `main.rs` is the windowed Bevy shell around them.
 
 pub mod assets;
+pub mod bookmarks;
 pub mod camera;
 pub mod cuts;
 pub mod dock;
