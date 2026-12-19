@@ -129,6 +129,7 @@ pub fn asset_from_gltf_selecting(path: &Path, blobs: &BlobStore, source_node: Op
         clips,
         bone_tags: vec![],
         attribution: None,
+        assembly: None,
         tags: doc.scenes().flat_map(|s| s.nodes().filter_map(|n| n.name().map(str::to_owned)).collect::<Vec<_>>()).collect(),
     })
 }

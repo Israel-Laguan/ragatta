@@ -3,6 +3,7 @@
 use crate::beat::CutBeat;
 use crate::model::*;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use thiserror::Error;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -94,6 +95,18 @@ pub enum Diff {
         scene_id: SceneId,
         placement_id: PlacementId,
         visible: bool,
+    },
+    /// Choose the variant a placement wears in an assembly slot (T-069).
+    SetAssemblyChoice {
+        scene_id: SceneId,
+        placement_id: PlacementId,
+        slot: String,
+        variant: String,
+    },
+    /// Replace the active scene's licence allowlist for assemblies.
+    SetLicenseAllowlist {
+        scene_id: SceneId,
+        licenses: Vec<String>,
     },
     SetMaterialOverride {
         scene_id: SceneId,
@@ -202,7 +215,7 @@ pub enum ReconcileError {
 pub type Reconciled = (AppState, Vec<SideEffect>);
 
 /// A `#` override must be a colour (`#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`); anything else is a texture file, checked at render time.
-fn validate_override(slot: &str, value: &str) -> Result<(), ReconcileError> {
+pub(crate) fn validate_override(slot: &str, value: &str) -> Result<(), ReconcileError> {
     let Some(hex) = value.strip_prefix('#') else { return Ok(()) };
     if matches!(hex.len(), 3 | 4 | 6 | 8) && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         Ok(())
@@ -331,6 +344,9 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
             crate::pose::validate_import(&s, &asset)?;
             // The projection reads every `#` value as a colour and fails on a bad one.
             asset.material_slots.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
+            if let Some(a) = &asset.assembly {
+                a.validate(&crate::assembly::allowlist(s.active_scene()))?;
+            }
             let fx = vec![SideEffect::LoadAsset { asset_id: asset.id.clone() }];
             s.library.insert(asset.id.clone(), asset);
             fx
@@ -452,6 +468,20 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
         Diff::SetVisible { scene_id, placement_id, visible } => {
             placement_mut(&mut s, &scene_id, &placement_id)?.visible = visible;
             vec![SideEffect::SyncPlacement { placement_id }]
+        }
+        Diff::SetAssemblyChoice { scene_id, placement_id, slot, variant } => {
+            let asset_id = placement_mut(&mut s, &scene_id, &placement_id)?.asset_id.clone();
+            let asset = s.library.get(&asset_id).ok_or(ReconcileError::UnknownAsset(asset_id))?;
+            crate::assembly::validate_choices(asset, &BTreeMap::from([(slot.clone(), variant.clone())]))?;
+            placement_mut(&mut s, &scene_id, &placement_id)?.assembly_choices.insert(slot, variant);
+            vec![SideEffect::SyncPlacement { placement_id }]
+        }
+        Diff::SetLicenseAllowlist { scene_id, licenses } => {
+            if licenses.iter().any(|l| l.trim().is_empty()) {
+                return Err(ReconcileError::Invalid("license allowlist: empty entry".into()));
+            }
+            s.scenes.get_mut(&scene_id).ok_or(ReconcileError::UnknownScene(scene_id))?.license_allowlist = Some(licenses);
+            vec![]
         }
         Diff::SetMaterialOverride { scene_id, placement_id, slot, value } => {
             validate_override(&slot, &value)?;

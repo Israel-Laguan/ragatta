@@ -656,6 +656,7 @@ impl Service {
             anim_time_sec: None,
             visible: true,
             material_overrides: r.material_overrides,
+            assembly_choices: Default::default(),
             active_tags: vec![],
             group: None,
             pose_variation: r.pose_variation,
