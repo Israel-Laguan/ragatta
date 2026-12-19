@@ -1,0 +1,6 @@
+# T-068 calibration loop (repo venv: python3 -m venv .venv-s013 && .venv-s013/bin/pip install -r spikes/s013-pose-retarget/requirements.txt).
+# Versions measured on 2026-12-19. retarget.py --verify and the unit tests need only numpy.
+numpy==2.5.5
+opencv-python-headless==5.1.0.95
+rtmlib==0.0.16
+onnxruntime==1.32.0

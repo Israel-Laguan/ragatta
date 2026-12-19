@@ -28,6 +28,51 @@ Ran `extract_rtmw3d.py` (`Wholebody3d(mode='balanced', backend='onnxruntime', de
 - **Closed-loop pose-diff requirement (`T-068`):** Extract the same Canonical Pose JSON on both reference and generated render, compute actionable angular deltas (`rootYawDeltaDeg`, `headYawDeltaDeg`, limb deltas) instead of passive 2D point distances alone, disambiguate `±yaw` mirror twins via limb occlusion or an optional SMPL/VLM check, and iterate `apply → render → re-extract → diff` until angular deltas are `< 5°`.
 - **Hands-free `f-048.png` (`closed_loop.py`):** On `HERO-TPOSE` with viewport-matched camera framing, `headClipped: false` (`headTopFracRag: 0.193`), `scaleRatio: 0.979`, `screenCenterErr: 0.01`, `sw/th`: `0.492` (ref) vs. `0.508` (Ragatta), `meanDistTh: 0.1538`, `PCK@0.15th: 75.0%`.
 
+## T-068: calibrated poses through MCP (2026-12-19, not converged)
+
+The closed loop now runs entirely through MCP. [`closed_loop.py`](../../spikes/s013-pose-retarget/closed_loop.py) starts an isolated `ragatta-api --mcp-stdio` (sessions, renders and blobs live under the run directory) through the stdlib client [`mcp_client.py`](../../spikes/s013-pose-retarget/mcp_client.py), then repeats:
+
+1. `upsert_pose` writes the joint rotations as the scene-local named pose `calib`.
+2. `update_placement` sets the root facing.
+3. `capture_still` renders the frame and `frame_report` reads the framing.
+4. RTMW3D runs on the still, followed by the 17-joint diff.
+
+At the end it calls `save_session` and `open_session` and checks that the result persisted.
+
+The calibration library is generated from `assets/test/test-library.json` with the complete profiles (`figure.map.json`, `cesium.map.json`). The fixtures keep their incomplete maps.
+
+Reproduce:
+
+```bash
+python3 -m venv .venv-s013 && .venv-s013/bin/pip install -r spikes/s013-pose-retarget/requirements.txt
+cargo build --release -p ragatta-api
+.venv-s013/bin/python spikes/s013-pose-retarget/closed_loop.py --max-iter 6 [--review]   # renders/s013-calibration/
+python3 -m unittest discover -s spikes/s013-pose-retarget -v                             # portable, also in CI
+```
+
+Changes from the HERO-TPOSE loop, each forced by a measured failure:
+
+- **Nose and ear offsets are bind-relative.** `fit_ik` used to assume the head bone's local axes face +Z. On CesiumMan that pinned head yaw at +49° with spine yaw on its ±15° bound, at cost 0.11. Bind-relative offsets brought it to −16° head yaw at cost 0.045.
+- **Mirrored-yaw candidates.** Both the coarse yaw and its reflection through the image plane are refined with the visibility and depth priors, and the lower cost is kept. The `mirror` field records both.
+- **The render's left/right labels may be swapped.** RTMW3D cannot tell front from back on the faceless test rigs. It swapped the render's left and right labels, so facing read 174.5° off and PCK read 0%. `pose_diff(..., allow_swap=True)` also scores the swapped labels and keeps the closer match (`renderLabelsSwapped`).
+- **Corrections refit 2D targets.** Adding canonical bone deltas to overrides moved the measured angle by about 0.2° per 6°, because canonical axes are not the rig's A-pose axes. The loop now shifts the fit's 2D targets by the damped reference-minus-render offset and refits, then adds a damped yaw bias. A worse step restarts from the best iteration with half the gain.
+
+Results are the best of 6 iterations. `frame_report` gave `headClipped == false` for every run. Every best pose, facing and capture SHA-256 survived `save_session` and `open_session`.
+
+| Rig | Reference | Measured joints | PCK@0.15th | Mean distance (th) | sw/th (ref / ragatta) | Facing residual | Max bone residual | Converged |
+|---|---|---|---|---|---|---|---|---|
+| `TEST-CESIUMMAN` | `shot-10.png` | 6 | 100.0% | 0.084 | 0.580 / 0.509 | 2.6° | 7.4° | no |
+| `TEST-CESIUMMAN` | `f-048.png` | 16 | 68.8% (75.0% at iteration 4) | 0.196 | 0.492 / 0.408 | 12.1° | 22.9° | no |
+| `TEST-RIGGEDFIGURE` | `shot-10.png` | 0 | not measured | – | 0.580 / 0.367 | – | – | no: detector failure |
+| `TEST-RIGGEDFIGURE` | `f-048.png` | 7 | 42.9% | 0.393 | 0.492 / 0.987 | 9.0° | 75.2° | no: detector failure |
+
+Unresolved:
+
+- **RiggedFigure is not measurable.** RTMW3D finds no confident body joints on the untextured block figure, places a face on its chest, and its joint count changes between identical renders.
+- **CesiumMan stalls above the 5° target.** On `shot-10` the worst bone stays at 7.4° (left forearm) while measured joints drop from 8 to 4 as the arms move. On `f-048`, a crouching reference, facing oscillates by ±12° and the limb residuals stay at 23–42°.
+
+**T-068 stays open and S-012 stays blocked** until a rig the detector can read, or a detector-independent check, demonstrates residuals under 5°. Candidates are textured humanoid rigs or a render-side FK comparison. The HERO-TPOSE figures (90% and 75% PCK) remain reference benchmarks only.
+
 ## Rig axis test sheets (T-059)
 
 `pose_test_sheet` (MCP, `POST /api/v1/capture/pose-test-sheet`) rotates each canonical bone by ±45° about local X, Y and Z through the asset's `boneMap` and renders one probe per sign. Sheets for the S-011 rigs were rendered on 2026-12-18 with `--library spikes/s011-matrix-stress/library.json`. They are in `renders/m6-poses/pose-test-<asset>/`, which is not committed.

@@ -32,6 +32,20 @@ jobs:
       - name: "cargo fmt --check (rustfmt.toml sets the style)"
         run: cargo fmt --all --check
 
+  # T-068 pose retargeting (Python, no Rust build). The MCP round trip skips without a built ragatta-api; the RTMW3D
+  # calibration loop needs local models and a GPU and is never run here (see docs/spikes/013-pose.md).
+  pose-retarget:
+    name: "Pose retargeting: numerical verify + portable tests"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install numpy
+      - name: "Canonical -> named pose on both test rigs (< 1 deg; repro: python3 spikes/s013-pose-retarget/retarget.py --verify)"
+        run: python3 spikes/s013-pose-retarget/retarget.py --verify
+      - name: "Unit tests (repro: python3 -m unittest discover -s spikes/s013-pose-retarget -v)"
+        run: python3 -m unittest discover -s spikes/s013-pose-retarget -v
+
   # Never builds Bevy. A red step here is a logic bug in core/bus/sysmon/capture/api, not the renderer.
   core-checks:
     name: "Lint + tests: core, bus, sysmon, capture, api (no Bevy)"

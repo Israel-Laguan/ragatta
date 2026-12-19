@@ -471,6 +471,40 @@ def rig_tpose_offset(skel, j_idx, vrm_bone):
     return quat_from_two_vectors(bind_dir_world, VRM_TPOSE_DIRS[vrm_bone])
 
 
+def validate_canonical(pose):
+    """Raises ValueError unless `pose` is Canonical Humanoid Pose v1 (docs/spikes/013-pose.md)."""
+    if not isinstance(pose, dict):
+        raise ValueError("canonical pose must be an object")
+    expect = {"version": 1, "standard": "vrm-1.0-humanoid", "units": "deg", "eulerOrder": "XYZ"}
+    for key, want in expect.items():
+        if pose.get(key) != want:
+            raise ValueError(f"canonical pose: `{key}` must be {want!r}, got {pose.get(key)!r}")
+    if "facingDeg" in pose and not (isinstance(pose["facingDeg"], (int, float)) and math.isfinite(pose["facingDeg"])):
+        raise ValueError("canonical pose: facingDeg must be a finite number")
+    bones = pose.get("bones")
+    if not isinstance(bones, dict):
+        raise ValueError("canonical pose: `bones` must be an object")
+    for name, rot in bones.items():
+        if name not in VRM_TO_RAGATTA:
+            raise ValueError(f"canonical pose: unknown VRM bone `{name}`")
+        if not (isinstance(rot, list) and len(rot) == 3 and all(isinstance(v, (int, float)) and math.isfinite(v) for v in rot)):
+            raise ValueError(f"canonical pose: bone `{name}` needs three finite degrees")
+    return pose
+
+
+def missing_bones(skel, bone_map, canonical_pose):
+    """Canonical joints the rig cannot drive: no `boneMap` entry, or a mapped node the glTF does not have."""
+    out = []
+    for vrm_bone in canonical_pose["bones"]:
+        rag_bone = VRM_TO_RAGATTA[vrm_bone]
+        entry = bone_map.get(rag_bone)
+        if entry is None:
+            out.append({"bone": vrm_bone, "ragattaBone": rag_bone, "reason": "missingBone"})
+        elif parse_bone_target(entry)[0] not in skel["name_to_idx"]:
+            out.append({"bone": vrm_bone, "ragattaBone": rag_bone, "node": parse_bone_target(entry)[0], "reason": "missingNode"})
+    return out
+
+
 def canonical_to_named_pose(skel, bone_map, canonical_pose):
     """Retarget VRM 1.0 Canonical Humanoid Pose v1 onto a calibrated glTF rig."""
     bones_deg = canonical_pose["bones"]
@@ -565,6 +599,118 @@ def verify_rig(glb_path: Path, bone_map: dict, canonical_pose: dict, reset_to_bi
     return overrides, errors
 
 
+def pick_foreground(doc, idx_str="auto"):
+    """`idx_str` as an index, or `auto`: the largest, most confident person (shoulder width x confidence)."""
+    if idx_str != "auto":
+        return doc["people"][int(idx_str)]
+
+    def score_p(p):
+        k = p["keypoints2d"]
+        sw = math.hypot(k[5][0] - k[6][0], k[5][1] - k[6][1])
+        return (p.get("bodyConf", 0.0) + p.get("faceConf", 0.0)) * max(1.0, sw)
+
+    return max(doc["people"], key=score_p)
+
+
+COCO_LR = [(1, 2), (3, 4), (5, 6), (7, 8), (9, 10), (11, 12), (13, 14), (15, 16)]
+
+
+def swap_lr(person):
+    """The same detection with left and right body labels exchanged."""
+    p = dict(person)
+    for key in ("keypoints2d", "keypoints3d", "scores"):
+        v = list(person[key])
+        for a, b in COCO_LR:
+            v[a], v[b] = v[b], v[a]
+        p[key] = v
+    return p
+
+
+def pose_diff(ref_doc, ref_i, rag_doc, rag_i, allow_swap=False):
+    """17-joint COCO comparison of a reference and a render (RTMW3D docs): canonical bone deltas, PCK@0.15th, sw/th.
+
+    allow_swap: also score the render with left/right labels exchanged and keep the closer match (`renderLabelsSwapped`).
+    RTMW3D cannot tell front from back on a faceless figure (the test rigs), which flips facing by 180 deg and mirrors limbs.
+    """
+    ref_p = pick_foreground(ref_doc, ref_i)
+    rag_p = pick_foreground(rag_doc, rag_i)
+    out = _diff_people(ref_doc, ref_p, rag_doc, rag_p)
+    if allow_swap:
+        swapped = _diff_people(ref_doc, ref_p, rag_doc, swap_lr(rag_p))
+        better = swapped["meanDistTh"] is not None and (out["meanDistTh"] is None or swapped["meanDistTh"] < out["meanDistTh"])
+        out = swapped if better else out
+        out["renderLabelsSwapped"] = better
+    return out
+
+
+def _diff_people(ref_doc, ref_p, rag_doc, rag_p):
+    ref_c = rtmw3d_to_canonical(ref_p)
+    rag_c = rtmw3d_to_canonical(rag_p)
+
+    bone_deltas = {}
+    for b in ref_c["bones"]:
+        if b in rag_c["bones"]:
+            bone_deltas[b] = [round(ref_c["bones"][b][i] - rag_c["bones"][b][i], 2) for i in range(3)]
+
+    def norm2(p):
+        k = p["keypoints2d"]
+        cx = 0.5 * (k[5][0] + k[6][0])
+        cy = 0.5 * (k[5][1] + k[6][1])
+        hx = 0.5 * (k[11][0] + k[12][0])
+        hy = 0.5 * (k[11][1] + k[12][1])
+        th = max(1.0, math.hypot(cx - hx, cy - hy))
+        sw = math.hypot(k[5][0] - k[6][0], k[5][1] - k[6][1])
+        return {idx: ((k[idx][0] - cx) / th, (k[idx][1] - cy) / th) for idx in range(17)}, sw / th
+
+    r2, r_sw_th = norm2(ref_p)
+    g2, g_sw_th = norm2(rag_p)
+    dists, offsets = [], {}
+    for idx in range(17):
+        thr = 0.35 if idx >= 13 else 0.45
+        if ref_p["scores"][idx] >= thr and rag_p["scores"][idx] >= thr:
+            dists.append(math.hypot(r2[idx][0] - g2[idx][0], r2[idx][1] - g2[idx][1]))
+            offsets[idx] = [round(r2[idx][0] - g2[idx][0], 4), round(r2[idx][1] - g2[idx][1], 4)]
+    mean_d = round(sum(dists) / len(dists), 4) if dists else None
+    pck = round(sum(1 for d in dists if d <= 0.15) / len(dists) * 100.0, 1) if dists else None
+    facing_delta = ((ref_c["facingDeg"] - rag_c["facingDeg"] + 180.0) % 360.0) - 180.0
+
+    def vp_info(doc, p):
+        w = max(1.0, float(doc.get("width", 960)))
+        h = max(1.0, float(doc.get("height", 404)))
+        k = p["keypoints2d"]
+        cx = 0.5 * (k[5][0] + k[6][0])
+        cy = 0.5 * (k[5][1] + k[6][1])
+        hx = 0.5 * (k[11][0] + k[12][0])
+        hy = 0.5 * (k[11][1] + k[12][1])
+        th = max(1.0, math.hypot(cx - hx, cy - hy))
+        top_y = min(k[i][1] for i in range(5))
+        return cx / w, cy / h, th / h, top_y / h
+
+    ru, rv, r_th_f, _ = vp_info(ref_doc, ref_p)
+    gu, gv, g_th_f, g_top_f = vp_info(rag_doc, rag_p)
+
+    out = {
+        "refPerson": ref_p["personIndex"],
+        "ragPerson": rag_p["personIndex"],
+        "facingDeltaDeg": round(facing_delta, 2),
+        "swToThRef": round(r_sw_th, 3),
+        "swToThRag": round(g_sw_th, 3),
+        "measuredJoints": len(dists),
+        "meanDistTh": mean_d,
+        "pck015Th": pck,
+        "viewport": {
+            "headClipped": g_top_f < 0.04,
+            "headTopFracRag": round(g_top_f, 3),
+            "scaleRatio": round(g_th_f / max(1e-4, r_th_f), 3),
+            "screenCenterErr": round(math.hypot(ru - gu, rv - gv), 3),
+        },
+        "boneDeltas": bone_deltas,
+        # Reference minus render, per confidently measured joint, in torso heights (each image normalised to its own torso).
+        "jointOffsetsTh": offsets,
+    }
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description="S-013 two-stage pose retargeting")
     parser.add_argument("--from-rtmw3d", type=Path, help="Convert RTMW3D JSON to Canonical Humanoid Pose v1")
@@ -582,81 +728,7 @@ def main():
 
     if args.diff:
         ref_j, ref_i, rag_j, rag_i = args.diff
-        ref_doc = json.loads(Path(ref_j).read_text())
-        rag_doc = json.loads(Path(rag_j).read_text())
-
-        def pick_fg(doc, idx_str):
-            if idx_str != "auto":
-                return doc["people"][int(idx_str)]
-            def score_p(p):
-                k = p["keypoints2d"]
-                sw = math.hypot(k[5][0] - k[6][0], k[5][1] - k[6][1])
-                return (p.get("bodyConf", 0.0) + p.get("faceConf", 0.0)) * max(1.0, sw)
-            return max(doc["people"], key=score_p)
-
-        ref_p = pick_fg(ref_doc, ref_i)
-        rag_p = pick_fg(rag_doc, rag_i)
-        ref_c = rtmw3d_to_canonical(ref_p)
-        rag_c = rtmw3d_to_canonical(rag_p)
-
-        bone_deltas = {}
-        for b in ref_c["bones"]:
-            if b in rag_c["bones"]:
-                bone_deltas[b] = [round(ref_c["bones"][b][i] - rag_c["bones"][b][i], 2) for i in range(3)]
-
-        def norm2(p):
-            k = p["keypoints2d"]
-            cx = 0.5 * (k[5][0] + k[6][0])
-            cy = 0.5 * (k[5][1] + k[6][1])
-            hx = 0.5 * (k[11][0] + k[12][0])
-            hy = 0.5 * (k[11][1] + k[12][1])
-            th = max(1.0, math.hypot(cx - hx, cy - hy))
-            sw = math.hypot(k[5][0] - k[6][0], k[5][1] - k[6][1])
-            return {idx: ((k[idx][0] - cx) / th, (k[idx][1] - cy) / th) for idx in range(17)}, sw / th
-
-        r2, r_sw_th = norm2(ref_p)
-        g2, g_sw_th = norm2(rag_p)
-        dists = []
-        for idx in range(17):
-            thr = 0.35 if idx >= 13 else 0.45
-            if ref_p["scores"][idx] >= thr and rag_p["scores"][idx] >= thr:
-                dists.append(math.hypot(r2[idx][0] - g2[idx][0], r2[idx][1] - g2[idx][1]))
-        mean_d = round(sum(dists) / len(dists), 4) if dists else None
-        pck = round(sum(1 for d in dists if d <= 0.15) / len(dists) * 100.0, 1) if dists else None
-        facing_delta = ((ref_c["facingDeg"] - rag_c["facingDeg"] + 180.0) % 360.0) - 180.0
-
-        def vp_info(doc, p):
-            w = max(1.0, float(doc.get("width", 960)))
-            h = max(1.0, float(doc.get("height", 404)))
-            k = p["keypoints2d"]
-            cx = 0.5 * (k[5][0] + k[6][0])
-            cy = 0.5 * (k[5][1] + k[6][1])
-            hx = 0.5 * (k[11][0] + k[12][0])
-            hy = 0.5 * (k[11][1] + k[12][1])
-            th = max(1.0, math.hypot(cx - hx, cy - hy))
-            top_y = min(k[i][1] for i in range(5))
-            return cx / w, cy / h, th / h, top_y / h
-
-        ru, rv, r_th_f, _ = vp_info(ref_doc, ref_p)
-        gu, gv, g_th_f, g_top_f = vp_info(rag_doc, rag_p)
-
-        out = {
-            "refPerson": ref_p["personIndex"],
-            "ragPerson": rag_p["personIndex"],
-            "facingDeltaDeg": round(facing_delta, 2),
-            "swToThRef": round(r_sw_th, 3),
-            "swToThRag": round(g_sw_th, 3),
-            "measuredJoints": len(dists),
-            "meanDistTh": mean_d,
-            "pck015Th": pck,
-            "viewport": {
-                "headClipped": g_top_f < 0.04,
-                "headTopFracRag": round(g_top_f, 3),
-                "scaleRatio": round(g_th_f / max(1e-4, r_th_f), 3),
-                "screenCenterErr": round(math.hypot(ru - gu, rv - gv), 3),
-            },
-            "boneDeltas": bone_deltas,
-        }
+        out = pose_diff(json.loads(Path(ref_j).read_text()), ref_i, json.loads(Path(rag_j).read_text()), rag_i)
         print(json.dumps(out, indent=2))
         return
 
@@ -715,7 +787,7 @@ def main():
         return
 
     pose_path = args.pose or (root / "docs/spikes/pose.example.json")
-    canonical = json.loads(pose_path.read_text())
+    canonical = validate_canonical(json.loads(pose_path.read_text()))
 
     if args.library and args.asset_id:
         lib = json.loads(args.library.read_text())
@@ -725,13 +797,14 @@ def main():
         reset_to_bind = bool(asset.get("resetToBindPose", False))
         skel = load_glb_skeleton(glb_path, reset_to_bind_pose=reset_to_bind)
         overrides = canonical_to_named_pose(skel, bone_map, canonical)
+        missing = missing_bones(skel, bone_map, canonical)
         if args.verify:
             _, errors = verify_rig(glb_path, bone_map, canonical, reset_to_bind_pose=reset_to_bind)
             max_err = max((e for _, e in errors), default=0.0)
             print(f"=== {args.asset_id} (resetToBindPose={reset_to_bind}, {len(overrides)} bones, max_err={max_err:.4f} deg) ===")
             if max_err > 1.0:
                 sys.exit(1)
-        print(json.dumps({"assetId": args.asset_id, "boneOverrides": overrides}, indent=2))
+        print(json.dumps({"assetId": args.asset_id, "boneOverrides": overrides, "missing": missing}, indent=2))
         return
 
     rigs = [
