@@ -62,6 +62,14 @@ impl CharacterAssemblyDef {
         variants.get_key_value(id).map(|(k, c)| (k.as_str(), c))
     }
 
+    /// Every skin component's file path, for resolving or rewriting.
+    pub fn skin_uris_mut(&mut self) -> impl Iterator<Item = &mut String> {
+        self.slots.values_mut().flat_map(|s| s.variants.values_mut()).filter_map(|c| match c {
+            Component::Skin { source_uri, .. } => Some(source_uri),
+            Component::Node { .. } => None,
+        })
+    }
+
     /// Reject missing provenance, licences outside `allow`, empty slots and bad colours. Applies nothing.
     pub fn validate(&self, allow: &[String]) -> Result<(), ReconcileError> {
         let bad = |m: String| Err(ReconcileError::Invalid(m));

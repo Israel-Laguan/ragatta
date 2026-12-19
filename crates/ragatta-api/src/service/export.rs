@@ -28,6 +28,7 @@ impl Service {
         let result = (|| {
             let mut library = Vec::new();
             let mut unresolved = Vec::new();
+            let mut skins = 0;
             let ids: std::collections::BTreeSet<_> = scene.placements.values().map(|p| p.asset_id.as_str()).collect();
             for placement in scene.placements.values() {
                 for (slot, path) in placement.material_overrides.iter().filter(|(_, value)| !value.starts_with('#')) {
@@ -63,6 +64,24 @@ impl Service {
                             unresolved.extend(issues);
                         }
                         Err(error) => return Err(ApiError::new(500, "io", error)),
+                    }
+                }
+                // T-069: garment files travel with the export, and the assembly points at the copies.
+                if let Some(assembly) = portable.assembly.as_mut() {
+                    for part in assembly.slots.values_mut().flat_map(|slot| slot.variants.values_mut()) {
+                        if let ragatta_core::assembly::Component::Skin { source_uri, .. } = part {
+                            skins += 1;
+                            let garment = AssetDef { source_uri: source_uri.clone(), ..asset.clone() };
+                            match copy_asset(&destination, ids.len() + skins, &garment) {
+                                Ok((uri, issues)) => {
+                                    if let Some(uri) = uri {
+                                        *source_uri = uri;
+                                    }
+                                    unresolved.extend(issues);
+                                }
+                                Err(error) => return Err(ApiError::new(500, "io", error)),
+                            }
+                        }
                     }
                 }
                 library.push(portable);
