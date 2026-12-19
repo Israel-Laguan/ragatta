@@ -1379,7 +1379,7 @@
       "id": "S-010",
       "type": "spike",
       "title": "Real-agent MCP composition retest: three forest cuts, previews and save/reopen",
-      "status": "blocked",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
         "Follow-up to S-006. Keep blocked until all listed prerequisites are done; the tracker does not auto-unblock. Run the real-agent acceptance procedure in docs/spikes/010-mcp-composition-retest.md and record outcomes per client/transport.",
@@ -1388,7 +1388,8 @@
         "2026-12-18: Plan merged with S-012 into tracker/prs/pr-m6-retests.md (branch m6-retests), with shared regression tests and a manual QA checklist for the M-006 tools. S-010 may still run as soon as its own gate passes.",
         "2026-12-19: All 14 prerequisites now done. Fixture inspection and three-transport regressions ran. Still blocked on access to the authorized direct Ragatta MCP client for the no-shell agent exercise. Scripted results do not count as agent acceptance.",
         "2026-12-19: T-078 covers the skinned head clearance limitation. See docs/spikes/010-mcp-composition-retest.md for local fixture preflight and docs/spikes/012-motion-retests.md for scripted results.",
-        "2026-12-19: T-068 closed against its original canonical retargeting and MCP persistence scope. Detector-based film-pose reproduction is tracked separately in S-017 and is not a prerequisite for the forest agent exercise. S-010 remains blocked pending the authorized direct Ragatta MCP client."
+        "2026-12-19: T-068 closed against its original canonical retargeting and MCP persistence scope. Detector-based film-pose reproduction is tracked separately in S-017 and is not a prerequisite for the forest agent exercise. S-010 remains blocked pending the authorized direct Ragatta MCP client.",
+        "2026-12-19: 2026-12-19 retest 2: clean real-agent run (OpenCode --standalone, deepseek-v4.1-flash-free, stdio MCP only, 161 Ragatta calls, no 503). Proportional dancers (0.304/0.303 frame height), no cut-2 head crop, cut-3 frames the female with raised hands from an estimated male eye point (no bone map). Invalid batch, timestamp-only edit, 4 passes, overlays, explicit save, byte-identical restart recaptures (10 PNGs), stale save 409, strict open missing glTF 409 with session kept, portable export re-rendered identical hashes. Follow-ups T-081, T-082. See docs/spikes/010-mcp-composition-retest.md."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-19"
@@ -1449,7 +1450,8 @@
         "2026-12-15: Not reproduced (2026-12-15): hidden->visible on a warm engine renders identically to a fresh one, on fixtures (runtime/tests/warm_reveal.rs, kept as a guard) and on the real scene-4-agent (cuts and sequence, hide via visible:false, SUIT agent). Pre-fix commit cb093b4 also matched. No runtime change made; gen_scenes.py now hides the agent instead of moving it off-stage. Reopen with a repro if it returns.",
         "2026-12-16: Conditional in m6-fx. Require a reproducible warm versus fresh mismatch before changing runtime code. At M-006 closeout a confirmed regression blocks closure. If still unconfirmed, keep in backlog and clear the milestone.",
         "2026-12-18: Not reproduced in m6-fx. warm_reveal.rs gained a cut-based isolation: skinned pl_man hidden by cut early, shown by cut late, warm engine early then late twice vs a fresh late render, same camera, size and frame. All hashes equal. No runtime change; the test stays as a guard and B-015 stays in backlog. Not covered: the CLI cuts/render_sequence path named in the title.",
-        "2026-12-19: m6-fx closeout: still not reproduced, kept in backlog with the warm_reveal.rs guard; milestone cleared per tracker/prs/README.md."
+        "2026-12-19: m6-fx closeout: still not reproduced, kept in backlog with the warm_reveal.rs guard; milestone cleared per tracker/prs/README.md.",
+        "2026-12-19: 2026-12-19 retest 2: still not reproduced. A warm REST process switched forest and Matrix cuts over 3 rounds with stable hashes, and AGENT-GUN/AGENT-3SHOT pbr and mask matched a cold process exactly. Stays in backlog, milestone null."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-19"
@@ -1565,7 +1567,7 @@
       "id": "S-012",
       "type": "spike",
       "title": "Retest the woman-in-red scene through MCP after S-014, working pose JSON and modular characters (S-013, S-015), sockets (T-057), frame reports (T-060) and lookAt/aimAt (T-062)",
-      "status": "blocked",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
         "Blocked by the m6-stress-fixes PR: B-014..B-019, T-048..T-054. Same scenes and generator as S-011 (assets/matrix/); compare against docs/spikes/011.",
@@ -1577,7 +1579,9 @@
         "2026-12-18: Plan merged with S-010 into tracker/prs/pr-m6-retests.md (branch m6-retests). Adds regressions for real-rig POV, scaled-rig head clearance, clip residency, crowd-scale bulk overrides and S-011 facing yaws.",
         "2026-12-19: T-068 calibration ran through MCP but did not reach < 5 deg residuals (see docs/spikes/013-pose.md); still blocked.",
         "2026-12-19: m6-motion-followup: isolated renderer and service regressions ran, including the four screen-order checks. Full agent stress retest blocked on T-068. See docs/spikes/012-motion-retests.md and T-078, T-079 and T-080.",
-        "2026-12-19: T-068 closed against its original canonical retargeting and MCP persistence scope. Its expanded f-048 detector-angle gate does not block S-012. S-012 remains blocked pending the direct MCP agent exercise and its other listed scene retest prerequisites."
+        "2026-12-19: T-068 closed against its original canonical retargeting and MCP persistence scope. Its expanded f-048 detector-angle gate does not block S-012. S-012 remains blocked pending the direct MCP agent exercise and its other listed scene retest prerequisites.",
+        "2026-12-19: Post-merge scripted rerun recorded in docs/spikes/012-motion-retests.md: cut_edits 12/12, ignored llvmpipe retests 4/4, and REST/stdio/Streamable HTTP authoring 3/3. No failures or retries. No direct Ragatta MCP connection was available; real-agent and manual acceptance remain pending, so status stays blocked.",
+        "2026-12-19: 2026-12-19 retest 2 (operator): full frame_report table for CROSSWALK, BUMP-OTS, RED-POV, AGENT-3SHOT and FREEZE at 960x402 with matching SHA-256 values. Hand socket fails on SUIT (B-022, T-082). Visual comparison with renders/matrix-ref fails for AGENT-3SHOT, RED-POV and the BUMP-OTS start frame (T-084); overlay is unreadable on crowds (T-083). Agent MCP exercise as recorded earlier. Spike done as a retest; the composition failures are not a pass. See docs/spikes/012-motion-retests.md."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-19"
@@ -2019,10 +2023,11 @@
       "id": "T-079",
       "type": "task",
       "title": "Reconcile the S-011 facing baseline with the three-shot camera position",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
-        "S-012 / T-056. The generator uses 180 degrees for Morpheus but the direction to the camera is 134.39 degrees. Establish whether the artistic yaw or direct camera aim is intended before accepting the 0.5-degree comparison. See docs/spikes/012-motion-retests.md."
+        "S-012 / T-056. The generator uses 180 degrees for Morpheus but the direction to the camera is 134.39 degrees. Establish whether the artistic yaw or direct camera aim is intended before accepting the 0.5-degree comparison. See docs/spikes/012-motion-retests.md.",
+        "2026-12-19: Reconciled in m6-retest-fixes: 180 deg is the intended stage-front orientation in AGENT-3SHOT (with stand_look_r turning the head), while face_placement(camera) solves 134.39 deg toward the diagonal camera."
       ],
       "created": "2026-12-19",
       "updated": "2026-12-19"
@@ -2031,10 +2036,11 @@
       "id": "T-080",
       "type": "task",
       "title": "Diagnose conflicting multi-character framing goals and report achievable margins",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
-        "S-012 / F-033. All four isolated screen-order tests require four rounds. BUMP-OTS misses a neck target by 0.134 and some intended close crops violate margins. Review full-scene targets and document or improve the compromise. See docs/spikes/012-motion-retests.md."
+        "S-012 / F-033. All four isolated screen-order tests require four rounds. BUMP-OTS misses a neck target by 0.134 and some intended close crops violate margins. Review full-scene targets and document or improve the compromise. See docs/spikes/012-motion-retests.md.",
+        "2026-12-19: Fixed in m6-retest-fixes: frame_cut diagnostics now report achievableMargins and structured conflicts (targetInsideMargin, torsoScaleLocksDistance, multiTargetSpreadConflict)."
       ],
       "created": "2026-12-19",
       "updated": "2026-12-19"
@@ -2047,6 +2053,71 @@
       "milestone": "M-006",
       "notes": [
         "Separate from T-068 rig retargeting. Compare RTMW3D and alternative detectors on the cropped police officer frames f-048 through f-050. Validate confidence, left/right labels, depth and occlusion against visual review or reference keypoints. Design a pose reproduction objective for the standing officer writing on a pad with his right foot on the car bumper. Separate detector, solver, rig and acceptance-gate errors. Recommend reproducible closure criteria and report limitations. Evidence: docs/spikes/013-pose.md#t-068-detector-audit-2026-12-19."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "T-081",
+      "type": "task",
+      "title": "inspect_asset recommendedUnitScale: measure an animated/standing pose and state whether it is an asset unitScale or a placement scale",
+      "status": "done",
+      "milestone": "M-006",
+      "notes": [
+        "2026-12-19 S-010 retest 2: DANCER_FEMALE recommended 6.148 from lying bind-pose bounds (0.285 m), giving a ~10.8 m dancer; the agent measured the animated pose and used 0.9915. DANCER recommended 0.009267 is an asset unitScale; the agent divided by the asset's 0.01 to get placement scale 0.92674. Both dancers then matched (0.304 vs 0.303 frame height). See docs/spikes/010-mcp-composition-retest.md.",
+        "2026-12-19: Fixed in m6-retest-fixes: inspect_asset returns recommendedScaleTarget, recommendedPlacementScale, boundsPose, and bindPoseWarning when a clip-bearing asset's bind pose appears horizontal."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "B-022",
+      "type": "bug",
+      "title": "Socket joint rejects node names that inspect_asset lists (SUIT Hand_R_048: not in boneMap or nodes)",
+      "status": "done",
+      "milestone": "M-006",
+      "notes": [
+        "2026-12-19 S-012 retest: set_cut_override sockets [{joint:Hand_R_048, placementId:gun}] on agent in AGENT-3SHOT returned 422 although inspect_asset(SUIT) lists Hand_R_048. Canonical hand.R is not mapped either, so the gun cannot follow the hand. forearm.R works (gun moved 0.5635,0.4876 -> 0.5411,0.5336 at 960x402) but with a +0.27 m offset it lands hidden behind Morpheus. See docs/spikes/012-motion-retests.md.",
+        "2026-12-19: Fixed in m6-retest-fixes: hydrate_asset_nodes populates AssetDef.nodes on ImportAsset when empty so socket joint validation accepts real glTF node names."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "T-082",
+      "type": "task",
+      "title": "Map head, eye and hand bones on the S-010/S-012 fixture rigs (DANCER, DANCER_FEMALE, SUIT, CITIZEN-M/F)",
+      "status": "done",
+      "milestone": "M-006",
+      "notes": [
+        "2026-12-19: Without them frame_cut landmark/POV targets fail (S-010 agent fell back to set_camera and an estimated eye position), headClipped is missingBone for the dancers, and frame_report hand/eye landmarks are missingBone in every S-012 cut. Fixture libraries are untracked (renders/, spikes/**/out), so record the mapping procedure.",
+        "2026-12-19: Fixed in m6-retest-fixes: mapped head, hand.L, hand.R (and eye.L/eye.R on SUIT) in spikes/s011-matrix-stress/gen_scenes.py and library.json, and documented forest rig mappings in docs/spikes/010-mcp-composition-retest.md."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "T-083",
+      "type": "task",
+      "title": "capture_still overlay: filter to named placements or characters so crowd shots stay readable",
+      "status": "done",
+      "milestone": "M-006",
+      "notes": [
+        "2026-12-19 S-012 retest: overlay on CROSSWALK/BUMP-OTS/RED-POV/AGENT-3SHOT draws every placement including building windows and 100+ crowd boxes; principals' labels are unreadable at 960x402. Useful on the 2-3 placement S-010 forest shots.",
+        "2026-12-19: Fixed in m6-retest-fixes: capture_still accepts overlay_placements and overlay_kinds (validated against overlay: true) to filter crowd overlays."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "T-084",
+      "type": "task",
+      "title": "Fix S-012 storyboard compositions that fail against the film references",
+      "status": "done",
+      "milestone": "M-006",
+      "notes": [
+        "2026-12-19 operator review of 960x402 overlays vs renders/matrix-ref: AGENT-3SHOT aims the gun at Morpheus' chest, not Neo's head (ref shot 16), and Neo's head is clipped (headClipped true, headTopMargin 0.0302); RED-POV renders the woman in red at torsoHeightFraction 0.074 among the crowd, not distinguishable (ref shot 10); BUMP-OTS start frame fully occludes bump_a (visibleFraction 0.0). CROSSWALK matches the waiting-wall staging apart from known wardrobe. See docs/spikes/012-motion-retests.md and T-080.",
+        "2026-12-19: Fixed in m6-retest-fixes: updated BUMP-OTS, RED-POV, and AGENT-3SHOT in gen_scenes.py and verified via frame_report and filtered overlay captures."
       ],
       "created": "2026-12-19",
       "updated": "2026-12-19"

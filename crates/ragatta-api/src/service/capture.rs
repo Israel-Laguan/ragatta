@@ -11,6 +11,12 @@ pub struct CaptureStillReq {
     /// Draw a centre crosshair, thirds grid and each placement's box and ID from the frame report (default false; not for the depth pass).
     #[serde(default)]
     pub overlay: bool,
+    /// Optional placement IDs to include in the overlay (requires overlay: true).
+    #[serde(default)]
+    pub overlay_placements: Option<Vec<String>>,
+    /// Optional asset kinds to include in the overlay, e.g. ["Character"] (requires overlay: true).
+    #[serde(default)]
+    pub overlay_kinds: Option<Vec<String>>,
     #[serde(flatten)]
     pub photo: CapturePhotoReq,
 }
@@ -87,14 +93,22 @@ impl Service {
         let (state, r, selection) = match shot {
             Shot::Photo(r) => (state, r, None),
             Shot::Still(r) => {
+                if (r.overlay_placements.is_some() || r.overlay_kinds.is_some()) && !r.overlay {
+                    return Err(ApiError::bad("overlay_placements and overlay_kinds require overlay: true"));
+                }
+                let overlay_kinds = r
+                    .overlay_kinds
+                    .as_ref()
+                    .map(|kinds| kinds.iter().map(|k| parse_enum::<AssetKind>("overlay_kinds", k)).collect::<Result<Vec<_>, _>>())
+                    .transpose()?;
                 let (at, frame) = r.evaluate(&state)?;
-                (at, r.photo, Some((r.cut_id, frame, r.overlay)))
+                (at, r.photo, Some((r.cut_id, frame, r.overlay, r.overlay_placements, overlay_kinds)))
             }
         };
         let scene = state.active_scene().ok_or_else(|| rejected(ReconcileError::NoActiveScene))?;
         let pass = r.pass.as_deref().map(|p| parse_enum("pass", p)).transpose()?.unwrap_or(state.render_pass);
         let mut warnings = vec![];
-        if let Some((id, frame, _)) = &selection {
+        if let Some((id, frame, ..)) = &selection {
             warnings = dependency_warnings(&state);
             if let Some(cut) = scene.cuts.iter().find(|c| &c.id == id) {
                 warnings.extend(beats::path_warnings(scene, cut, beats::PathScope::Frame(*frame)));
@@ -116,8 +130,12 @@ impl Service {
         };
         // The overlay is drawn from the report of this same evaluated state, observed before the state moves into the capture.
         let overlay = match &selection {
-            Some((.., true)) if pass == RenderPassMode::Depth => return Err(ApiError::bad("overlay is not available for the depth pass")),
-            Some((.., true)) => Some(self.observe_frame(&state, req.width, req.height, false).map_err(&with_warnings)?),
+            Some((_, _, true, _, _)) if pass == RenderPassMode::Depth => return Err(ApiError::bad("overlay is not available for the depth pass")),
+            Some((_, _, true, filter_ids, filter_kinds)) => {
+                let mut placements = self.observe_frame(&state, req.width, req.height, false).map_err(&with_warnings)?;
+                filter_overlay_placements(&mut placements, &state, filter_ids.as_deref(), filter_kinds.as_deref());
+                Some(placements)
+            }
             _ => None,
         };
         let mut result = self.engine.capture(state, req).map_err(|error| with_warnings(error.into()))?;
@@ -134,7 +152,7 @@ impl Service {
                 None
             }
         });
-        if let Some((id, frame, _)) = &selection {
+        if let Some((id, frame, ..)) = &selection {
             metadata["cutId"] = json!(id);
             metadata["frame"] = json!(frame);
         }
@@ -143,6 +161,22 @@ impl Service {
         }
         Ok((metadata, png))
     }
+}
+
+/// Filters frame-report entries for the capture overlay by placement ID and/or asset kind.
+fn filter_overlay_placements(placements: &mut Vec<Value>, state: &AppState, ids: Option<&[String]>, kinds: Option<&[AssetKind]>) {
+    if ids.is_none() && kinds.is_none() {
+        return;
+    }
+    let scene = state.active_scene();
+    placements.retain(|entry| {
+        let Some(id) = entry.get("id").and_then(Value::as_str) else { return false };
+        let id_ok = ids.is_none_or(|wanted| wanted.iter().any(|w| w == id));
+        let kind_ok = kinds.is_none_or(|wanted| {
+            scene.and_then(|s| s.placements.get(id)).and_then(|p| state.library.get(&p.asset_id)).is_some_and(|a| wanted.contains(&a.kind))
+        });
+        id_ok && kind_ok
+    });
 }
 
 /// Draws the framing overlay onto the saved capture and returns the new file's SHA-256.

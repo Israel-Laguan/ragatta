@@ -205,7 +205,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Inspect a library asset by asset_id or a server-local glTF by path. Optional positive target_height_m returns recommendedUnitScale (null for unavailable height) without modifying the asset. Returns selectable nodes, mesh/armature relationships, transformed bounds and per-node groundingBounds, height, clip durations, forward-axis availability and attribution."
+        description = "Inspect a library asset by asset_id or a server-local glTF by path. Optional positive target_height_m returns recommendedUnitScale (for asset unitScale), recommendedScaleTarget, and recommendedPlacementScale (null for unavailable height) without modifying the asset. Returns selectable nodes, mesh/armature relationships, transformed bounds, boundsPose, optional bindPoseWarning, per-node groundingBounds, height, clip durations, forward-axis availability and attribution."
     )]
     async fn inspect_asset(&self, Parameters(r): Parameters<InspectAssetReq>) -> Result<CallToolResult, ErrorData> {
         self.blocking(move |s| s.inspect_asset(r)).await
@@ -351,7 +351,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Solve and save a static camera for one cut anchor (id = cut id, anchor = start (default) | end; frame selects the evaluated state and then needs anchor). targets: [{placement_id, screen_u, screen_v, torso_height_frac?, landmark?}] (normalized, origin top-left; default point is the silhouette centre). margin (default 0.05). pov_placement_id puts the camera at that character's eyes (else head; error if neither) and solves only the aim; otherwise the position is solved and the view direction kept. Lens and roll are kept. Saves the last round's camera even when constraints are unmet; see diagnostics {eyeSource, residuals, marginViolations, headClearance: ok|clipped|unverified (bone-estimated head top)|unavailable, rounds}. Undoable."
+        description = "Solve and save a static camera for one cut anchor (id = cut id, anchor = start (default) | end; frame selects the evaluated state and then needs anchor). targets: [{placement_id, screen_u, screen_v, torso_height_frac?, landmark?}] (normalized, origin top-left; default point is the silhouette centre). margin (default 0.05). pov_placement_id puts the camera at that character's eyes (else head; error if neither) and solves only the aim; otherwise the position is solved and the view direction kept. Lens and roll are kept. Saves the last round's camera even when constraints are unmet; see diagnostics {eyeSource, residuals, marginViolations, achievableMargins, conflicts, headClearance: ok|clipped|unverified (bone-estimated head top)|unavailable, rounds}. Undoable."
     )]
     async fn frame_cut(&self, Parameters(r): Parameters<FrameCutTool>) -> Result<CallToolResult, ErrorData> {
         self.blocking(move |s| s.frame_cut(r.id, r.frame)).await

@@ -265,3 +265,23 @@ fn framed_anchor_and_group_edits_survive_reopen_export_and_stale_save() {
     let bundled = ragatta_core::load_scene_file(std::path::Path::new(export["scene"].as_str().unwrap())).unwrap();
     assert_eq!(bundled.cuts, cuts);
 }
+
+#[test]
+fn t080_diagnostics_report_achievable_margins_and_conflicts() {
+    let (svc, _dir) = service(Fake::default());
+    let actor = json!({"id":"a","assetId":"box","transform":{"pos":[0,0,0],"rot":[0,0,0],"scale":[1,2,1]}});
+    let cam = json!({"pos":[0,1,4],"target":[0,1,0],"focalLengthMm":35});
+    let scene = json!({"schemaVersion":1,"id":"s","name":"s","placements":{"a":actor},"cuts":[{"id":"c","name":"c","order":0,"durationFrames":4,"deterministicSeed":1,"start":{"camera":cam},"end":{"camera":cam}}]});
+    svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
+
+    // Target inside margin (0.02 < 0.1) triggers targetInsideMargin conflict and reports achievableMargins.
+    let res = svc
+        .frame_cut(
+            "c".into(),
+            serde_json::from_value(json!({"anchor":"start","margin":0.1,"targets":[{"placement_id":"a","screen_u":0.02,"screen_v":0.5}]})).unwrap(),
+        )
+        .unwrap();
+    let diag = &res["diagnostics"];
+    assert!(!diag["achievableMargins"].as_array().unwrap().is_empty());
+    assert!(diag["conflicts"].as_array().unwrap().iter().any(|c| c["reason"] == "targetInsideMargin"));
+}

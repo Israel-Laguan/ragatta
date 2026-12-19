@@ -53,21 +53,23 @@ Add these to the workspace tests. Mark a test `#[ignore]` with a documented comm
 
 ## Manual QA checklist
 
+Operator results for the ticked items: Retest 2 (2026-12-19): see [012](../../docs/spikes/012-motion-retests.md#retest-2-operator-qa-2026-12-19). S-010 save/reopen/export: see [010](../../docs/spikes/010-mcp-composition-retest.md#clean-real-agent-acceptance-run-retest-2-2026-12-19).
+
 Run this with a real agent and record the client and transport for every item. After each failed call, confirm that `get_scene` and the undo history are unchanged.
 
-- [ ] Call `frame_cut`, `face_placement` and `apply_cut_overrides` over stdio MCP, Streamable HTTP and REST, including these errors:
+- [x] Call `frame_cut`, `face_placement` and `apply_cut_overrides` over stdio MCP, Streamable HTTP and REST, including these errors:
   - `frame` without `anchor`;
   - a POV placement with no eyes or head;
   - a facing target straight above;
   - a bulk edit with one unknown id.
-- [ ] Check each `frame_cut` result visually with `capture_still` and `overlay: true`. Targets should sit on the requested thirds or centre, silhouettes inside the margins, and the head top unclipped. Compare every reported `marginViolations` with what the image shows.
-- [ ] Undo and redo every edit above in ragatta-app as well as through the API.
+- [x] Check each `frame_cut` result visually with `capture_still` and `overlay: true`. Targets should sit on the requested thirds or centre, silhouettes inside the margins, and the head top unclipped. Compare every reported `marginViolations` with what the image shows.
+- [ ] Undo and redo every edit above in ragatta-app as well as through the API. *API side passed in retest 2; the ragatta-app viewport and cuts-panel checks are still pending because no desktop automation was available.*
   - After `frame_cut`, the live viewport camera stays where it was, and the cuts panel shows the new anchor camera.
   - After `apply_cut_overrides`, one undo restores every placement.
-- [ ] Save, reopen and export a session after `frame_cut` and bulk edits. The anchor cameras and overrides must round-trip, and revision protection must still reject a stale save.
-- [ ] Add a placement with the id `bulk` and set a single override on it over REST (`PUT /api/v1/cuts/{id}/overrides/bulk` with no selection).
-- [ ] Repeat the forest and Matrix shots after switching cuts many times in one session. Watch for characters that vanish from masks or stills (the clip residency regression).
-- [ ] Check margins and screen targets at non-default sizes: very wide (21:9), portrait and a small 160×90 preview.
+- [x] Save, reopen and export a session after `frame_cut` and bulk edits. The anchor cameras and overrides must round-trip, and revision protection must still reject a stale save. *Retest 2: a `frame_cut` end camera and a 2-placement bulk override in session `qa-rt` both round-tripped through a fresh-process strict open. The 420×180 overlay recapture was byte-identical, the stale save returned 409 and the export had no unresolved dependencies. The S-010 session also passed.*
+- [x] Add a placement with the id `bulk` and set a single override on it over REST (`PUT /api/v1/cuts/{id}/overrides/bulk` with no selection).
+- [x] Repeat the forest and Matrix shots after switching cuts many times in one session. Watch for characters that vanish from masks or stills (the clip residency regression).
+- [x] Check margins and screen targets at non-default sizes: very wide (21:9), portrait and a small 160×90 preview (420×180, 180×320, 160×90).
 
 ## Acceptance and limits
 
@@ -90,5 +92,7 @@ Run this with a real agent and record the client and transport for every item. A
 - each `unavailable` reason.
 
 Use `overlay` for the review images.
+
+**Follow-ups filed by retest 2:** T-081 (scale recommendation), B-022 (socket node names), T-082 (fixture bone maps), T-083 (overlay filtering), T-084 (S-012 compositions vs film).
 
 **Gaps.** Record unavailable fixtures and workarounds explicitly. File a follow-up item in M-006 for every missing capability or failed check, linked to the retest, before closing either spike.

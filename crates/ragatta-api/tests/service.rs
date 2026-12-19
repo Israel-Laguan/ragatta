@@ -1430,3 +1430,96 @@ fn override_unsets_validate_the_merged_selection_and_unchanged_edits_keep_histor
     assert_eq!(svc.bus.state(), after_undo, "an unchanged override is not dispatched");
     assert_eq!(svc.redo().unwrap()["changed"], true, "so redo survives");
 }
+
+#[test]
+fn b022_socket_accepts_hydrated_raw_gltf_node_and_rejects_unknown() {
+    let (svc, _dir) = service(Fake::default());
+    let glb = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/test/RiggedFigure.glb");
+    let asset: ragatta_core::AssetDef = serde_json::from_value(json!({
+        "id": "FIG",
+        "kind": "Character",
+        "name": "RiggedFigure",
+        "sourceUri": glb.display().to_string(),
+        "clips": ["clip0"]
+    }))
+    .unwrap();
+    svc.dispatch(Diff::ImportAsset { asset }).unwrap();
+    svc.load_scene(LoadSceneReq { path: None, scene: Some(json!({ "schemaVersion": 1, "id": "b022", "name": "b022", "placements": {}, "cuts": [] })) })
+        .unwrap();
+    svc.add_placement(serde_json::from_value(json!({ "id": "p1", "asset_id": "FIG" })).unwrap()).unwrap();
+    svc.add_placement(serde_json::from_value(json!({ "id": "p2", "asset_id": "FIG" })).unwrap()).unwrap();
+
+    // Real raw glTF node name listed by inspect_asset (hydrated on ImportAsset).
+    svc.update_placement("p1".into(), serde_json::from_value(json!({ "sockets": [{ "joint": "arm_joint_R_2", "placementId": "p2" }] })).unwrap()).unwrap();
+
+    let err = svc
+        .update_placement("p1".into(), serde_json::from_value(json!({ "sockets": [{ "joint": "NONEXISTENT_NODE_999", "placementId": "p2" }] })).unwrap())
+        .unwrap_err();
+    assert_eq!(err.status, 422);
+}
+
+#[test]
+fn t083_capture_still_overlay_filters_require_overlay_and_valid_kinds() {
+    let (svc, _dir) = service(Fake::default());
+    let cam = json!({ "pos": [0, 1, 5], "target": [0, 0, 0], "focalLengthMm": 35 });
+    svc.load_scene(LoadSceneReq {
+        path: None,
+        scene: Some(json!({
+            "schemaVersion": 1, "id": "t083", "name": "t083", "placements": {},
+            "cuts": [{ "id": "C1", "name": "C1", "order": 0, "durationFrames": 10, "deterministicSeed": 1, "start": { "camera": cam }, "end": { "camera": cam } }]
+        })),
+    })
+    .unwrap();
+
+    let no_overlay = serde_json::from_value(json!({
+        "cut_id": "C1",
+        "overlay": false,
+        "overlay_placements": ["p1"]
+    }))
+    .unwrap();
+    assert_eq!(svc.capture_still(no_overlay).unwrap_err().status, 400);
+
+    let bad_kind = serde_json::from_value(json!({
+        "cut_id": "C1",
+        "overlay": true,
+        "overlay_kinds": ["NotAKind"]
+    }))
+    .unwrap();
+    assert_eq!(svc.capture_still(bad_kind).unwrap_err().status, 400);
+
+    let valid = serde_json::from_value(json!({
+        "cut_id": "C1",
+        "overlay": true,
+        "overlay_placements": ["p1"],
+        "overlay_kinds": ["Character"],
+        "out_path": "t083.png"
+    }))
+    .unwrap();
+    // Validation & filtering succeed (Fake capturer does not write a PNG on disk, so draw_overlay returns 500).
+    assert_ne!(svc.capture_still(valid).unwrap_err().status, 400);
+}
+
+#[test]
+fn t081_inspect_asset_reports_scale_target_placement_scale_and_bind_pose() {
+    let (svc, _dir) = service(Fake::default());
+    let glb = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/test/RiggedFigure.glb");
+    let by_path = svc.inspect_asset(InspectAssetReq { target_height_m: Some(1.5), asset_id: None, path: Some(glb.display().to_string()) }).unwrap();
+    assert_eq!(by_path["boundsPose"], "bindPose");
+    assert_eq!(by_path["recommendedScaleTarget"], "assetUnitScale");
+    assert_eq!(by_path["recommendedPlacementScale"], json!(null));
+
+    let mut asset: ragatta_core::AssetDef = serde_json::from_value(json!({
+        "id": "SCALED",
+        "kind": "Character",
+        "name": "Scaled",
+        "sourceUri": glb.display().to_string(),
+        "unitScale": 2.0
+    }))
+    .unwrap();
+    asset.clips = vec!["clip0".into()];
+    svc.dispatch(Diff::ImportAsset { asset }).unwrap();
+    let by_id = svc.inspect_asset(InspectAssetReq { target_height_m: Some(1.5), asset_id: Some("SCALED".into()), path: None }).unwrap();
+    let rec_unit = by_id["recommendedUnitScale"].as_f64().unwrap();
+    let rec_place = by_id["recommendedPlacementScale"].as_f64().unwrap();
+    assert!((rec_place * 2.0 - rec_unit).abs() < 1e-6);
+}
