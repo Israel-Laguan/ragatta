@@ -1,7 +1,8 @@
 //! Applying node selection, pose and materials to glTF placements once their scene has spawned.
 
-use super::util::{SlotValue, accumulated_scale, descendants, euler_deg, hex_color, tag_mesh};
+use super::util::{SlotValue, accumulated_scale, add_variation, descendants, euler_deg, hex_color, resolve_bones, slot_values, tag_mesh};
 use super::*;
+use ragatta_core::AssetDef;
 
 /// A glTF placement whose node-selection / pose / materials still need applying after spawn.
 #[derive(Component, Clone)]
@@ -19,6 +20,99 @@ pub(super) struct PendingGltf {
     pub(super) clip: Option<(Handle<AnimationClip>, f32)>,
     /// The projection has a socket or lookAt/aimAt: a clip is evaluated and frozen before the rig pass reads the joints.
     pub(super) rigged: bool,
+}
+
+/// T-030: glTF textures are kept render-world only (no CPU copy after upload): -300 MB on the classroom, -1.3 GB with a 4k character, same PNG bytes.
+fn gltf_settings(s: &mut bevy::gltf::GltfLoaderSettings) {
+    s.load_materials = RenderAssetUsages::RENDER_WORLD;
+}
+
+/// Spawns a glTF placement's scene root; node selection, pose, clip and materials land in `apply_ready_gltfs` once it loads.
+pub(super) fn spawn(
+    world: &mut World,
+    resident: &mut Resident,
+    scene: &SceneDoc,
+    a: &AssetDef,
+    p: &Placement,
+    (tf, vis, placed): (Transform, Visibility, Placed),
+    mask_c: Option<Color>,
+) -> Result<(), RuntimeError> {
+    let mask = mask_c.is_some();
+    let path = a.source_uri.trim_start_matches('/').to_string();
+    // T-030: glTF textures are kept render-world only (no CPU copy after upload): -300 MB on the classroom, -1.3 GB with a 4k character, same PNG bytes.
+    let handle: Handle<_> = world
+        .resource::<AssetServer>()
+        .load_builder()
+        .with_settings(gltf_settings)
+        // A PathBuf is never parsed for `#label` syntax, so a `#` in the model path stays part of the file name.
+        .load(bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Scene(0).to_string()));
+    let named = p.pose_or_anim.as_ref().and_then(|id| scene.pose(a, id));
+    // A baked clip to show: the placement's own, or a pose's `sourceClip` (T-051): frozen at `sampleTimeSec`, else at the
+    // placement's `animTimeSec`, which `state_at` advances through a cut. The glTF animation index is looked up by name (B-014).
+    let clip_at = match named {
+        Some(np) => np.source_clip.as_ref().map(|c| (c, np.sample_time_sec.or(p.anim_time_sec).unwrap_or(0.0))),
+        None => p.pose_or_anim.as_ref().filter(|id| a.clips.contains(*id)).map(|id| (id, p.anim_time_sec.unwrap_or(0.0))),
+    };
+    let clip = match clip_at {
+        Some((id, seconds)) => {
+            let i = clip::animation_index(&path, id)?;
+            let label = bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Animation(i).to_string());
+            // Resident like the scene: a clip dropped by a render without this placement would reload the whole file,
+            // and the next render would capture before the reloaded meshes reach the GPU (T-060: lost silhouettes).
+            // The key starts with NUL, which no file path contains, so it cannot collide with a scene or texture entry.
+            let server = world.resource::<AssetServer>().clone();
+            let load = || server.load_builder().with_settings(gltf_settings).load::<AnimationClip>(label.clone()).untyped();
+            let h = resident.entry(format!("\0clip\0{label}")).or_insert_with(load);
+            // A failed load is retried, as for textures, so a fixed file is picked up.
+            if matches!(server.load_state(&*h), LoadState::Failed(_)) {
+                *h = load();
+            }
+            Some((h.clone().typed(), seconds))
+        }
+        None => None,
+    };
+    resident.entry(path).or_insert_with(|| handle.clone().untyped());
+    let server = world.resource::<AssetServer>().clone();
+    // Masks are flat colours: skip slot parsing and texture loads.
+    let colors = if mask {
+        BTreeMap::new()
+    } else {
+        slot_values(a.material_slots.iter().chain(p.material_overrides.iter()), |tex| {
+            util::load_texture(&server, resident, tex.to_string(), tex, RenderAssetUsages::RENDER_WORLD)
+        })?
+    };
+    let mut pose = named.map(|np| resolve_bones(&np.bone_overrides, &a.bone_map)).unwrap_or_default();
+    // T-063: seeded offsets add to the pose's own rotation per axis, on top of a clip too (clip time is untouched).
+    add_variation(&mut pose, &scene.pose_variation(p), &a.bone_map);
+    let root_offset = named.map(|np| np.root_offset).unwrap_or_default();
+    let tf = Transform { scale: tf.scale * a.unit_scale, ..tf };
+    let rigged = world.contains_resource::<rig::RigPending>();
+    world.spawn((
+        tf,
+        vis,
+        WorldAssetRoot(handle.clone()),
+        PendingGltf {
+            handle: handle.untyped(),
+            source_node: a.source_node.clone(),
+            pose,
+            root_offset,
+            colors,
+            mask: mask_c,
+            bind_reset: a.reset_to_bind_pose,
+            // Masks are flat colours per placement: tags would only add noise.
+            tags: if mask {
+                vec![]
+            } else {
+                let node = |t: &BoneTag| a.bone_map.get(&t.bone_name).map_or(t.bone_name.clone(), |b| b.node().to_string());
+                a.bone_tags.iter().filter(|t| p.active_tags.contains(&t.id)).map(|t| (t.clone(), node(t))).collect()
+            },
+            clip,
+            rigged,
+        },
+        Placed { landmarks: LANDMARKS.iter().map(|&b| (b, a.bone_map.get(b).map_or(b, |t| t.node()).to_string())).collect(), ..placed },
+        Projected,
+    ));
+    Ok(())
 }
 
 /// Updates the animation system needs to show a freshly sought clip in the joints' transforms.
@@ -41,8 +135,8 @@ pub(super) struct LayerPose {
 /// (so the others still get applied and later calls do not repeat the error); the first such error is returned.
 pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
     let pending: Vec<Entity> = world.query_filtered::<Entity, With<PendingGltf>>().iter(world).collect();
-    let mut all_done = true;
-    let mut first_error = None;
+    // T-066: sprites wait for their texture like glTF placements do.
+    let (mut all_done, mut first_error) = super::sprite::apply_ready(world);
     // Phase 2 of a posed clip: one update has run since `play_clip`, so the joints hold the clip's pose.
     let layered: Vec<Entity> = world.query_filtered::<Entity, With<LayerPose>>().iter(world).collect();
     for root in layered {
@@ -148,20 +242,7 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             let value = slot.and_then(|s| colors.get(&s).cloned());
             if mask.is_some() || value.is_some() {
                 let mut mats = world.resource_mut::<Assets<StandardMaterial>>();
-                let mut m = mats.get(&current).cloned().unwrap_or_default();
-                match (mask, value) {
-                    (Some(c), _) => {
-                        m.base_color = c;
-                        m.base_color_texture = None;
-                        m.unlit = true;
-                    }
-                    (None, Some(SlotValue::Color(c))) => m.base_color = c,
-                    (None, Some(SlotValue::Texture(h))) => {
-                        m.base_color = Color::WHITE;
-                        m.base_color_texture = Some(h);
-                    }
-                    (None, None) => {}
-                }
+                let m = edit_material(mats.get(&current).cloned().unwrap_or_default(), mask, value);
                 let h = mats.add(m);
                 world.entity_mut(e).insert(MeshMaterial3d(h));
             }
@@ -175,6 +256,28 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
         super::rig::apply(world)?;
     }
     Ok(all_done)
+}
+
+/// The edited copy of a slot's material. B-021: a `#` colour replaces the texture (it does not tint it); a texture file is
+/// shown as is on a white base; the mask colour replaces both, unlit.
+fn edit_material(mut m: StandardMaterial, mask: Option<Color>, value: Option<SlotValue>) -> StandardMaterial {
+    match (mask, value) {
+        (Some(c), _) => {
+            m.base_color = c;
+            m.base_color_texture = None;
+            m.unlit = true;
+        }
+        (None, Some(SlotValue::Color(c))) => {
+            m.base_color = c;
+            m.base_color_texture = None;
+        }
+        (None, Some(SlotValue::Texture(h))) => {
+            m.base_color = Color::WHITE;
+            m.base_color_texture = Some(h);
+        }
+        (None, None) => {}
+    }
+    m
 }
 
 /// B-018: a marker child of the tagged joint. Its offset and size are in metres: the joint's accumulated scale is divided out.
@@ -195,4 +298,34 @@ fn spawn_tag(world: &mut World, all: &[Entity], tag: &BoneTag, node_name: &str) 
     let transform = Transform { translation: Vec3::from(tag.offset) * inv, scale: Vec3::from(tag.scale) * inv, ..default() };
     world.spawn((Mesh3d(mesh), MeshMaterial3d(material), transform, ChildOf(joint)));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_colour_replaces_dark_and_light_textures_alike() {
+        let mut images = Assets::<Image>::default();
+        let mut textured = |rgba: [u8; 4]| StandardMaterial {
+            base_color: Color::srgb(0.3, 0.3, 0.3),
+            base_color_texture: Some(images.add(Image::new_fill(
+                bevy::render::render_resource::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+                bevy::render::render_resource::TextureDimension::D2,
+                &rgba,
+                bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+                RenderAssetUsages::default(),
+            ))),
+            ..default()
+        };
+        let (dark, light) = (textured([10, 10, 10, 255]), textured([240, 240, 240, 255]));
+        let red = Color::srgb(1.0, 0.0, 0.0);
+        for m in [dark, light] {
+            let out = edit_material(m, None, Some(SlotValue::Color(red)));
+            assert_eq!((out.base_color, out.base_color_texture), (red, None), "the colour replaces the texture, whatever its brightness");
+        }
+        let tex = textured([0; 4]).base_color_texture.unwrap();
+        let out = edit_material(StandardMaterial::default(), None, Some(SlotValue::Texture(tex.clone())));
+        assert_eq!((out.base_color, out.base_color_texture), (Color::WHITE, Some(tex)));
+    }
 }

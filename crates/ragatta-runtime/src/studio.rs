@@ -9,7 +9,6 @@ use bevy::{
     camera::RenderTarget,
     core_pipeline::tonemapping::Tonemapping,
     gltf::GltfMaterialName,
-    image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor},
     log::LogPlugin,
     prelude::*,
     render::{
@@ -23,7 +22,7 @@ use bevy::{
     world_serialization::WorldAssetRoot,
 };
 use ragatta_capture::frame::{HEAD_TOP, LANDMARKS, PlacementObservation};
-use ragatta_core::{AppState, AssetDef, BoneTag, BoneTarget, Placement, RenderPassMode, SceneDoc, Vec3Arr};
+use ragatta_core::{AppState, BoneTag, BoneTarget, Placement, RenderPassMode, SceneDoc, Vec3Arr};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -34,11 +33,12 @@ mod clip;
 mod gltf_apply;
 mod particles;
 mod rig;
+mod sprite;
 mod util;
 
-use gltf_apply::PendingGltf;
 pub use gltf_apply::apply_ready_gltfs;
-use util::{add_variation, box_color, hex_color, mask_collision, mask_color, mask_rgb, resolve_bones, slot_values};
+pub use sprite::face as face_sprites;
+use util::{box_color, hex_color, mask_collision, mask_color, mask_rgb};
 
 const MAX_LOAD_FRAMES: u32 = 2000;
 // S-004: the first two frames compile pipelines; one settle frame is byte-identical on every cut tested. 0 renders an empty frame.
@@ -49,11 +49,6 @@ const MAX_CAPTURE_FRAMES: u32 = 30;
 // Depth pass: 16-bit grey PNG, value = 1 - distance / DEPTH_FAR_M (near white, far black), linear. Ray distance from the eye, not view-space z.
 // shortcut: fixed 30 m range (~0.5 mm per level); make it per-scene if a scene is larger.
 const DEPTH_FAR_M: f32 = 30.0;
-
-/// T-030: glTF textures are kept render-world only (no CPU copy after upload): -300 MB on the classroom, -1.3 GB with a 4k character, same PNG bytes.
-fn gltf_settings(s: &mut bevy::gltf::GltfLoaderSettings) {
-    s.load_materials = RenderAssetUsages::RENDER_WORLD;
-}
 
 /// Every entity spawned from `AppState`; despawned wholesale on the next capture.
 #[derive(Component)]
@@ -145,12 +140,14 @@ impl Studio {
     }
 
     fn update(&mut self) {
+        let _vulkan = crate::device_use();
         self.apps.update();
         let _ = self.apps.main.world().resource::<RenderDevice>().wgpu_device().poll(PollType::Wait { submission_index: None, timeout: None });
     }
 
     /// Device-local GPU memory in bytes `(used, budget)`; see `gpu_budget`.
     pub fn gpu_memory(&mut self) -> Option<(u64, u64)> {
+        let _vulkan = crate::device_use();
         crate::gpu_budget::read(self.apps.main.world().resource::<RenderDevice>())
     }
 
@@ -296,8 +293,7 @@ impl Studio {
         world.insert_resource(GlobalAmbientLight { color: Color::WHITE, brightness: if mask { 0.0 } else { 400.0 }, ..default() });
 
         let cam = &state.active_camera;
-        let mut tf = Transform::from_translation(Vec3::from(cam.pos)).looking_at(Vec3::from(cam.target), Vec3::Y);
-        tf.rotate_local_z(-cam.roll_deg.to_radians());
+        let tf = Transform::from_translation(Vec3::from(cam.pos)).with_rotation(util::camera_rotation(cam));
         let mut camera = world.spawn((
             Camera3d::default(),
             RenderTarget::from(target.clone()),
@@ -325,12 +321,13 @@ impl Studio {
     fn spawn_placement(
         world: &mut World,
         resident: &mut Resident,
-        scene: &SceneDoc,
-        asset: Option<&AssetDef>,
+        state: &AppState,
         p: &Placement,
         pass: RenderPassMode,
         hidden: bool,
     ) -> Result<(), RuntimeError> {
+        let scene = state.active_scene().ok_or(RuntimeError::NoActiveScene)?;
+        let asset = state.library.get(&p.asset_id);
         let t = &p.transform;
         let rotation = Quat::from_euler(EulerRot::XYZ, t.rot[0], t.rot[1], t.rot[2]);
         // T-049: the asset's pivot point lands on the placement position, turned and scaled with the placement (every asset kind).
@@ -380,102 +377,11 @@ impl Studio {
                     c.spawn((Mesh3d(cube), MeshMaterial3d(box_m), Transform::from_xyz(0.0, 0.5, 0.0)));
                 });
             }
+            Some(a) if a.source_uri == sprite::URI => {
+                sprite::spawn(world, resident, a, p, (tf, vis, placed), mask_c, util::camera_rotation(&state.active_camera))?;
+            }
             Some(a) if !a.source_uri.starts_with("builtin:") => {
-                let path = a.source_uri.trim_start_matches('/').to_string();
-                // T-030: glTF textures are kept render-world only (no CPU copy after upload): -300 MB on the classroom, -1.3 GB with a 4k character, same PNG bytes.
-                let handle: Handle<_> = world
-                    .resource::<AssetServer>()
-                    .load_builder()
-                    .with_settings(gltf_settings)
-                    // A PathBuf is never parsed for `#label` syntax, so a `#` in the model path stays part of the file name.
-                    .load(bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Scene(0).to_string()));
-                let named = p.pose_or_anim.as_ref().and_then(|id| scene.pose(a, id));
-                // A baked clip to show: the placement's own, or a pose's `sourceClip` (T-051): frozen at `sampleTimeSec`, else at the
-                // placement's `animTimeSec`, which `state_at` advances through a cut. The glTF animation index is looked up by name (B-014).
-                let clip_at = match named {
-                    Some(np) => np.source_clip.as_ref().map(|c| (c, np.sample_time_sec.or(p.anim_time_sec).unwrap_or(0.0))),
-                    None => p.pose_or_anim.as_ref().filter(|id| a.clips.contains(*id)).map(|id| (id, p.anim_time_sec.unwrap_or(0.0))),
-                };
-                let clip = match clip_at {
-                    Some((id, seconds)) => {
-                        let i = clip::animation_index(&path, id)?;
-                        let label = bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Animation(i).to_string());
-                        // Resident like the scene: a clip dropped by a render without this placement would reload the whole file,
-                        // and the next render would capture before the reloaded meshes reach the GPU (T-060: lost silhouettes).
-                        // The key starts with NUL, which no file path contains, so it cannot collide with a scene or texture entry.
-                        let server = world.resource::<AssetServer>().clone();
-                        let load = || server.load_builder().with_settings(gltf_settings).load::<AnimationClip>(label.clone()).untyped();
-                        let h = resident.entry(format!("\0clip\0{label}")).or_insert_with(load);
-                        // A failed load is retried, as for textures, so a fixed file is picked up.
-                        if matches!(server.load_state(&*h), LoadState::Failed(_)) {
-                            *h = load();
-                        }
-                        Some((h.clone().typed(), seconds))
-                    }
-                    None => None,
-                };
-                resident.entry(path).or_insert_with(|| handle.clone().untyped());
-                let server = world.resource::<AssetServer>().clone();
-                // Masks are flat colours: skip slot parsing and texture loads.
-                let colors = if mask {
-                    BTreeMap::new()
-                } else {
-                    slot_values(a.material_slots.iter().chain(p.material_overrides.iter()), |tex| {
-                        // A PathBuf is never parsed for `#label` syntax. A failed handle is reloaded so a fixed file is retried.
-                        // T-032: tile (UV > 1 wraps) with linear filtering, like glTF's own default; T-030: no CPU copy after upload.
-                        let load = || {
-                            let sampler = ImageSamplerDescriptor {
-                                address_mode_u: ImageAddressMode::Repeat,
-                                address_mode_v: ImageAddressMode::Repeat,
-                                ..ImageSamplerDescriptor::linear()
-                            };
-                            server
-                                .load_builder()
-                                .with_settings(move |s: &mut ImageLoaderSettings| {
-                                    s.sampler = ImageSampler::Descriptor(sampler.clone());
-                                    s.asset_usage = RenderAssetUsages::RENDER_WORLD;
-                                })
-                                .load::<Image>(std::path::PathBuf::from(tex))
-                                .untyped()
-                        };
-                        let h = resident.entry(tex.to_string()).or_insert_with(load);
-                        if matches!(server.load_state(&*h), LoadState::Failed(_)) {
-                            *h = load();
-                        }
-                        h.clone().typed()
-                    })?
-                };
-                let mut pose = named.map(|np| resolve_bones(&np.bone_overrides, &a.bone_map)).unwrap_or_default();
-                // T-063: seeded offsets add to the pose's own rotation per axis, on top of a clip too (clip time is untouched).
-                add_variation(&mut pose, &scene.pose_variation(p), &a.bone_map);
-                let root_offset = named.map(|np| np.root_offset).unwrap_or_default();
-                let tf = Transform { scale: tf.scale * a.unit_scale, ..tf };
-                let rigged = world.contains_resource::<rig::RigPending>();
-                world.spawn((
-                    tf,
-                    vis,
-                    WorldAssetRoot(handle.clone()),
-                    PendingGltf {
-                        handle: handle.untyped(),
-                        source_node: a.source_node.clone(),
-                        pose,
-                        root_offset,
-                        colors,
-                        mask: mask_c,
-                        bind_reset: a.reset_to_bind_pose,
-                        // Masks are flat colours per placement: tags would only add noise.
-                        tags: if mask {
-                            vec![]
-                        } else {
-                            let node = |t: &BoneTag| a.bone_map.get(&t.bone_name).map_or(t.bone_name.clone(), |b| b.node().to_string());
-                            a.bone_tags.iter().filter(|t| p.active_tags.contains(&t.id)).map(|t| (t.clone(), node(t))).collect()
-                        },
-                        clip,
-                        rigged,
-                    },
-                    Placed { landmarks: LANDMARKS.iter().map(|&b| (b, a.bone_map.get(b).map_or(b, |t| t.node()).to_string())).collect(), ..placed },
-                    Projected,
-                ));
+                gltf_apply::spawn(world, resident, scene, a, p, (tf, vis, placed), mask_c)?;
             }
             _ => {
                 // Unknown asset id: visible placeholder instead of silently dropping it.
@@ -530,7 +436,7 @@ fn spawn_content(
     }
     for ((p, show), need) in all.iter().zip(&shown).zip(&needed) {
         if *need {
-            Studio::spawn_placement(world, resident, scene, state.library.get(&p.asset_id), p, pass, !show)?;
+            Studio::spawn_placement(world, resident, state, p, pass, !show)?;
         }
     }
     if !mask {

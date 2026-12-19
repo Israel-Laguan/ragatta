@@ -14,6 +14,12 @@
     "instancingMode": "InstancedStatic"
   },
   {
+    "id": "FX-SPRITE",
+    "kind": "Prop",
+    "name": "FX sprite (builtin): camera-facing unit quad centred on its pivot, sized by the placement scale; set slot `color` to a PNG (alpha-blended) or #RRGGBB",
+    "sourceUri": "builtin:sprite"
+  },
+  {
     "id": "CHAR-STUDENT-A",
     "kind": "Character",
     "name": "Student A (male rig)",

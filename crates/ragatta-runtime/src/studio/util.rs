@@ -2,9 +2,11 @@
 
 use crate::RuntimeError;
 use crate::blob::sha256_hex;
+use bevy::asset::{LoadState, RenderAssetUsages};
 use bevy::camera::primitives::Aabb;
+use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
-use ragatta_core::{AssetDef, BoneTarget, Placement, Vec3Arr};
+use ragatta_core::{AssetDef, BoneTarget, CameraDef, Placement, Vec3Arr};
 use std::collections::{BTreeMap, HashMap};
 
 /// What a material slot is set to: a `#hex` colour, or a texture file used as base colour.
@@ -19,6 +21,37 @@ pub(super) enum SlotValue {
 pub(super) fn texture_asset_path(value: &str) -> String {
     let abs = std::path::absolute(value).unwrap_or_else(|_| value.into());
     abs.to_string_lossy().trim_start_matches('/').to_string()
+}
+
+/// A texture file kept resident under `key`; a failed handle is reloaded so a fixed file is retried (T-031).
+/// T-032: tile (UV > 1 wraps) with linear filtering, like glTF's own default. `usage`: T-030 keeps slot textures render-world only.
+pub(super) fn load_texture(server: &AssetServer, resident: &mut super::Resident, key: String, path: &str, usage: RenderAssetUsages) -> Handle<Image> {
+    // A PathBuf is never parsed for `#label` syntax.
+    let path = std::path::PathBuf::from(path);
+    let load = || {
+        let sampler =
+            ImageSamplerDescriptor { address_mode_u: ImageAddressMode::Repeat, address_mode_v: ImageAddressMode::Repeat, ..ImageSamplerDescriptor::linear() };
+        server
+            .load_builder()
+            .with_settings(move |s: &mut ImageLoaderSettings| {
+                s.sampler = ImageSampler::Descriptor(sampler.clone());
+                s.asset_usage = usage;
+            })
+            .load::<Image>(path.clone())
+            .untyped()
+    };
+    let h = resident.entry(key).or_insert_with(load);
+    if matches!(server.load_state(&*h), LoadState::Failed(_)) {
+        *h = load();
+    }
+    h.clone().typed()
+}
+
+/// The capture camera's orientation, roll included.
+pub(super) fn camera_rotation(cam: &CameraDef) -> Quat {
+    let mut tf = Transform::from_translation(Vec3::from(cam.pos)).looking_at(Vec3::from(cam.target), Vec3::Y);
+    tf.rotate_local_z(-cam.roll_deg.to_radians());
+    tf.rotation
 }
 
 /// Parses slot -> value strings; later entries win. A `#` value must be a valid colour, anything else is a texture file.

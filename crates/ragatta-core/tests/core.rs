@@ -34,7 +34,7 @@ fn load_scene_sets_active_scene_and_first_cut_camera() {
     let s = loaded();
     assert_eq!(s.active_scene_id.as_deref(), Some("classroom_demo"));
     assert_eq!(s.active_camera.focal_length_mm, 35.0);
-    assert_eq!(s.library.len(), 7); // 3 M1 assets + ENV-BOX + 3 Sketchfab assets
+    assert_eq!(s.library.len(), 8); // 3 M1 assets + ENV-BOX + FX-SPRITE + 3 Sketchfab assets
 }
 
 #[test]

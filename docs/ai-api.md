@@ -47,7 +47,7 @@
 | `export_scene` | `POST /api/v1/scene/export` | Write the active scene, its used library entries, available glTFs and `ATTRIBUTION.md` into a new relative directory under the configured output root. Missing/unsafe model side files and external texture paths from asset material slots or placement overrides are listed as `unresolvedDependencies`; `#` colour values are not dependencies. This is separate from session save and does not change or save the active session. Existing export directories and paths outside the output root are rejected. |
 | `add_placement` | `POST /api/v1/placements` | Instantiate a library asset into the scene (`asset_id`, `transform`, `pose_or_anim`, `material_overrides`, optional `pose_variation`; see [Seeded pose variation](#seeded-pose-variation)). |
 | `snap_to_ground` | `POST /api/v1/placements/:id/snap-to-ground` | Adjust the placement so its lowest transformed glTF bound reaches world y=0. Uses the selected source node, unit scale, pivot, placement rotation/scale and group transform. One undoable transform update; reports an actionable error if bounds are unavailable and a `boundsWarning` when it must use stored node bounds because reinspection failed. |
-| `update_placement` | `PATCH /api/v1/placements/:id` | Move/rotate/scale a placement, change its pose/clip timestamp, toggle visibility, override material slots, or set `pose_variation` (`null` clears it; omitted leaves it unchanged). `sockets`, `look_at` and `aim_at` attach props to joints and aim the head or a limb; see [Sockets and lookAt/aimAt](#sockets-and-lookataimat). All fields in one request apply together or not at all, as one undo step. |
+| `update_placement` | `PATCH /api/v1/placements/:id` | Move/rotate/scale a placement, change its pose/clip timestamp, toggle visibility, override material slots (`#RRGGBB` replaces a slot's texture; see [FX sprites and slot colours](#fx-sprites-and-slot-colours)), or set `pose_variation` (`null` clears it; omitted leaves it unchanged). `sockets`, `look_at` and `aim_at` attach props to joints and aim the head or a limb; see [Sockets and lookAt/aimAt](#sockets-and-lookataimat). All fields in one request apply together or not at all, as one undo step. |
 | `update_placements` | `PATCH /api/v1/placements` | Body `{ "updates": [{ "id": ..., ... }] }` using the same typed fields as `update_placement`. Targets must be unique. The whole request is all or nothing and one undo step; an empty or invalid batch changes nothing. |
 | `remove_placement` | `DELETE /api/v1/placements/:id` | Remove a placement from the scene. |
 | `remove_placements` | `DELETE /api/v1/placements` | Remove several placements (`ids`) at once: all or nothing, one undo step. |
@@ -206,6 +206,23 @@ T-057 and T-062 are set with `update_placement` (base) or `set_cut_override` (on
   - removing a placement that something still references
 - A degenerate target makes `capture_still` and `frame_report` fail with an error naming the placement, without changing the scene. Degenerate means a target at the joint's position, or an axis that cannot be turned.
 - `frame_report` landmarks reflect the solved pose. Verify an attached prop against `landmarks["hand.R"].world`.
+
+### FX sprites and slot colours
+
+T-066 uses the library's `FX-SPRITE` (`builtin:sprite`), a unit quad centred on its pivot that faces the capture camera, roll included. Its placement `rotation` is ignored, and `scale` `[w, h, 1]` is its size in metres. Set the `color` slot to a PNG path for an alpha-blended texture, or to `#RRGGBB` for a flat colour. Mask and depth passes, and therefore `frame_report` and cel outlines, count only texels with alpha >= 0.5. A missing texture fails the capture. The next capture reloads it.
+
+A sprite is an ordinary placement: undo, groups, cut `visible` overrides and sockets apply. Show a muzzle flash in one cut only by hiding it in the base and showing it at that cut's anchor:
+
+```json
+{ "tool": "add_placement", "args": { "id": "fx_1", "asset_id": "FX-SPRITE", "transform": { "pos": [0, 1.2, 0], "scale": [0.4, 0.4, 1] }, "material_overrides": { "color": "fx/muzzle.png" } } }
+{ "tool": "update_placement", "args": { "id": "agent", "sockets": [{ "joint": "hand.R", "placementId": "fx_1", "offsetM": [0, 0.15, 0] }] } }
+{ "tool": "update_placement", "args": { "id": "fx_1", "visible": false } }
+{ "tool": "set_cut_override", "args": { "id": "shot_3", "placement_id": "fx_1", "visible": true } }
+```
+
+A socket places a sprite on the joint, and the camera still sets its orientation. Captures face the capture camera. The live viewport turns sprites to the orbit view every frame.
+
+B-021: a `#RRGGBB` value on a glTF material slot that has a texture **replaces** the texture with that flat colour. It does not tint the texture. A file path sets the texture on a white base. Slots you do not edit keep their original materials.
 
 ## 3. Example AI Photo-Mode Loop (JSON)
 

@@ -1,6 +1,6 @@
 # M6 character implementation
 
-After [#19](https://github.com/Israel-Laguan/ragatta/pull/19) and m6-sockets, before S-012. Estimate 30–45 files and
+After [#19](https://github.com/Israel-Laguan/ragatta/pull/19) and [#20](https://github.com/Israel-Laguan/ragatta/pull/20), m6-sockets, before S-012. Estimate 30–45 files and
 850–1,000 changed lines. Split at the task boundary if needed.
 
 1. T-068 — Convert [canonical VRM 1.0 poses](../../docs/spikes/013-pose.md)

@@ -120,7 +120,8 @@ fn aim(world: &mut World, roots: &HashMap<String, (Entity, Placed)>, root: Entit
 /// Puts the child's root on the joint: offsets in metres along the joint's axes, the child keeping its own scale and pivot.
 fn attach(world: &mut World, root: Entity, placed: &Placed, s: &Socket, child: (Entity, &Placed)) -> Result<(), RuntimeError> {
     let (_, jr, jt) = global(world, joint(world, root, placed, &s.joint)?).to_scale_rotation_translation();
-    let rotation = jr * euler_deg(s.rot_deg);
+    // T-066: the socket places a sprite; the camera still turns it.
+    let rotation = world.get::<super::sprite::Billboard>(child.0).map_or(jr * euler_deg(s.rot_deg), |b| b.0);
     if let Some(mut t) = world.get_mut::<Transform>(child.0) {
         t.rotation = rotation;
         t.translation = jt + jr * Vec3::from(s.offset_m) - rotation * child.1.pivot;
@@ -211,6 +212,20 @@ mod tests {
         assert!((g.translation - Vec3::new(0.6, 1.0, 0.0)).length() < 1e-4, "the gun sits 0.1 m further along the hand: {}", g.translation);
         assert_eq!(g.scale, Vec3::splat(2.0), "the prop keeps its own scale");
         assert_eq!(world.get::<Transform>(root).unwrap().rotation, Quat::from_rotation_y(1.0), "the body is not turned");
+    }
+
+    #[test]
+    fn a_socketed_sprite_follows_the_joint_but_keeps_facing_the_camera() {
+        let mut world = World::new();
+        let p = placement("a", serde_json::json!({ "sockets": [{ "joint": "hand", "placementId": "fx", "rotDeg": [0.0, 90.0, 0.0] }] }));
+        rig(&mut world, Quat::from_rotation_y(1.0), p);
+        let facing = Quat::from_rotation_x(0.3);
+        let fx = world.spawn((Transform::default(), super::super::sprite::Billboard(facing), placed("fx", placement("fx", serde_json::json!({})), &[]))).id();
+        world.flush();
+        apply(&mut world).unwrap();
+        let t = world.get::<Transform>(fx).unwrap();
+        assert!((t.translation - Vec3::new(0.0, 1.5, 0.0)).length() < 1e-4, "on the hand: {}", t.translation);
+        assert_eq!(t.rotation, facing, "the socket's rotation does not turn a sprite");
     }
 
     #[test]

@@ -1437,10 +1437,11 @@
       "milestone": "M-006",
       "notes": [
         "2026-12-15: Not reproduced (2026-12-15): hidden->visible on a warm engine renders identically to a fresh one, on fixtures (runtime/tests/warm_reveal.rs, kept as a guard) and on the real scene-4-agent (cuts and sequence, hide via visible:false, SUIT agent). Pre-fix commit cb093b4 also matched. No runtime change made; gen_scenes.py now hides the agent instead of moving it off-stage. Reopen with a repro if it returns.",
-        "2026-12-16: Conditional in m6-fx. Require a reproducible warm versus fresh mismatch before changing runtime code. At M-006 closeout a confirmed regression blocks closure. If still unconfirmed, keep in backlog and clear the milestone."
+        "2026-12-16: Conditional in m6-fx. Require a reproducible warm versus fresh mismatch before changing runtime code. At M-006 closeout a confirmed regression blocks closure. If still unconfirmed, keep in backlog and clear the milestone.",
+        "2026-12-18: Not reproduced in m6-fx. warm_reveal.rs gained a cut-based isolation: skinned pl_man hidden by cut early, shown by cut late, warm engine early then late twice vs a fresh late render, same camera, size and frame. All hashes equal. No runtime change; the test stays as a guard and B-015 stays in backlog. Not covered: the CLI cuts/render_sequence path named in the title."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-16"
+      "updated": "2026-12-18"
     },
     {
       "id": "T-049",
@@ -1613,12 +1614,13 @@
       "id": "T-057",
       "type": "task",
       "title": "Attach a placement to another placement's bone (socket) so props follow hands",
-      "status": "review",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
         "S-011 gun is a separate box positioned by hand at an estimated hand point; B-018 renders bone-tag markers only, not arbitrary assets.",
         "2026-12-15: S-011 retro: every Agent body rotation or arm tweak detached PROP-GUN in AGENT-3SHOT; bone socket attachment is one of the highest-ROI fixes.",
-        "2026-12-18: Implemented on branch m6-sockets. Placement sockets [{joint, placementId, offsetM, rotDeg}] stored on the parent; cut anchors set ([]) or fall back; references, joints (boneMap/nodes), double parents and cycles rejected in reconcile (crates/ragatta-core/src/rig.rs). Runtime rig pass after pose/variation/clip (crates/ragatta-runtime/src/studio/rig.rs). Evidence: crates/ragatta-runtime/tests/sockets.rs puts a 5 cm prop within 3 px of the evaluated hand.R landmark (the frame_report source) at rest, body rot.y 90, the seated pose, clip0 at 0.3 s and 0.9 s, and under a hidden parent; crates/ragatta-api/tests/rigging.rs covers set/clear/undo/invalid edits."
+        "2026-12-18: Implemented on branch m6-sockets. Placement sockets [{joint, placementId, offsetM, rotDeg}] stored on the parent; cut anchors set ([]) or fall back; references, joints (boneMap/nodes), double parents and cycles rejected in reconcile (crates/ragatta-core/src/rig.rs). Runtime rig pass after pose/variation/clip (crates/ragatta-runtime/src/studio/rig.rs). Evidence: crates/ragatta-runtime/tests/sockets.rs puts a 5 cm prop within 3 px of the evaluated hand.R landmark (the frame_report source) at rest, body rot.y 90, the seated pose, clip0 at 0.3 s and 0.9 s, and under a hidden parent; crates/ragatta-api/tests/rigging.rs covers set/clear/undo/invalid edits.",
+        "2026-12-18: Delivered and merged in PR #20 on 2026-12-18 (merge commit 3ba6a08ffb085b2fd54cf69f1097e3fb22832f4a). Final PR size: 24 files, 1,358 changed lines (+1,276 / -82); the owner's merge of PR #20 is recorded as acceptance of the over-cap size (waiver documented retrospectively). Renderer fixes merged with it: a clip loaded for the first time could respawn the glTF scene under its root after play_clip, so the layered placement is re-queued; render engines now serialise Vulkan device setup and teardown (builtin_box segfault on CI llvmpipe, also seen on main)."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-18"
@@ -1661,10 +1663,11 @@
       "status": "backlog",
       "milestone": "M-006",
       "notes": [
-        "S-011: Morpheus's brown clothing came out purple on the citizen's textured slot; red only worked because that texture is light."
+        "S-011: Morpheus's brown clothing came out purple on the citizen's textured slot; red only worked because that texture is light.",
+        "2026-12-18: Fixed on m6-fx: a #RRGGBB slot value now replaces the texture (base_color_texture cleared) instead of multiplying it. Unedited slots keep their original handles. Tests: gltf_apply unit test (dark and light textures, same flat result) and runtime tests/slot_color.rs (CesiumMan #808080: body channel spread <= 20 vs 78 with the old multiply)."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-18"
     },
     {
       "id": "T-060",
@@ -1716,11 +1719,12 @@
       "id": "T-062",
       "type": "task",
       "title": "Semantic lookAt (head/neck) and aimAt (limb) pose targets in world space, eliminating rig-local Euler guesswork",
-      "status": "review",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
         "S-011 retro: aiming Agent's right arm at Neo and turning the woman in red's head to Neo's POV took ~10+ render iterations due to rig-specific Euler axes/signs. World-space lookAt/aimAt targeting a point or placement:bone solves direction cleanly.",
-        "2026-12-18: Implemented on branch m6-sockets. lookAt {target: point | placement:bone, joints, weight} and aimAt {joint, target, axis} solved in world space after the pose, clip and variation; body transform untouched; degenerate targets fail capture/frame_report naming the placement. Evidence: crates/ragatta-runtime/tests/sockets.rs checks the neck lookAt head landmark against the expected rotation, and that body landmarks stay unchanged, for a point target and for man:head at two clip times; it checks aimAt alignment (cos > 0.999) for point and moving-bone targets, plus the degenerate error."
+        "2026-12-18: Implemented on branch m6-sockets. lookAt {target: point | placement:bone, joints, weight} and aimAt {joint, target, axis} solved in world space after the pose, clip and variation; body transform untouched; degenerate targets fail capture/frame_report naming the placement. Evidence: crates/ragatta-runtime/tests/sockets.rs checks the neck lookAt head landmark against the expected rotation, and that body landmarks stay unchanged, for a point target and for man:head at two clip times; it checks aimAt alignment (cos > 0.999) for point and moving-bone targets, plus the degenerate error.",
+        "2026-12-18: Delivered and merged in PR #20 on 2026-12-18 (merge commit 3ba6a08ffb085b2fd54cf69f1097e3fb22832f4a). Final PR size: 24 files, 1,358 changed lines (+1,276 / -82); the owner's merge of PR #20 is recorded as acceptance of the over-cap size (waiver documented retrospectively). Review fixes: lookAt starts from the evaluated head (rest gaze captured before poses and clips) and re-solves from the moved head; turns are solved in parent space for non-uniform scale."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-18"
@@ -1806,10 +1810,13 @@
       "status": "backlog",
       "milestone": "M-006",
       "notes": [
-        "Theater language: allow textured alpha-blended 2D billboard quads (explosions, muzzle flashes, smoke, impact cards) to be placed in world space, toggled per cut, or attached to bone sockets (T-057) for photo/cut composition."
+        "Theater language: allow textured alpha-blended 2D billboard quads (explosions, muzzle flashes, smoke, impact cards) to be placed in world space, toggled per cut, or attached to bone sockets (T-057) for photo/cut composition.",
+        "2026-12-18: Implemented on m6-fx as a builtin:sprite placement (library FX-SPRITE), not a beat. Unit XY quad centred on its pivot, scale = size in metres, color slot = PNG (unlit, double-sided, alpha-blended) or #hex. Faces the capture camera from state.active_camera, roll included; the placement rotation is ignored; a socket sets position only (rig::attach keeps the Billboard rotation). Mask/depth use a white alpha matte with Mask(0.5), so transparent texels neither count nor occlude, and cel follows. Texture: resident under its own key with a CPU copy; capture waits for it; a failed load errors and is reloaded next capture. Tests: runtime tests/sprites.rs (facing under turn+roll, alpha in pbr/depth/cel, mask px ratio, per-cut visible, retry, socket follow via clip). Limit: the live viewport faces active_camera, not the orbit view; the matte is rebuilt per mask render.",
+        "2026-12-18: Follow-up on m6-fx: the live viewport now turns sprites to the orbit view each frame (live::face_sprites, about the pivot point). Alpha mattes are cached per source texture (Mattes resource). The glTF spawn arm moved to gltf_apply::spawn, so studio.rs is 474 lines. Eyeballed pbr, depth and cel renders. Seen in cel: a colour with luma ~0.30 speckles between the two tones (render dither crosses SHADE_THRESHOLD). This predates the sprite and affects any surface.",
+        "2026-12-18: The cel speckle near SHADE_THRESHOLD is split out to S-016."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-15"
+      "updated": "2026-12-18"
     },
     {
       "id": "T-067",
@@ -1866,6 +1873,18 @@
       ],
       "created": "2026-12-17",
       "updated": "2026-12-17"
+    },
+    {
+      "id": "S-016",
+      "type": "spike",
+      "title": "Stable cel two-tone shading: stop render dither speckling surfaces near SHADE_THRESHOLD",
+      "status": "backlog",
+      "milestone": "M-006",
+      "notes": [
+        "Found 2026-12-18 while viewing T-066 sprite renders (m6-fx). Cel (studio/cel.rs::compose) picks the shade tone per pixel by sRGB luma < SHADE_THRESHOLD (0.30). A flat red sprite at (202,44,34) has luma ~0.30, and PBR render dither moves pixels by +/-1, so the disc speckled about 70/30 between the two tones. Any surface whose lit colour lands near 0.30 does the same (skin, dark clothes, dim light), so this predates the sprite. Questions: (1) Where does the +/-1 noise come from: Bevy deband dither in tonemapping, lighting or texture filtering? Measure each with it disabled. (2) Options to compare on the fixture and classroom scenes: a) disable deband dither for the cel pbr input only; b) hysteresis or dead-band around the threshold (e.g. one tone per mask region when its luma spread straddles the band); c) decide the tone per placement/material region from the mask pass (median luma) instead of per pixel; d) smooth luma (small blur) before thresholding. (3) Cost: every existing cel hash changes, so list the tests and goldens to rebaseline. Done when: a recommendation with before/after crops of a flat colour at luma 0.29-0.31 and of a lit character, proof that cel output stays deterministic (same hash twice, warm vs fresh), and follow-up task(s) filed. Repro: tests/sprites.rs scene, CelOutline pass, sprite colour #CA2C22."
+      ],
+      "created": "2026-12-18",
+      "updated": "2026-12-18"
     }
   ]
 }

@@ -14,7 +14,7 @@ pub use bevy;
 /// F-012: the capture engine's `AppState` projection for a caller-owned Bevy world (ragatta-app's live viewport).
 /// The caller's app needs `AssetPlugin { file_path: "/" }`: library source paths are absolute.
 pub mod live {
-    pub use crate::studio::{Resident, apply_ready_gltfs, project};
+    pub use crate::studio::{Resident, apply_ready_gltfs, face_sprites, project};
 }
 // The contract lives in the Bevy-free `ragatta-capture`; re-exported so existing paths keep working.
 pub use ragatta_capture::{CaptureRequest, CaptureResult, Capturer, RuntimeError, blob};
@@ -25,12 +25,20 @@ enum Job {
     Observe(AppState, u32, u32, Reply<Vec<PlacementObservation>>),
 }
 
-/// Serialises Vulkan device creation and teardown across the engines of one process. Mesa's software driver (CI's
-/// llvmpipe) has segfaulted when several engines start or stop at once, as parallel tests do; rendering stays concurrent.
-fn device_lifecycle() -> std::sync::MutexGuard<'static, ()> {
-    static LOCK: Mutex<()> = Mutex::new(());
-    // Init panics are caught before the guard drops, so a poisoned lock only means an earlier engine failed to start.
-    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+/// Vulkan loader access shared by the engines of one process. Creating an engine enumerates physical devices, and the
+/// loader then `dlclose`s the drivers it probed; a frame of another engine running at that moment segfaulted inside the loader
+/// (reproduced with Mesa 26.2.4 lavapipe, CI's llvmpipe). Frames share the lock, so engines still render in parallel; device
+/// creation and teardown take it alone and wait for in-flight frames.
+static VULKAN: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+/// Held while an engine creates or destroys its device. Init panics are caught first, so poison only means one failed earlier.
+fn device_lifecycle() -> std::sync::RwLockWriteGuard<'static, ()> {
+    VULKAN.write().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Held for each frame and device query.
+pub(crate) fn device_use() -> std::sync::RwLockReadGuard<'static, ()> {
+    VULKAN.read().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Owns the headless Bevy app on its own OS thread; captures are serialized through a channel.
