@@ -21,14 +21,11 @@ class McpError(RuntimeError):
 
 
 def find_server():
-    """`RAGATTA_API`, else a built binary in target/ (release first), else None."""
+    """`RAGATTA_API`, else the most recently built binary in target/ (a stale release build must not win), else None."""
     if os.environ.get("RAGATTA_API"):
         return Path(os.environ["RAGATTA_API"])
-    for profile in ("release", "debug"):
-        exe = ROOT / "target" / profile / "ragatta-api"
-        if exe.exists():
-            return exe
-    return None
+    built = [exe for exe in (ROOT / "target" / p / "ragatta-api" for p in ("release", "debug")) if exe.exists()]
+    return max(built, key=lambda exe: exe.stat().st_mtime, default=None)
 
 
 class McpClient:

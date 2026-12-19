@@ -70,6 +70,7 @@ Unresolved:
 
 - **RiggedFigure is not measurable.** RTMW3D finds no confident body joints on the untextured block figure, places a face on its chest, and its joint count changes between identical renders.
 - **CesiumMan stalls above the 5° target.** On `shot-10` the worst bone stays at 7.4° (left forearm) while measured joints drop from 8 to 4 as the arms move. On `f-048`, a crouching reference, facing oscillates by ±12° and the limb residuals stay at 23–42°.
+- **The metrics overstate the match.** A human review (2026-12-19) of the `TEST-CESIUMMAN` × `shot-10` review strips found no visible match. The rendered figure is much smaller than the reference and the torso and limbs are posed differently. Its 100% PCK rests on only 6 measured joints, so PCK on a few joints is not acceptance evidence.
 
 **T-068 stays open and S-012 stays blocked** until a rig the detector can read, or a detector-independent check, demonstrates residuals under 5°. Candidates are textured humanoid rigs or a render-side FK comparison. The HERO-TPOSE figures (90% and 75% PCK) remain reference benchmarks only.
 
