@@ -86,7 +86,7 @@ fn highlight_selection(
     panels: Res<Panels>,
     roots: Query<(Entity, &Placed)>,
     children: Query<&Children>,
-    meshes: Query<(&Aabb, &GlobalTransform)>,
+    meshes: Query<(&Aabb, &GlobalTransform, &InheritedVisibility)>,
     mut gizmos: Gizmos,
 ) {
     for sel in &panels.scene.selection {
@@ -95,7 +95,9 @@ fn highlight_selection(
         let (lo, hi) = std::iter::once(root)
             .chain(children.iter_descendants(root))
             .filter_map(|e| meshes.get(e).ok())
-            .map(|(a, gt)| world_bounds(a, gt))
+            // sourceNode assets hide their sibling objects under the same root: skip what is not shown.
+            .filter(|(_, _, vis)| vis.get())
+            .map(|(a, gt, _)| world_bounds(a, gt))
             .fold((Vec3::MAX, Vec3::MIN), |(lo, hi), (l, h)| (lo.min(l), hi.max(h)));
         if lo.cmple(hi).all() {
             gizmos.cube(Transform::from_translation((lo + hi) / 2.0).with_scale(hi - lo), Color::srgb(1.0, 0.6, 0.1));

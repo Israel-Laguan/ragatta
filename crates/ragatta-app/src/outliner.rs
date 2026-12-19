@@ -243,6 +243,8 @@ impl ScenePanel {
 
     /// Clones the selected placements as one batch (one undo step) and selects the copies. Shared by the Clone button and Ctrl+D.
     pub fn clone_selected(&mut self, live: &mut LiveScene) {
+        // A scene change (e.g. Undo of an Open) in the same frame as Ctrl+D must not clone through the old scene's selection.
+        self.prune_selection(live);
         let Some(scene) = live.state.active_scene().cloned() else { return };
         let chosen: Vec<&Placement> = placements_of(&scene, &self.selection).collect();
         if chosen.is_empty() || live.loading {

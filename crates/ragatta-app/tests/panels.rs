@@ -99,6 +99,19 @@ fn ctrl_d_clones_the_selection_as_one_undo_step() {
 }
 
 #[test]
+fn ctrl_d_after_a_scene_swap_in_the_same_frame_clones_nothing() {
+    let mut h = outliner_with_shortcuts();
+    h.get_by_label_contains("pl_subject_desk_top").click();
+    h.run();
+    let scene = load_scene_file(&root().join("docs/schemas/scene-manifest.example.json")).unwrap();
+    let (panel, live) = h.state_mut();
+    live.dispatch(Diff::LoadScene { scene }).unwrap();
+    live.loading = false;
+    panel.clone_selected(live); // the shortcut runs before the outliner has pruned the old selection
+    assert_eq!(live.state.active_scene().unwrap().placements.len(), 15);
+}
+
+#[test]
 fn ctrl_d_does_nothing_while_loading_or_without_a_selection() {
     let mut h = outliner_with_shortcuts();
     h.key_combination_modifiers(egui::Modifiers::COMMAND, &[egui::Key::D]);
