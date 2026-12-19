@@ -2,7 +2,7 @@
 
 Merges the former m6-forest-retest (S-010) and m6-stress-retest (S-012) plans. Both retests share one regression and manual QA pass over the M-006 tools.
 
-**Prerequisites.** Planned after [#18](https://github.com/Israel-Laguan/ragatta/pull/18), m6-assets, [#14](https://github.com/Israel-Laguan/ragatta/pull/14), m6-cuts, m6-preview, m6-characters and [#20](https://github.com/Israel-Laguan/ragatta/pull/20), m6-sockets.
+**Prerequisites.** Planned after [#18](https://github.com/Israel-Laguan/ragatta/pull/18), m6-assets, [#14](https://github.com/Israel-Laguan/ragatta/pull/14), m6-cuts, m6-preview, m6-characters, m6-motion (T-068) and [#20](https://github.com/Israel-Laguan/ragatta/pull/20), m6-sockets.
 
 **Estimate.** 16–28 files and 600–950 changed lines, including regression tests, docs and tracker updates. **Bundle if below 25 files**, with the next compatible planned item in dependency order. See [sizing and completion rules](README.md#sizing-and-completion).
 

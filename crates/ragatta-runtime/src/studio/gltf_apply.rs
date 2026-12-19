@@ -20,6 +20,8 @@ pub(super) struct PendingGltf {
     pub(super) clip: Option<(Handle<AnimationClip>, f32)>,
     /// The projection has a socket or lookAt/aimAt: a clip is evaluated and frozen before the rig pass reads the joints.
     pub(super) rigged: bool,
+    /// What the placement wears (T-069).
+    pub(super) assembly: super::assembly::Plan,
 }
 
 /// T-030: glTF textures are kept render-world only (no CPU copy after upload): -300 MB on the classroom, -1.3 GB with a 4k character, same PNG bytes.
@@ -77,7 +79,7 @@ pub(super) fn spawn(
     let colors = if mask {
         BTreeMap::new()
     } else {
-        slot_values(a.material_slots.iter().chain(p.material_overrides.iter()), |tex| {
+        slot_values(super::assembly::materials(a, scene.assembly(a), p), |tex| {
             util::load_texture(&server, resident, tex.to_string(), tex, RenderAssetUsages::RENDER_WORLD)
         })?
     };
@@ -87,6 +89,15 @@ pub(super) fn spawn(
     let root_offset = named.map(|np| np.root_offset).unwrap_or_default();
     let tf = Transform { scale: tf.scale * a.unit_scale, ..tf };
     let rigged = world.contains_resource::<rig::RigPending>();
+    let assembly = super::assembly::plan(scene.assembly(a), p, |uri| {
+        let path = uri.trim_start_matches('/').to_string();
+        let handle: Handle<WorldAsset> = world
+            .resource::<AssetServer>()
+            .load_builder()
+            .with_settings(gltf_settings)
+            .load(bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Scene(0).to_string()));
+        resident.entry(path).or_insert_with(|| handle.clone().untyped()).clone()
+    });
     world.spawn((
         tf,
         vis,
@@ -108,6 +119,7 @@ pub(super) fn spawn(
             },
             clip,
             rigged,
+            assembly,
         },
         Placed { landmarks: LANDMARKS.iter().map(|&b| (b, a.bone_map.get(b).map_or(b, |t| t.node()).to_string())).collect(), ..placed },
         Projected,
@@ -137,6 +149,10 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
     let pending: Vec<Entity> = world.query_filtered::<Entity, With<PendingGltf>>().iter(world).collect();
     // T-066: sprites wait for their texture like glTF placements do.
     let (mut all_done, mut first_error) = super::sprite::apply_ready(world);
+    // T-069: garments spawned by an earlier call are rebound once their scene has spawned.
+    let (garments_waiting, garment_error) = super::assembly::apply_garments(world);
+    all_done &= !garments_waiting;
+    first_error = first_error.or(garment_error);
     // Phase 2 of a posed clip: one update has run since `play_clip`, so the joints hold the clip's pose.
     let layered: Vec<Entity> = world.query_filtered::<Entity, With<LayerPose>>().iter(world).collect();
     for root in layered {
@@ -167,7 +183,8 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
         let p = world.get::<PendingGltf>(root).expect("queried");
         let server = world.resource::<AssetServer>();
         let textures = p.colors.values().filter_map(|v| if let SlotValue::Texture(h) = v { Some(h.id().untyped()) } else { None });
-        let deps: Vec<_> = std::iter::once(p.handle.id()).chain(textures).chain(p.clip.as_ref().map(|(c, _)| c.id().untyped())).collect();
+        let skins = p.assembly.skins.iter().map(|(_, h)| h.id());
+        let deps: Vec<_> = std::iter::once(p.handle.id()).chain(textures).chain(p.clip.as_ref().map(|(c, _)| c.id().untyped())).chain(skins).collect();
         let failed = deps.iter().find_map(|&id| if let Some(LoadState::Failed(err)) = server.get_load_state(id) { Some(err.to_string()) } else { None });
         if let Some(err) = failed {
             world.entity_mut(root).remove::<PendingGltf>();
@@ -193,7 +210,7 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
         let pending = world.entity_mut(root).take::<PendingGltf>().expect("queried");
         // A retry must not add the root offset twice to a root that survives the respawn.
         let retry = Box::new(PendingGltf { root_offset: if node == root { [0.0; 3] } else { pending.root_offset }, ..pending.clone() });
-        let PendingGltf { pose, root_offset, colors, mask, source_node, bind_reset, tags, clip, rigged, .. } = pending;
+        let PendingGltf { pose, root_offset, colors, mask, source_node, bind_reset, tags, clip, rigged, assembly, .. } = pending;
         // Reset first: it rewrites every joint Transform, which would undo the node placement and root offset below if one is a joint.
         if bind_reset {
             super::bind::reset_to_bind_pose(world, &all);
@@ -236,16 +253,12 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             if let (Some(r), Some(mut t)) = (joint.filter(|_| !layer), world.get_mut::<Transform>(e)) {
                 t.rotation *= euler_deg(r);
             }
-            let slot = world.get::<GltfMaterialName>(e).map(|m| m.0.clone());
-            let current = world.get::<MeshMaterial3d<StandardMaterial>>(e).map(|m| m.0.clone());
-            let Some(current) = current else { continue };
-            let value = slot.and_then(|s| colors.get(&s).cloned());
-            if mask.is_some() || value.is_some() {
-                let mut mats = world.resource_mut::<Assets<StandardMaterial>>();
-                let m = edit_material(mats.get(&current).cloned().unwrap_or_default(), mask, value);
-                let h = mats.add(m);
-                world.entity_mut(e).insert(MeshMaterial3d(h));
-            }
+        }
+        restyle(world, &all, &colors, mask);
+        super::assembly::toggle_nodes(world, &all, &assembly);
+        if !assembly.skins.is_empty() {
+            all_done = false;
+            super::assembly::spawn_garments(world, root, &assembly, &colors, mask);
         }
     }
     if let Some(e) = first_error {
@@ -256,6 +269,21 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
         super::rig::apply(world)?;
     }
     Ok(all_done)
+}
+
+/// Apply slot colours/textures and the mask colour to the materials of `entities`.
+pub(super) fn restyle(world: &mut World, entities: &[Entity], colors: &BTreeMap<String, SlotValue>, mask: Option<Color>) {
+    for &e in entities {
+        let slot = world.get::<GltfMaterialName>(e).map(|m| m.0.clone());
+        let Some(current) = world.get::<MeshMaterial3d<StandardMaterial>>(e).map(|m| m.0.clone()) else { continue };
+        let value = slot.and_then(|s| colors.get(&s).cloned());
+        if mask.is_some() || value.is_some() {
+            let mut mats = world.resource_mut::<Assets<StandardMaterial>>();
+            let m = edit_material(mats.get(&current).cloned().unwrap_or_default(), mask, value);
+            let h = mats.add(m);
+            world.entity_mut(e).insert(MeshMaterial3d(h));
+        }
+    }
 }
 
 /// The edited copy of a slot's material. B-021: a `#` colour replaces the texture (it does not tint it); a texture file is

@@ -1434,14 +1434,15 @@
       "type": "bug",
       "title": "Skinned placement hidden in an earlier cut renders in bind pose when shown in a later cut (warm renderer: cuts command)",
       "status": "backlog",
-      "milestone": "M-006",
+      "milestone": null,
       "notes": [
         "2026-12-15: Not reproduced (2026-12-15): hidden->visible on a warm engine renders identically to a fresh one, on fixtures (runtime/tests/warm_reveal.rs, kept as a guard) and on the real scene-4-agent (cuts and sequence, hide via visible:false, SUIT agent). Pre-fix commit cb093b4 also matched. No runtime change made; gen_scenes.py now hides the agent instead of moving it off-stage. Reopen with a repro if it returns.",
         "2026-12-16: Conditional in m6-fx. Require a reproducible warm versus fresh mismatch before changing runtime code. At M-006 closeout a confirmed regression blocks closure. If still unconfirmed, keep in backlog and clear the milestone.",
-        "2026-12-18: Not reproduced in m6-fx. warm_reveal.rs gained a cut-based isolation: skinned pl_man hidden by cut early, shown by cut late, warm engine early then late twice vs a fresh late render, same camera, size and frame. All hashes equal. No runtime change; the test stays as a guard and B-015 stays in backlog. Not covered: the CLI cuts/render_sequence path named in the title."
+        "2026-12-18: Not reproduced in m6-fx. warm_reveal.rs gained a cut-based isolation: skinned pl_man hidden by cut early, shown by cut late, warm engine early then late twice vs a fresh late render, same camera, size and frame. All hashes equal. No runtime change; the test stays as a guard and B-015 stays in backlog. Not covered: the CLI cuts/render_sequence path named in the title.",
+        "2026-12-19: m6-fx closeout: still not reproduced, kept in backlog with the warm_reveal.rs guard; milestone cleared per tracker/prs/README.md."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-18"
+      "updated": "2026-12-19"
     },
     {
       "id": "T-049",
@@ -1660,14 +1661,15 @@
       "id": "B-021",
       "type": "bug",
       "title": "materialOverrides colour multiplies a textured slot instead of replacing it (brown renders purple)",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
         "S-011: Morpheus's brown clothing came out purple on the citizen's textured slot; red only worked because that texture is light.",
-        "2026-12-18: Fixed on m6-fx: a #RRGGBB slot value now replaces the texture (base_color_texture cleared) instead of multiplying it. Unedited slots keep their original handles. Tests: gltf_apply unit test (dark and light textures, same flat result) and runtime tests/slot_color.rs (CesiumMan #808080: body channel spread <= 20 vs 78 with the old multiply)."
+        "2026-12-18: Fixed on m6-fx: a #RRGGBB slot value now replaces the texture (base_color_texture cleared) instead of multiplying it. Unedited slots keep their original handles. Tests: gltf_apply unit test (dark and light textures, same flat result) and runtime tests/slot_color.rs (CesiumMan #808080: body channel spread <= 20 vs 78 with the old multiply).",
+        "2026-12-19: Merged in PR #21 (m6-fx): a #RRGGBB value on a textured slot replaces the texture."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-18"
+      "updated": "2026-12-19"
     },
     {
       "id": "T-060",
@@ -1807,16 +1809,17 @@
       "id": "T-066",
       "type": "task",
       "title": "Textured 2D FX sprites / camera-facing billboards (explosions, muzzle flashes, smoke) as placements or cut overrides",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
         "Theater language: allow textured alpha-blended 2D billboard quads (explosions, muzzle flashes, smoke, impact cards) to be placed in world space, toggled per cut, or attached to bone sockets (T-057) for photo/cut composition.",
         "2026-12-18: Implemented on m6-fx as a builtin:sprite placement (library FX-SPRITE), not a beat. Unit XY quad centred on its pivot, scale = size in metres, color slot = PNG (unlit, double-sided, alpha-blended) or #hex. Faces the capture camera from state.active_camera, roll included; the placement rotation is ignored; a socket sets position only (rig::attach keeps the Billboard rotation). Mask/depth use a white alpha matte with Mask(0.5), so transparent texels neither count nor occlude, and cel follows. Texture: resident under its own key with a CPU copy; capture waits for it; a failed load errors and is reloaded next capture. Tests: runtime tests/sprites.rs (facing under turn+roll, alpha in pbr/depth/cel, mask px ratio, per-cut visible, retry, socket follow via clip). Limit: the live viewport faces active_camera, not the orbit view; the matte is rebuilt per mask render.",
         "2026-12-18: Follow-up on m6-fx: the live viewport now turns sprites to the orbit view each frame (live::face_sprites, about the pivot point). Alpha mattes are cached per source texture (Mattes resource). The glTF spawn arm moved to gltf_apply::spawn, so studio.rs is 474 lines. Eyeballed pbr, depth and cel renders. Seen in cel: a colour with luma ~0.30 speckles between the two tones (render dither crosses SHADE_THRESHOLD). This predates the sprite and affects any surface.",
-        "2026-12-18: The cel speckle near SHADE_THRESHOLD is split out to S-016."
+        "2026-12-18: The cel speckle near SHADE_THRESHOLD is split out to S-016.",
+        "2026-12-19: Merged in PR #21 (m6-fx): 25 files, 993 changed lines (+800 / -193). Docs in docs/ai-api.md."
       ],
       "created": "2026-12-15",
-      "updated": "2026-12-18"
+      "updated": "2026-12-19"
     },
     {
       "id": "T-067",
@@ -1842,25 +1845,29 @@
         "2026-12-17: Account for rig A-pose vs VRM T-pose bind offset (observed 45 deg arm droop in S-013 visual render).",
         "2026-12-17: Use coarse-to-fine root_yaw + tight spine yaw (±15 deg) + canonical occluded-limb fallback (fit_ik.py); verified 90.0% PCK@0.15th on HERO-TPOSE.",
         "2026-12-17: Extract Canonical Pose JSON on both ref and render, compute actionable angular deltas (rootYawDeltaDeg, headYawDeltaDeg, limb deltas), and disambiguate +/-yaw mirror twins via limb occlusion or SMPL/VLM.",
-        "2026-12-17: Clarification: 90.0% PCK@0.15th on shot-10 vs repro-smith-matrix; 75.0% PCK@0.15th on f-048.png HERO-TPOSE."
+        "2026-12-17: Clarification: 90.0% PCK@0.15th on shot-10 vs repro-smith-matrix; 75.0% PCK@0.15th on f-048.png HERO-TPOSE.",
+        "2026-12-19: Not started in m6-characters, split at the task boundary (PR was 912 lines with T-069 alone). The closed loop needs rtmlib/ONNX models, cv2 and the reference shots in renders/matrix-ref, none of which are in the repo or this environment, so no PCK or sw/th numbers were recorded.",
+        "2026-12-19: Moved from m6-characters to the m6-motion plan (tracker/prs/pr-m6-motion.md); it still gates the S-012 stress retest. Optional spike: crate character-retargeting 0.1.0 exists on crates.io (PartiiGames, license (MIT OR Apache-2.0) AND Apache-2.0, 1 version, 3 downloads); its landmark input is unverified."
       ],
       "created": "2026-12-16",
-      "updated": "2026-12-17"
+      "updated": "2026-12-19"
     },
     {
       "id": "T-069",
       "type": "task",
       "title": "Assemble shared-skeleton glTF characters with interchangeable skinned and material slots via MCP",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-006",
       "notes": [
         "S-015 → S-012. Validate bind compatibility, slot swaps and license provenance. Delegate rigid attachments to T-057.",
         "2026-12-17: Use crates/ragatta-runtime/tests/modular_skinning.rs rebind_skinned_mesh + IBM validation pattern.",
         "2026-12-17: Prefer clean Y-up T-pose rigs (HERO-TPOSE / MPFB2) over SUIT (-90 deg Rig parent hack).",
-        "2026-12-17: Real CC0 Quaternius Cleric/Monk share 32/32 joints with 0.000000 IBM diff; require separate skin/hair/top/bottom material slots."
+        "2026-12-17: Real CC0 Quaternius Cleric/Monk share 32/32 joints with 0.000000 IBM diff; require separate skin/hair/top/bottom material slots.",
+        "2026-12-19: Implemented on m6-characters. Core: CharacterAssemblyDef (skeleton, slots, variants, materials) on AssetDef.assembly; per-component provenance (author, sourceUrl, version, license) validated against SceneDoc.licenseAllowlist (default CC0-1.0, CC-BY-4.0; editable with set_license_allowlist); a failed upsert applies nothing. Placement.assemblyChoices holds each placement's own variants (set_assembly_choice); unchosen slots wear the first variant. Runtime: skin components are rebound onto the placement's joints after a per-joint name and inverse-bind-pose check (tolerance 1e-3), refused with 'missing base joint' or 'mismatch' and leaving the base untouched; node components toggle visibility; material variants feed the slot colours under the placement's overrides. Export copies garment files and adds component provenance to ATTRIBUTION.md; library files resolve relative garment paths. Tests: core/tests/assembly.rs, api/tests/assembly.rs, shared REST+stdio script common/assembly.rs, runtime unit tests and tests/assembly.rs on RiggedFigure (compatible garment keeps bounds and landmarks) and CesiumMan (refused). Not verified: a live MCP session in the app, and a garment with a rigid mesh inside its skeleton (dropped; use a socket). Assemblies are in-memory until exported or added to the library file.",
+        "2026-12-19: Correction to the persistence note above: assemblies are scene-local (SceneDoc.assemblyOverrides, saved with the session and exported into the bundle library); only a library-file entry is a shared default. Review fixes on PR #22: library assemblies are checked against the scene allowlist on load; replacing an assembly, or a placement's asset, cannot strand a saved choice; the allowlist cannot be set to a list the scene's own assemblies break; garment files must parse as glTF before upsert; credits are distinct by author, license and URL; assembly material textures are reported on export; garments no longer vouch for each other's joints."
       ],
       "created": "2026-12-16",
-      "updated": "2026-12-17"
+      "updated": "2026-12-19"
     },
     {
       "id": "T-070",
@@ -1885,6 +1892,30 @@
       ],
       "created": "2026-12-18",
       "updated": "2026-12-18"
+    },
+    {
+      "id": "T-071",
+      "type": "task",
+      "title": "Strict session open should check assembly garment files, not only base models",
+      "status": "backlog",
+      "milestone": null,
+      "notes": [
+        "From PR #22 review: a session whose selected garment file is missing passes the strict open checks, then fails at capture. Include assembly skin files used by the target scene in the dependency check."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
+    },
+    {
+      "id": "T-072",
+      "type": "task",
+      "title": "Session and bundle format boundary for assemblies (version-1 manifests)",
+      "status": "backlog",
+      "milestone": null,
+      "notes": [
+        "From PR #22 review: scenes with assemblyOverrides, licenseAllowlist or assemblyChoices, and libraries with assembly, are rejected by older readers (deny_unknown_fields). Decide a schema-version bump or a compatibility note for mixed-version use and rollback."
+      ],
+      "created": "2026-12-19",
+      "updated": "2026-12-19"
     }
   ]
 }

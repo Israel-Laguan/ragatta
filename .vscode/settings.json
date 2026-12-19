@@ -1,0 +1,17 @@
+{
+  "files.watcherExclude": {
+    "**/.git/objects/**": true,
+    "**/.git/subtree-cache/**": true,
+    "**/node_modules/**": true,
+    "**/target/**": true,
+    "**/renders/**": true,
+    "**/input/**": true,
+    "**/dist/**": true,
+    "**/build/**": true,
+    "**/.next/**": true,
+    "**/.parcel-cache/**": true,
+    "**/.cache/**": true,
+    "**/__pycache__/**": true,
+    "**/.ragatta/**": true
+  }
+}

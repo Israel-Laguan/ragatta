@@ -678,6 +678,9 @@ fn rest_authoring() {
         if name == "upsert_beat" {
             args = args["beat"].take();
         }
+        if name == "upsert_assembly" {
+            args = args["assembly"].take();
+        }
         let (status, v) = http(&addr, method, &format!("/api/v1/{path}"), matches!(method, "PUT" | "POST" | "PATCH").then_some(args));
         assert_eq!(status, expected, "{name}: {v}");
         v

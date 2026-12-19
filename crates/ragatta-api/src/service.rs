@@ -58,6 +58,7 @@ impl From<RuntimeError> for ApiError {
     }
 }
 
+mod assembly;
 mod authoring;
 mod beats;
 mod capture;
@@ -72,6 +73,7 @@ mod poses;
 mod scene;
 mod sessions;
 mod sheet;
+pub use assembly::{SetAssemblyChoiceReq, SetLicenseAllowlistReq};
 pub use authoring::*;
 pub use capture::CaptureStillReq;
 pub(crate) use capture::Shot;
@@ -656,6 +658,7 @@ impl Service {
             anim_time_sec: None,
             visible: true,
             material_overrides: r.material_overrides,
+            assembly_choices: Default::default(),
             active_tags: vec![],
             group: None,
             pose_variation: r.pose_variation,

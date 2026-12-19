@@ -1,5 +1,6 @@
 //! Ragatta core: pure, GPU-free authoritative state. No renderer handles ever enter `AppState`.
 
+pub mod assembly;
 pub mod beat;
 pub mod diff;
 pub mod group;
@@ -45,11 +46,19 @@ pub fn load_scene_file(path: &std::path::Path) -> Result<SceneDoc, LoadError> {
 
 /// One "Third-party assets" line per distinct source URL, for NOTICE; assets without attribution are skipped.
 pub fn attribution_notice(assets: &[AssetDef]) -> String {
+    // Credits are distinct by author, license and URL: two authors in one repository are both named.
     let mut seen = std::collections::BTreeSet::new();
     let mut out = String::new();
     for a in assets.iter().filter_map(|a| a.attribution.as_ref()) {
-        if seen.insert(&a.source_url) {
+        if seen.insert((&a.author, &a.license, &a.source_url)) {
             out += &format!("  - {}, {}, {}\n", a.author, a.license, a.source_url);
+        }
+    }
+    // T-069: every component of a character assembly carries its own provenance.
+    let parts = assets.iter().filter_map(|a| a.assembly.as_ref()).flat_map(|a| a.slots.values()).flat_map(|s| s.variants.values());
+    for p in parts.map(|c| c.provenance()) {
+        if seen.insert((&p.author, &p.license, &p.source_url)) {
+            out += &format!("  - {}, {}, {}\n", p.author, p.license, p.source_url);
         }
     }
     out
@@ -63,6 +72,11 @@ pub fn load_library_file(path: &std::path::Path) -> Result<Vec<AssetDef>, LoadEr
         if !a.source_uri.starts_with("builtin:") && std::path::Path::new(&a.source_uri).is_relative() {
             let joined = base.join(&a.source_uri);
             a.source_uri = joined.canonicalize().unwrap_or(joined).display().to_string();
+        }
+        // Garment files resolve like the model itself.
+        for uri in a.assembly.iter_mut().flat_map(|asm| asm.skin_uris_mut()).filter(|u| std::path::Path::new(u.as_str()).is_relative()) {
+            let joined = base.join(&*uri);
+            *uri = joined.canonicalize().unwrap_or(joined).display().to_string();
         }
     }
     Ok(assets)

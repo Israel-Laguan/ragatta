@@ -272,6 +272,9 @@ pub struct AssetDef {
     pub tags: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attribution: Option<Attribution>,
+    /// Slots and variants of an assembled character (T-069); placements choose per slot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assembly: Option<crate::assembly::CharacterAssemblyDef>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -291,6 +294,9 @@ pub struct Placement {
     pub visible: bool,
     #[serde(default)]
     pub material_overrides: BTreeMap<String, String>,
+    /// Assembly slot (or material slot) -> variant worn by this placement; unset slots wear the first variant (T-069).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub assembly_choices: BTreeMap<String, String>,
     #[serde(default)]
     pub active_tags: Vec<String>,
     /// Group this placement belongs to; `transform` is then local to the group.
@@ -527,6 +533,13 @@ pub struct SceneDoc {
     /// the scene; the library file is never written.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pose_overrides: BTreeMap<AssetId, BTreeMap<String, NamedPose>>,
+    /// Scene-local assemblies (T-069): asset id -> assembly. They shadow the asset's library assembly, are saved with the scene
+    /// and checked against `license_allowlist` when it loads.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub assembly_overrides: BTreeMap<AssetId, crate::assembly::CharacterAssemblyDef>,
+    /// Licences an assembly may use (T-069); `None` means CC0-1.0 and CC-BY-4.0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license_allowlist: Option<Vec<String>>,
     /// The cut selected when this scene was last saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_cut_id: Option<CutId>,

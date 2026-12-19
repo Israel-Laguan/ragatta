@@ -28,6 +28,7 @@ impl Service {
         let result = (|| {
             let mut library = Vec::new();
             let mut unresolved = Vec::new();
+            let mut skins = 0;
             let ids: std::collections::BTreeSet<_> = scene.placements.values().map(|p| p.asset_id.as_str()).collect();
             for placement in scene.placements.values() {
                 for (slot, path) in placement.material_overrides.iter().filter(|(_, value)| !value.starts_with('#')) {
@@ -46,6 +47,12 @@ impl Service {
                     continue;
                 };
                 let mut portable = asset.clone();
+                // The scene's assembly wins; the bundle's library carries it, so the scene file drops its copy below.
+                portable.assembly = scene.assembly(asset).cloned();
+                let variant_textures = portable.assembly.iter().flat_map(|a| a.materials.iter()).flat_map(|(slot, v)| v.values().map(move |path| (slot, path)));
+                for (slot, path) in variant_textures.filter(|(_, path)| !path.starts_with('#')) {
+                    unresolved.push(json!({"assetId": asset.id, "slot": slot, "reason": "externalMaterialTexture", "path": path}));
+                }
                 for (slot, path) in asset.material_slots.iter().filter(|(_, value)| !value.starts_with('#')) {
                     unresolved.push(json!({
                         "assetId": asset.id,
@@ -65,10 +72,28 @@ impl Service {
                         Err(error) => return Err(ApiError::new(500, "io", error)),
                     }
                 }
+                // T-069: garment files travel with the export, and the assembly points at the copies.
+                if let Some(assembly) = portable.assembly.as_mut() {
+                    for part in assembly.slots.values_mut().flat_map(|slot| slot.variants.values_mut()) {
+                        if let ragatta_core::assembly::Component::Skin { source_uri, .. } = part {
+                            skins += 1;
+                            let garment = AssetDef { source_uri: source_uri.clone(), ..asset.clone() };
+                            match copy_asset(&destination, ids.len() + skins, &garment) {
+                                Ok((uri, issues)) => {
+                                    if let Some(uri) = uri {
+                                        *source_uri = uri;
+                                    }
+                                    unresolved.extend(issues);
+                                }
+                                Err(error) => return Err(ApiError::new(500, "io", error)),
+                            }
+                        }
+                    }
+                }
                 library.push(portable);
             }
 
-            write_new(&destination.join("scene.json"), &scene)?;
+            write_new(&destination.join("scene.json"), &ragatta_core::SceneDoc { assembly_overrides: Default::default(), ..scene.clone() })?;
             write_new(&destination.join("library.json"), &library)?;
             let attribution = ragatta_core::attribution_notice(&library);
             write_text_new(&destination.join("ATTRIBUTION.md"), &format!("# Third-party assets\n\n{attribution}"))?;

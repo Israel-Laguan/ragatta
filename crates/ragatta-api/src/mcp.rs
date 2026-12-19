@@ -110,6 +110,22 @@ pub struct UpsertPoseTool {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct UpsertAssemblyTool {
+    /// The library asset (the skeleton's rig) that gets the assembly.
+    pub id: String,
+    /// `{skeleton, slots:{slot:{variants:{id:{kind:"skin"|"node", sourceUri|node, provenance:{author,sourceUrl,version,license}}}}}, materials?}`.
+    pub assembly: serde_json::Value,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SetAssemblyChoiceTool {
+    /// The placement.
+    pub id: String,
+    #[serde(flatten)]
+    pub choice: SetAssemblyChoiceReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct UpsertBeatReq {
     pub cut_id: String,
     /// The beat object; see the tool description for the kinds.
@@ -346,6 +362,27 @@ impl RagattaMcp {
     )]
     async fn upsert_pose(&self, Parameters(r): Parameters<UpsertPoseTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.upsert_pose(r.id, r.pose_id, r.pose))
+    }
+
+    #[tool(
+        description = "Create or replace the character assembly of a library asset in the active scene (id, assembly). Scene-local like upsert_pose: it shadows the library assembly, is saved with the session and is never written to the library file. An assembly is {skeleton, slots:{slot:{variants:{variantId:component}}}, materials?:{slot:{variantId:'#RRGGBB'|texture}}}; a component is {kind:'skin', sourceUri, provenance} (a skinned glTF rebound onto the asset's skeleton) or {kind:'node', node, provenance} (a node of the asset's own glTF shown or hidden). Every component needs provenance {author, sourceUrl, version, license}; the license must be in the active scene's allowlist (default CC0-1.0, CC-BY-4.0; see set_license_allowlist). Nothing is changed when validation fails. Undoable."
+    )]
+    async fn upsert_assembly(&self, Parameters(r): Parameters<UpsertAssemblyTool>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.upsert_assembly(r.id, r.assembly))
+    }
+
+    #[tool(
+        description = "Choose the variant a placement wears in an assembly slot (id = placement id, slot, variant). Slots and variants come from the placement's asset assembly; unchosen slots wear their first variant. Each placement keeps its own choices, saved with the session and exported with the scene. Needs an active scene. Undoable."
+    )]
+    async fn set_assembly_choice(&self, Parameters(r): Parameters<SetAssemblyChoiceTool>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.set_assembly_choice(r.id, r.choice))
+    }
+
+    #[tool(
+        description = "Replace the active scene's licence allowlist for assembly components (licenses: [string]). Default when never set: CC0-1.0 and CC-BY-4.0. Applies to later upsert_assembly calls; existing assemblies are not re-checked. Needs an active scene. Undoable."
+    )]
+    async fn set_license_allowlist(&self, Parameters(r): Parameters<SetLicenseAllowlistReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.set_license_allowlist(r))
     }
 
     #[tool(
