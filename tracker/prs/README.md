@@ -28,6 +28,7 @@ A plan file (items, order, file estimate) lives here only while its PR is planne
 | [#19](https://github.com/Israel-Laguan/ragatta/pull/19) | m6-poses | T-059, T-065, T-063; #18 closeout | merged 2026-12-18. 39 files, 1,022 changed lines (+896 / −126), 22 over the line cap after review fixes. Owner's merge recorded as acceptance of the over-cap size (waiver documented retrospectively). |
 | [#20](https://github.com/Israel-Laguan/ragatta/pull/20) | m6-sockets | T-057, T-062 | merged 2026-12-18. 24 files, 1,358 changed lines (+1,276 / −82). Owner's merge recorded as acceptance of the over-cap size (waiver documented retrospectively). |
 | [#21](https://github.com/Israel-Laguan/ragatta/pull/21) | m6-fx | T-066, B-021 (B-015 stays in backlog) | merged 2026-12-19. 25 files, 993 changed lines (+800 / −193). |
+| [#22](https://github.com/Israel-Laguan/ragatta/pull/22) | m6-characters | T-069 (T-068 moved to m6-motion) | open. SIZE. Owner waived the 16-line overage. |
 
 ## Planned PRs
 
@@ -36,7 +37,6 @@ Estimates include tests, docs and mechanical changes. Each row owns its listed i
 | Plan | Branch | Items in order | Dependencies and estimates |
 |---|---|---|---|
 | [Plan](pr-m6-retests.md) | m6-retests | S-010, S-012, regression and manual QA | After #18, m6-assets, #14, m6-cuts, m6-preview, m6-characters, m6-motion (T-068) and #20. S-010 may run as soon as its gate passes. 16–28 files, 600–950 lines. Bundle if below 25 files. |
-| [Plan](pr-m6-characters.md) | m6-characters | T-069 (done, awaiting its PR number) | After #19 and #20. Measured at 26 files, 1,016 changed lines (16 over the cap; needs an owner waiver or a trim). T-068 moved to m6-motion. |
 | [Plan](pr-m6-motion.md) | m6-motion | T-055, T-061, T-068 | Planned after m6-cuts, #18. T-068 needs a human-run closed loop and gates the stress retest. 18–27 files, 600–900 lines. Bundle before opening. |
 | [Plan](pr-m6-visual.md) | m6-visual | S-008, T-043, S-007, T-067 | Independent after #10. 26–31 files, 840–960 lines. |
 | [Plan](pr-m7-reactive.md) | m7-reactive | F-025, F-026 | After M-006 closes. 28–36 files, 850–1,000 lines. |
