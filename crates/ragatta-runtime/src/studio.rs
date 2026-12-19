@@ -201,16 +201,22 @@ impl Studio {
     /// Evaluated world position of each landmark node, per glTF placement of the last render.
     fn landmarks(&mut self) -> HashMap<String, Landmarks> {
         let world = self.world();
-        let roots: Vec<_> = world.query::<(Entity, &Placed)>().iter(world).map(|(e, p)| (e, p.id.clone(), p.landmarks.clone())).collect();
+        let roots: Vec<_> =
+            world.query::<(Entity, &Placed)>().iter(world).map(|(e, p)| (e, p.id.clone(), p.landmarks.clone(), p.placement.morph_weights.clone())).collect();
         roots
             .into_iter()
-            .map(|(root, id, nodes)| {
+            .map(|(root, id, nodes, morph_weights)| {
                 let all = util::descendants(world, root);
                 let mut found = Landmarks::new();
                 for (bone, node) in nodes {
                     let at = all.iter().copied().find(|&e| world.get::<Name>(e).is_some_and(|n| n.as_str() == node));
                     found.insert(bone.to_string(), at.and_then(|e| world.get::<GlobalTransform>(e)).map(|g| g.translation().to_array()));
-                    if let Some(top) = at.filter(|_| bone == "head").and_then(|e| util::mesh_top(world, e).or_else(|| util::skinned_head_top(world, root, e))) {
+                    // The head bounds use undeformed POSITION data. Until the renderer can
+                    // evaluate morph deltas for this diagnostic, report the top as unverified.
+                    let has_morphs = morph_weights.values().any(|weight| *weight != 0.0);
+                    if let Some(top) =
+                        at.filter(|_| bone == "head" && !has_morphs).and_then(|e| util::mesh_top(world, e).or_else(|| util::skinned_head_top(world, root, e)))
+                    {
                         found.insert(HEAD_TOP.into(), Some(top));
                     }
                 }

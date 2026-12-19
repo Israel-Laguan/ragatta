@@ -253,7 +253,9 @@ fn diagnostics(report: &[Value], targets: &[FrameTarget], margin: f32, eye_sourc
             max_err = max_err.max(e);
         }
         residuals.push(json!({"placementId":t.placement_id,"want":[t.screen_u,t.screen_v],"screen":seen,"error":err,"torsoHeightFraction":rec["torsoHeightFraction"],"wantTorsoHeightFraction":t.torso_height_frac}));
-        if (t.screen_u as f64) < m || (t.screen_u as f64) > 1.0 - m || (t.screen_v as f64) < m || (t.screen_v as f64) > 1.0 - m {
+        // Compare against margins in f32, matching the request fields and avoiding a false
+        // outside result from promoting separately rounded f32 values to f64.
+        if t.screen_u < margin || t.screen_u > 1.0_f32 - margin || t.screen_v < margin || t.screen_v > 1.0_f32 - margin {
             conflicts.push(json!({"reason":"targetInsideMargin","placementId":t.placement_id,"want":[t.screen_u,t.screen_v],"margin":margin}));
         }
         let b = &rec["bounds"];

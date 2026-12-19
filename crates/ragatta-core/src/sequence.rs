@@ -37,7 +37,20 @@ fn camera_at(cut: &CutDef, t: f32) -> CameraDef {
 }
 
 /// `samples`: the start and end anchor clip samples that apply (see `state_at`).
-fn placement_at(base: &Placement, cut: &CutDef, t: f32, samples: (Option<f32>, Option<f32>)) -> Placement {
+fn canonical_morph_weights(weights: &std::collections::BTreeMap<String, f32>, targets: &[String]) -> std::collections::BTreeMap<String, f32> {
+    let mut resolved = std::collections::BTreeMap::<String, (bool, f32)>::new();
+    for (key, &weight) in weights {
+        let indexed = key.strip_prefix("target").and_then(|index| index.parse::<usize>().ok());
+        let (name, is_named) = indexed.and_then(|index| targets.get(index).map(|name| (name.clone(), false))).unwrap_or_else(|| (key.clone(), true));
+        let entry = resolved.entry(name).or_insert((is_named, weight));
+        if is_named || !entry.0 {
+            *entry = (is_named, weight);
+        }
+    }
+    resolved.into_iter().map(|(key, (_, weight))| (key, weight)).collect()
+}
+
+fn placement_at(base: &Placement, cut: &CutDef, t: f32, samples: (Option<f32>, Option<f32>), targets: &[String]) -> Placement {
     let (a, b) = (cut.start.placements.get(&base.id), cut.end.placements.get(&base.id));
     let transform = |o: Option<&crate::model::PlacementOverride>| o.and_then(|o| o.transform.clone()).unwrap_or_else(|| base.transform.clone());
     let (ta, tb) = (transform(a), transform(b));
@@ -54,15 +67,24 @@ fn placement_at(base: &Placement, cut: &CutDef, t: f32, samples: (Option<f32>, O
         base.anim_time_sec
     };
     let visible = if late { vb } else { va }.unwrap_or(base.visible);
-    let morph_a = a.and_then(|o| o.morph_weights.as_ref()).unwrap_or(&base.morph_weights);
-    let morph_b = b.and_then(|o| o.morph_weights.as_ref()).unwrap_or(&base.morph_weights);
+    let raw_a = a.and_then(|o| o.morph_weights.as_ref()).unwrap_or(&base.morph_weights);
+    let raw_b = b.and_then(|o| o.morph_weights.as_ref()).unwrap_or(&base.morph_weights);
+    let morph_a = canonical_morph_weights(raw_a, targets);
+    let morph_b = canonical_morph_weights(raw_b, targets);
     let morph_weights = if morph_a == morph_b {
-        morph_a.clone()
+        morph_a
     } else {
         morph_a
             .keys()
             .chain(morph_b.keys())
-            .map(|k| (k.clone(), lerp(morph_a.get(k).copied().unwrap_or(0.0), morph_b.get(k).copied().unwrap_or(0.0), t)))
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .map(|k| {
+                let from = morph_a.get(&k).copied().unwrap_or(0.0) as f64;
+                let to = morph_b.get(&k).copied().unwrap_or(0.0) as f64;
+                (k, (from + (to - from) * t as f64) as f32)
+            })
             .collect()
     };
     let mut out = Placement {
@@ -131,7 +153,8 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
         if samples.0.is_some() || samples.1.is_some() {
             sampled.insert(p.id.clone());
         }
-        *p = placement_at(p, &cut, t, samples);
+        let targets = library.get(&p.asset_id).map_or(&[][..], |asset| asset.morph_targets.as_slice());
+        *p = placement_at(p, &cut, t, samples, targets);
     }
     // A placement showing a baked clip plays it through the cut: its clip time is the requested time plus the elapsed cut time.
     for p in scene.placements.values_mut() {

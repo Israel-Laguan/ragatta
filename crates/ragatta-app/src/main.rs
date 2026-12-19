@@ -17,6 +17,9 @@ use ragatta_app::{Panels, assets, camera, dock, hud, shell, viewport, viewport_h
 use ragatta_core::{AppState, Diff, load_libraries, load_scene_file, reconcile};
 use shell::Shell;
 use std::path::PathBuf;
+
+#[derive(Resource, Clone)]
+struct PrefsPath(PathBuf);
 use viewport::LiveScene;
 
 #[derive(Parser)]
@@ -63,6 +66,8 @@ fn main() -> Result<(), String> {
     let mut sessions = Sessions::new(ragatta_session::SessionStore::new(&args.sessions_dir));
     let state = load(&args, &mut sessions)?;
     let blobs = ragatta_capture::blob::BlobStore::open(&args.blob_dir).map_err(|e| format!("{}: {e}", args.blob_dir.display()))?;
+    let prefs_path = PathBuf::from(".ragatta/app-prefs.json");
+    let prefs = ragatta_app::prefs::AppPrefs::load(&prefs_path);
     let shell = Shell { path: args.scene.map(|p| p.display().to_string()).unwrap_or_default(), sessions, ..default() };
     App::new()
         .insert_resource(ClearColor(Color::srgb(0.12, 0.12, 0.13)))
@@ -73,7 +78,9 @@ fn main() -> Result<(), String> {
                 .set(AssetPlugin { file_path: "/".into(), ..default() }),
         )
         .add_plugins((EguiPlugin::default(), viewport_helpers::ViewportHelpers))
-        .init_resource::<Dock>()
+        .insert_resource(Dock::preset(prefs.layout_preset))
+        .insert_resource(prefs)
+        .insert_resource(PrefsPath(prefs_path))
         .init_resource::<ViewportRect>()
         .init_resource::<hud::Hud>()
         .insert_resource(LiveScene::new(state))
@@ -81,7 +88,7 @@ fn main() -> Result<(), String> {
         .insert_resource(Panels { assets: assets::AssetPanel::new(blobs), scene: default(), cuts: default(), photo: default() })
         .add_systems(Startup, setup)
         .add_systems(Update, (camera::input, camera::apply, viewport::sync, shell::session_sync).chain())
-        .add_systems(Last, shell::flush_on_exit)
+        .add_systems(Last, (shell::flush_on_exit, save_prefs_on_exit))
         .add_systems(EguiPrimaryContextPass, (hud::compute, dock_ui, viewport_helpers::sync_blur, fit_camera_to_viewport).chain())
         .run();
     Ok(())
@@ -105,6 +112,14 @@ fn setup(mut commands: Commands, mut egui: ResMut<EguiGlobalSettings>) {
     ));
 }
 
+fn save_prefs_on_exit(prefs: Res<ragatta_app::prefs::AppPrefs>, path: Res<PrefsPath>, mut exit: MessageReader<AppExit>) {
+    if exit.read().next().is_some() {
+        if let Err(error) = prefs.save(&path.0) {
+            eprintln!("could not save app preferences: {error}");
+        }
+    }
+}
+
 fn dock_ui(
     mut contexts: EguiContexts,
     mut dock: ResMut<Dock>,
@@ -113,6 +128,8 @@ fn dock_ui(
     mut shell: ResMut<Shell>,
     mut hud: ResMut<hud::Hud>,
     mut panels: ResMut<Panels>,
+    mut prefs: ResMut<ragatta_app::prefs::AppPrefs>,
+    prefs_path: Res<PrefsPath>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
     rect.0 = None;
@@ -121,11 +138,37 @@ fn dock_ui(
     panels.scene.shortcuts(ctx, &mut live);
     // A root Ui on the background layer: the dock paints its own tab backgrounds, except the Viewport tab.
     let mut root = egui::Ui::new(ctx.clone(), "dock".into(), egui::UiBuilder::new().layer_id(egui::LayerId::background()).max_rect(ctx.viewport_rect()));
-    egui::Panel::top("menu").show(&mut root, |ui| shell.menu_bar(ui, &mut live));
+    egui::Panel::top("menu").show(&mut root, |ui| {
+        shell.menu_bar(ui, &mut live);
+        ui.menu_button("Preferences", |ui| {
+            let mut changed = false;
+            ui.label("Layout");
+            for (preset, label) in [
+                (ragatta_app::prefs::LayoutPreset::Standard, "Standard"),
+                (ragatta_app::prefs::LayoutPreset::WideViewport, "Wide viewport"),
+                (ragatta_app::prefs::LayoutPreset::Storyboard, "Storyboard"),
+            ] {
+                if ui.selectable_value(&mut prefs.layout_preset, preset, label).clicked() {
+                    *dock = Dock::preset(preset);
+                    changed = true;
+                }
+            }
+            ui.separator();
+            ui.label("Grid snap (metres)");
+            let mut step = prefs.grid_snap_m.unwrap_or(0.0);
+            if ui.add(egui::DragValue::new(&mut step).range(0.0..=100.0).speed(0.05)).changed() {
+                prefs.grid_snap_m = (step > 0.0).then_some(step);
+                changed = true;
+            }
+            if changed && let Err(error) = prefs.save(&prefs_path.0) {
+                eprintln!("could not save app preferences: {error}");
+            }
+        });
+    });
     DockArea::new(&mut dock.0)
         .show_leaf_close_all_buttons(false)
         .show_leaf_collapse_buttons(false)
-        .show_inside(&mut root, &mut Viewer { viewport: &mut rect.0, live: &mut live, panels: &mut panels, overlay: shell.fade, hud: &mut hud });
+        .show_inside(&mut root, &mut Viewer { viewport: &mut rect.0, live: &mut live, panels: &mut panels, prefs: &prefs, overlay: shell.fade, hud: &mut hud });
     let focus = std::mem::take(&mut panels.assets.focus_inspector) | std::mem::take(&mut panels.scene.focus_inspector);
     if focus && let Some(tab) = dock.0.find_tab(&dock::Tab::Inspector) {
         let _ = dock.0.set_active_tab(tab);

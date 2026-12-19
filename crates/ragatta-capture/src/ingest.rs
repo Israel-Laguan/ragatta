@@ -347,10 +347,10 @@ fn extract_morph_targets(doc: &gltf::Gltf, scene_meshes: &[usize]) -> Vec<String
             .as_ref()
             .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw.get()).ok())
             .and_then(|v| v.get("targetNames")?.as_array().cloned())
-            .map(|arr| arr.into_iter().map(|v| v.as_str().unwrap_or("").trim().to_string()).collect())
+            .map(|arr| arr.into_iter().map(|v| v.as_str().unwrap_or("").to_string()).collect())
             .unwrap_or_default();
         for i in 0..count {
-            let name = names.get(i).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| format!("target{i}"));
+            let name = names.get(i).filter(|n| !n.trim().is_empty()).cloned().unwrap_or_else(|| format!("target{i}"));
             if seen.insert(name.clone()) {
                 out.push(name);
             }

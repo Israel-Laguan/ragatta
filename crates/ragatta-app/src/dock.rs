@@ -58,6 +58,7 @@ pub struct Viewer<'a> {
     pub viewport: &'a mut Option<egui::Rect>,
     pub live: &'a mut crate::viewport::LiveScene,
     pub panels: &'a mut crate::Panels,
+    pub prefs: &'a crate::prefs::AppPrefs,
     /// Loader opacity (0 = hidden); the spinner shows while the scene loads.
     pub overlay: f32,
     pub hud: &'a mut crate::hud::Hud,
@@ -116,7 +117,7 @@ impl TabViewer for Viewer<'_> {
                     self.panels.assets.deselect();
                 }
             }
-            Tab::Inspector if self.panels.scene.has_selection() => self.panels.scene.inspector_ui(ui, self.live),
+            Tab::Inspector if self.panels.scene.has_selection() => self.panels.scene.inspector_ui(ui, self.live, self.prefs.grid_snap_m),
             Tab::Inspector => self.panels.assets.inspector_ui(ui, self.live),
             Tab::Cuts => self.panels.cuts.ui(ui, self.live),
             Tab::Photo => self.panels.photo.ui(ui, self.live),

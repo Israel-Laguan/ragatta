@@ -202,7 +202,21 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             all_done = false;
             continue;
         }
-        let all = descendants(world, root);
+        // GarmentRoot children are replaced on each assembly retry. Keeping them in this
+        // deferred pose snapshot would make the next retry invalidate its own entity list.
+        let all: Vec<_> = descendants(world, root)
+            .into_iter()
+            .filter(|&e| {
+                let mut cur = Some(e);
+                while let Some(at) = cur {
+                    if at != root && world.get::<super::assembly::GarmentRoot>(at).is_some() {
+                        return false;
+                    }
+                    cur = world.get::<ChildOf>(at).map(|parent| parent.parent());
+                }
+                true
+            })
+            .collect();
         let named = |w: &World, name: &str| all.iter().copied().find(|&e| w.get::<Name>(e).is_some_and(|n| n.as_str() == name));
         let node = match &p.source_node {
             Some(n) => named(world, n),

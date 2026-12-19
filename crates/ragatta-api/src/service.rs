@@ -459,7 +459,7 @@ impl Service {
             (Some(id), None) => {
                 let state = self.bus.state();
                 let asset = state.library.get(&id).ok_or_else(|| ApiError::new(404, "notFound", format!("no asset `{id}`")))?;
-                let inspection = if asset.nodes.is_empty() && asset.bounds.is_none() {
+                let mut inspection = if asset.nodes.is_empty() && asset.bounds.is_none() {
                     if asset.source_uri.starts_with("builtin:") {
                         return Err(ApiError::bad("built-in assets have no glTF metadata"));
                     }
@@ -474,6 +474,11 @@ impl Service {
                         forward_axis: asset.forward_axis,
                     }
                 };
+                // Morph metadata was added after node metadata; older library entries may have nodes
+                // populated while still missing the morph target names.
+                if inspection.morph_targets.is_empty() && !asset.source_uri.starts_with("builtin:") {
+                    inspection.morph_targets = ingest::inspect_gltf(Path::new(&asset.source_uri)).map_err(|e| ApiError::bad(e.to_string()))?.morph_targets;
+                }
                 (inspection, asset.attribution.clone(), Some(id), asset.source_node.clone(), Some(asset.unit_scale))
             }
             (None, Some(path)) => (ingest::inspect_gltf(Path::new(&path)).map_err(|e| ApiError::bad(e.to_string()))?, None, None, None, None),

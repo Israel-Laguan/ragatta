@@ -54,7 +54,12 @@ impl CameraBookmarks {
                     self.save(live_cam.clone());
                 }
             });
-            let has_cut = state.active_scene().and_then(|s| s.selected_cut_id.as_ref()).is_some();
+            let selected_cut = state.active_scene().and_then(|s| {
+                let id = s.selected_cut_id.as_deref()?;
+                s.cuts.iter().find(|cut| cut.id == id).map(|cut| cut.name.as_str())
+            });
+            ui.weak(selected_cut.map_or_else(|| "Target cut: none selected".to_owned(), |name| format!("Target cut: {name}")));
+            let has_cut = selected_cut.is_some();
             let mut to_remove = None;
             for (i, b) in self.items.iter().enumerate() {
                 ui.horizontal(|ui| {

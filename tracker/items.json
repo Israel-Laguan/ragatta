@@ -1379,7 +1379,7 @@
       "id": "S-010",
       "type": "spike",
       "title": "Real-agent MCP composition retest: three forest cuts, previews and save/reopen",
-      "status": "done",
+      "status": "blocked",
       "milestone": "M-006",
       "notes": [
         "Follow-up to S-006. Keep blocked until all listed prerequisites are done; the tracker does not auto-unblock. Run the real-agent acceptance procedure in docs/spikes/010-mcp-composition-retest.md and record outcomes per client/transport.",
@@ -1389,7 +1389,8 @@
         "2026-12-19: All 14 prerequisites now done. Fixture inspection and three-transport regressions ran. Still blocked on access to the authorized direct Ragatta MCP client for the no-shell agent exercise. Scripted results do not count as agent acceptance.",
         "2026-12-19: T-078 covers the skinned head clearance limitation. See docs/spikes/010-mcp-composition-retest.md for local fixture preflight and docs/spikes/012-motion-retests.md for scripted results.",
         "2026-12-19: T-068 closed against its original canonical retargeting and MCP persistence scope. Detector-based film-pose reproduction is tracked separately in S-017 and is not a prerequisite for the forest agent exercise. S-010 remains blocked pending the authorized direct Ragatta MCP client.",
-        "2026-12-19: 2026-12-19 retest 2: clean real-agent run (OpenCode --standalone, deepseek-v4.1-flash-free, stdio MCP only, 161 Ragatta calls, no 503). Proportional dancers (0.304/0.303 frame height), no cut-2 head crop, cut-3 frames the female with raised hands from an estimated male eye point (no bone map). Invalid batch, timestamp-only edit, 4 passes, overlays, explicit save, byte-identical restart recaptures (10 PNGs), stale save 409, strict open missing glTF 409 with session kept, portable export re-rendered identical hashes. Follow-ups T-081, T-082. See docs/spikes/010-mcp-composition-retest.md."
+        "2026-12-19: 2026-12-19 retest 2: clean real-agent run (OpenCode --standalone, deepseek-v4.1-flash-free, stdio MCP only, 161 Ragatta calls, no 503). Proportional dancers (0.304/0.303 frame height), no cut-2 head crop, cut-3 frames the female with raised hands from an estimated male eye point (no bone map). Invalid batch, timestamp-only edit, 4 passes, overlays, explicit save, byte-identical restart recaptures (10 PNGs), stale save 409, strict open missing glTF 409 with session kept, portable export re-rendered identical hashes. Follow-ups T-081, T-082. See docs/spikes/010-mcp-composition-retest.md.",
+        "2026-12-19: 2026-12-19 review follow-up: real-agent run completed, but estimated POV and unverified inline-preview use do not meet the acceptance criteria; keep blocked until both checks pass. See docs/spikes/010-mcp-composition-retest.md."
       ],
       "created": "2026-12-15",
       "updated": "2026-12-19"
@@ -2005,11 +2006,14 @@
       "id": "T-077",
       "type": "task",
       "title": "P3 App: snap-to-grid, align tools, scene templates, saved preferences and layout presets (S-008 follow-up)",
-      "status": "done",
+      "status": "doing",
       "milestone": "M-006",
       "notes": [
         "Priority 3",
-        "2026-12-19: Implemented in m6-retest-fixes: AppPrefs (load/save), LayoutPreset + Dock::preset, snap_position, align_positions, and scene_template in ragatta-app/src/prefs.rs."
+        "2026-12-19: Implemented in m6-retest-fixes: AppPrefs (load/save), LayoutPreset + Dock::preset, snap_position, align_positions, and scene_template in ragatta-app/src/prefs.rs.",
+        "2026-12-19: 2026-12-19 review follow-up: the desktop app now loads preferences from .ragatta/app-prefs.json, applies the saved dock layout, and persists layout changes. Remaining snap/align/template actions are still helper-only and need app integration.",
+        "2026-12-19: Added the Preferences menu and Inspector Snap action; align and scene-template helpers still need app UI integration.",
+        "2026-12-19: 2026-12-19 correction: Inspector Snap is connected to the saved grid interval; only align and scene-template helpers still lack app UI."
       ],
       "created": "2026-12-19",
       "updated": "2026-12-19"

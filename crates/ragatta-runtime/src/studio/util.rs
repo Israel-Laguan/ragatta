@@ -105,6 +105,7 @@ pub(super) fn mesh_top(world: &World, root: Entity) -> Option<[f32; 3]> {
         |b: &Aabb, i: u32| b.center + b.half_extents * Vec3A::new([-1.0, 1.0][i as usize & 1], [-1.0, 1.0][i as usize >> 1 & 1], [-1.0, 1.0][i as usize >> 2]);
     descendants(world, root)
         .into_iter()
+        .filter(|&e| world.get::<bevy::camera::visibility::InheritedVisibility>(e).is_none_or(|v| v.get()))
         .filter_map(|e| Some((world.get::<Aabb>(e)?, world.get::<GlobalTransform>(e)?)))
         .flat_map(|(b, g)| (0..8).map(move |i| g.transform_point(corner(b, i).into())))
         .max_by(|a, b| a.y.total_cmp(&b.y))
