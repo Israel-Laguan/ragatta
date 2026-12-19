@@ -118,6 +118,8 @@ pub struct LoadSceneReq {
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct InspectAssetReq {
+    /// Desired real-world height in metres. Inspection only recommends a scale.
+    pub target_height_m: Option<f32>,
     pub asset_id: Option<String>,
     /// Server-local glTF path, when inspecting an asset before import.
     pub path: Option<String>,
@@ -439,6 +441,9 @@ impl Service {
     }
 
     pub fn inspect_asset(&self, r: InspectAssetReq) -> ApiResult {
+        if r.target_height_m.is_some_and(|h| !h.is_finite() || h <= 0.0) {
+            return Err(ApiError::bad("target_height_m must be finite and positive"));
+        }
         let (inspection, attribution, asset_id, selected_node, unit_scale) = match (r.asset_id, r.path) {
             (Some(id), None) => {
                 let state = self.bus.state();
@@ -472,7 +477,7 @@ impl Service {
         let forward_axis_known = inspection.forward_axis.is_some();
         let selectable_nodes: Vec<_> = inspection.nodes.iter().filter(|node| node.selectable).map(|node| &node.name).collect();
         let clips_without_duration: Vec<_> = inspection.clips.iter().filter(|name| !inspection.clip_durations_sec.contains_key(*name)).collect();
-        Ok(json!({
+        let mut report = json!({
             "assetId": asset_id,
             "nodes": inspection.nodes,
             "selectableNodes": selectable_nodes,
@@ -489,7 +494,12 @@ impl Service {
             "clipDurationsSec": inspection.clip_durations_sec,
             "clipsWithoutDuration": clips_without_duration,
             "attribution": attribution
-        }))
+        });
+        if let Some(target) = r.target_height_m {
+            let scale = height.filter(|h| *h > 0.0).map(|h| target / h).filter(|s| s.is_finite() && *s > 0.0);
+            report["recommendedUnitScale"] = json!(scale);
+        }
+        Ok(report)
     }
 
     pub fn snap_to_ground(&self, r: SnapToGroundReq) -> ApiResult {

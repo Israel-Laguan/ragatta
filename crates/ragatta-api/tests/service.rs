@@ -83,16 +83,24 @@ fn asset_inspection_and_ground_snap_use_selected_hierarchy_and_transformed_pivot
     let (svc, d) = service(Fake::default());
     with_scene(&svc);
     let path = bounded_gltf(d.path());
-    let inspected = svc.inspect_asset(InspectAssetReq { asset_id: None, path: Some(path.display().to_string()) }).unwrap();
+    let inspected = svc.inspect_asset(InspectAssetReq { target_height_m: Some(1.5), asset_id: None, path: Some(path.display().to_string()) }).unwrap();
     assert_eq!(inspected["selectableNodes"], json!(["Avatar", "MeshNode", "Armature"]));
     assert_eq!(inspected["nodes"][0]["bounds"]["min"], json!([8.0, 3.0, -4.0]));
     assert_eq!(inspected["nodes"][0]["groundingBounds"]["min"], json!([-2.0, 3.0, -4.0]));
     assert_eq!(inspected["height"], 6.0);
+    assert_eq!(inspected["recommendedUnitScale"], 0.25);
+    for target in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+        assert_eq!(
+            svc.inspect_asset(InspectAssetReq { target_height_m: Some(target), asset_id: None, path: Some(path.display().to_string()) }).unwrap_err().status,
+            400
+        );
+    }
     assert_eq!(inspected["forwardAxisKnown"], false);
     let no_bounds = d.path().join("no-bounds.gltf");
     std::fs::write(&no_bounds, r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"Empty"}]}"#).unwrap();
-    let unknown = svc.inspect_asset(InspectAssetReq { asset_id: None, path: Some(no_bounds.display().to_string()) }).unwrap();
+    let unknown = svc.inspect_asset(InspectAssetReq { target_height_m: Some(1.5), asset_id: None, path: Some(no_bounds.display().to_string()) }).unwrap();
     assert_eq!(unknown["bounds"], serde_json::Value::Null);
+    assert_eq!(unknown.get("recommendedUnitScale"), Some(&serde_json::Value::Null));
     assert_eq!(unknown["height"], serde_json::Value::Null);
     assert_eq!(unknown["boundsStatus"], "positionBoundsUnavailable");
 
@@ -117,9 +125,24 @@ fn asset_inspection_and_ground_snap_use_selected_hierarchy_and_transformed_pivot
     let snapped = svc.snap_to_ground(SnapToGroundReq { id: "p".into() }).unwrap();
     assert!((snapped["groundOffsetY"].as_f64().unwrap() + 2.0).abs() < 1e-5, "{snapped}");
     assert!((snapped["transform"]["pos"][1].as_f64().unwrap() - 1.0).abs() < 1e-5, "{snapped}");
-    let imported = svc.inspect_asset(InspectAssetReq { asset_id: Some("A".into()), path: None }).unwrap();
+    let imported = svc.inspect_asset(InspectAssetReq { target_height_m: Some(1.5), asset_id: Some("A".into()), path: None }).unwrap();
     assert_eq!(imported["attribution"]["author"], "Ada");
     assert_eq!(imported["heightMeters"], 3.0);
+    assert_eq!(imported["recommendedUnitScale"], 0.25);
+    let unchanged = svc.inspect_asset(InspectAssetReq { asset_id: Some("A".into()), path: None, target_height_m: None }).unwrap();
+    assert_eq!(unchanged["unitScale"], 0.5);
+    assert!(unchanged.get("recommendedUnitScale").is_none());
+}
+
+#[test]
+fn zero_height_does_not_suggest_an_infinite_scale() {
+    let (svc, d) = service(Fake::default());
+    let path = bounded_gltf(d.path());
+    let flat = std::fs::read_to_string(&path).unwrap().replace("[1,2,1]", "[1,0,1]");
+    std::fs::write(&path, flat).unwrap();
+    let report = svc.inspect_asset(InspectAssetReq { asset_id: None, path: Some(path.display().to_string()), target_height_m: Some(1.8) }).unwrap();
+    assert_eq!(report["height"], 0.);
+    assert_eq!(report.get("recommendedUnitScale"), Some(&serde_json::Value::Null));
 }
 
 #[test]

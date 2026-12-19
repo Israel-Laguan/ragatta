@@ -9,3 +9,4 @@ spikes/**/out/
 .kiro/
 spikes/s011-matrix-stress/library.json
 /.venv-s013
+/.venv-t068

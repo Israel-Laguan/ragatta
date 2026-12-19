@@ -1,0 +1,33 @@
+[
+  {
+    "id": "ROCKETBOX",
+    "kind": "Character",
+    "name": "Microsoft Rocketbox Male Adult 01",
+    "sourceUri": "../../input/codelove/rocketbox.glb",
+    "attribution": {
+      "author": "Microsoft",
+      "license": "MIT",
+      "sourceUrl": "https://models.codelove.in/models/male-adult-01/"
+    },
+    "boneMap": {
+      "spine": {"node": "Bip01 Spine1", "axes": [1, 2, 0]},
+      "chest": {"node": "Bip01 Spine2", "axes": [1, 2, 0]},
+      "neck": {"node": "Bip01 Neck", "axes": [1, 2, 0]},
+      "head": {"node": "Bip01 Head", "axes": [1, 2, 0]},
+      "eye.L": "Bip01 LEye",
+      "eye.R": "Bip01 REye",
+      "upper_arm.L": {"node": "Bip01 L UpperArm", "axes": [0, 2, 1], "sign": [1, -1, 1]},
+      "forearm.L": {"node": "Bip01 L Forearm", "axes": [0, 2, 1], "sign": [1, -1, 1]},
+      "upper_arm.R": {"node": "Bip01 R UpperArm", "axes": [0, 2, 1], "sign": [-1, -1, -1]},
+      "forearm.R": {"node": "Bip01 R Forearm", "axes": [0, 2, 1], "sign": [-1, -1, -1]},
+      "hand.L": "Bip01 L Hand",
+      "hand.R": "Bip01 R Hand",
+      "thigh.L": {"node": "Bip01 L Thigh", "axes": [1, 2, 0], "sign": [-1, 1, -1]},
+      "thigh.R": {"node": "Bip01 R Thigh", "axes": [1, 2, 0], "sign": [-1, 1, -1]},
+      "shin.L": {"node": "Bip01 L Calf", "axes": [1, 2, 0], "sign": [-1, 1, -1]},
+      "shin.R": {"node": "Bip01 R Calf", "axes": [1, 2, 0], "sign": [-1, 1, -1]},
+      "foot.L": "Bip01 L Foot",
+      "foot.R": "Bip01 R Foot"
+    }
+  }
+]

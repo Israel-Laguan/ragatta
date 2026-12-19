@@ -6,10 +6,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
-/// Canonical bones the renderer reports: the six named by the report (eyes for F-033 POV), the shoulder and hip joints that define torso height,
-/// and `chest`, `pelvis`, `spine` as the torso fallback for rigs without arm or leg joints.
+/// Canonical landmarks used by the default report, including torso fallbacks.
 pub const LANDMARKS: [&str; 13] =
     ["head", "neck", "hand.L", "hand.R", "eye.L", "eye.R", "upper_arm.L", "upper_arm.R", "thigh.L", "thigh.R", "chest", "pelvis", "spine"];
+const EXTRA_JOINTS: [&str; 6] = ["forearm.L", "forearm.R", "shin.L", "shin.R", "foot.L", "foot.R"];
+/// Renderer observations also include torso fallbacks for incomplete rigs.
+pub fn observed_landmarks() -> impl Iterator<Item = &'static str> {
+    LANDMARKS.into_iter().chain(EXTRA_JOINTS)
+}
 /// The landmarks a report record lists with `world` and `screen` (`landmarks.<name>`).
 pub const REPORTED_LANDMARKS: [&str; 6] = ["head", "neck", "hand.L", "hand.R", "eye.L", "eye.R"];
 /// Extra landmark key: the top of the meshes parented under the head node, when the rig has any.
@@ -81,10 +85,14 @@ fn pt2(p: [f32; 2]) -> Value {
 
 /// One report record per observed placement.
 pub fn report(cam: &CameraDef, width: u32, height: u32, observed: &[PlacementObservation]) -> Vec<Value> {
-    observed.iter().map(|o| record(cam, width, height, o)).collect()
+    report_with_body(cam, width, height, observed, false)
 }
 
-fn record(cam: &CameraDef, width: u32, height: u32, o: &PlacementObservation) -> Value {
+pub fn report_with_body(cam: &CameraDef, width: u32, height: u32, observed: &[PlacementObservation], include_body: bool) -> Vec<Value> {
+    observed.iter().map(|o| record(cam, width, height, o, include_body)).collect()
+}
+
+fn record(cam: &CameraDef, width: u32, height: u32, o: &PlacementObservation, include_body: bool) -> Value {
     let mut why = Map::new();
     let mut gone = |key: &str, reason: &str| {
         why.insert(key.into(), json!(reason));
@@ -112,7 +120,8 @@ fn record(cam: &CameraDef, width: u32, height: u32, o: &PlacementObservation) ->
     };
     let screen_of = |name: &str| world(name).and_then(|p| project(cam, width, height, p).ok_or("behindCamera"));
     let mut landmarks = Map::new();
-    for name in REPORTED_LANDMARKS {
+    let body = ["upper_arm.L", "upper_arm.R", "thigh.L", "thigh.R"].into_iter().chain(EXTRA_JOINTS);
+    for name in REPORTED_LANDMARKS.into_iter().chain(body.filter(|_| include_body)) {
         let entry = match world(name) {
             Ok(p) => json!({"world":p.map(r4), "screen":screen_of(name).map_or_else(|r| gone(&format!("landmarks.{name}.screen"), r), pt2)}),
             Err(reason) => gone(&format!("landmarks.{name}"), reason),

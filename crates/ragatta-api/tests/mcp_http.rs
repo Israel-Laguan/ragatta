@@ -26,6 +26,8 @@ fn command(d: &std::path::Path, addr: &str) -> Command {
         .arg(d)
         .arg("--blob-dir")
         .arg(d.join("blobs"))
+        .arg("--sessions-dir")
+        .arg(d.join("sessions"))
         .env_remove("RAGATTA_MCP_TOKEN")
         .stdin(Stdio::null())
         .stdout(Stdio::null())

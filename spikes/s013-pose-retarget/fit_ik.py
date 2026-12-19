@@ -13,6 +13,8 @@ from pathlib import Path
 
 import numpy as np
 import retarget
+import landmarks
+import writing
 
 
 def build_camera_basis(cam_pos, cam_target, roll_deg=0.0):
@@ -39,7 +41,7 @@ def project_points(pts_world, cam_pos, right, up, fwd, focal_mm, sensor_h_mm=24.
     return np.stack([u, v], axis=-1), z
 
 
-def forward_kinematics_joints(skel, bone_map, root_pos, root_yaw_rad, overrides_deg, root_scale=(1.0, 1.0, 1.0)):
+def forward_kinematics_joints(skel, bone_map, root_pos, root_yaw_rad, overrides_deg, root_scale=(1.0, 1.0, 1.0), world_out=None):
     """Evaluate world positions of key COCO-equivalent rig joints."""
     root_q = retarget.euler_xyz_deg_to_quat([0.0, math.degrees(root_yaw_rad), 0.0])
     root_mat = retarget.mat4_from_trs(root_pos, root_q, root_scale)
@@ -56,7 +58,7 @@ def forward_kinematics_joints(skel, bone_map, root_pos, root_yaw_rad, overrides_
         node_deg = retarget.apply_bone_target(deg, axes, sign)
         local_override_q[j_idx] = retarget.euler_xyz_deg_to_quat(node_deg)
 
-    cache = {}
+    cache = {} if world_out is None else world_out
 
     def node_local(idx):
         if idx in skel["bind_locals"]:
@@ -158,6 +160,17 @@ def check_rig(skel, bone_map):
         raise ValueError("rig cannot be fitted: " + ", ".join(missing))
 
 
+def flexion_axis(skel, bone_map, bone, start, end):
+    """Signed canonical axis that most strongly moves the child toward +Z in bind."""
+    def depth(angle):
+        j = forward_kinematics_joints(skel, bone_map, [0, 0, 0], 0.0, {bone: angle})
+        return j[end][2] - j[start][2]
+
+    changes = [depth(axis) - depth(-axis) for axis in 30.0 * np.eye(3)]
+    i = int(np.argmax(np.abs(changes)))
+    return np.eye(3)[i] * np.sign(changes[i])
+
+
 def detect_knee_sign(skel, bone_map, shin_bone, knee_idx, ankle_idx):
     """+1 or -1: the sign of shin X rotation that bends this rig's knee backward (ankle towards -Z, behind the knee)."""
     j_p = forward_kinematics_joints(skel, bone_map, [0, 0, 0], 0.0, {shin_bone: [30.0, 0.0, 0.0]})
@@ -176,7 +189,7 @@ def mirrored_yaw(yaw, fwd):
     return math.atan2(m[0], m[2])
 
 
-def fit_ik(skel, bone_map, root_pos, init_yaw, cam, person, min_conf=0.45, root_scale=(1.0, 1.0, 1.0)):
+def fit_ik(skel, bone_map, root_pos, init_yaw, cam, person, min_conf=0.45, root_scale=(1.0, 1.0, 1.0), direction_targets=None, direction_weight=1.0, writing_on_knee=False):
     check_rig(skel, bone_map)
     cam_pos, right, up, fwd = build_camera_basis(cam["pos"], cam["target"], cam.get("rollDeg", 0.0))
     focal_mm = cam.get("focalLengthMm", 42.0)
@@ -202,7 +215,7 @@ def fit_ik(skel, bone_map, root_pos, init_yaw, cam, person, min_conf=0.45, root_
         sh_dz_sign = -1.0 if left_vis > right_vis else 1.0
     else:
         sh_dz_sign = -1.0 if k3[5][2] < k3[6][2] else 1.0
-    r_wr_closer = k3[10][2] < k3[6][2]
+    r_wr_closer = sc[10] >= min_conf and k3[10][2] < k3[6][2]
 
     # Parameter vector:
     # [0]=root_yaw_rad, [1..3]=spine, [4..6]=head, [7..9]=upper_arm.R, [10..12]=forearm.R,
@@ -223,12 +236,24 @@ def fit_ik(skel, bone_map, root_pos, init_yaw, cam, person, min_conf=0.45, root_
     knee_sign_l = detect_knee_sign(skel, bone_map, "shin.L", 13, 15)
     knee_sign_r = detect_knee_sign(skel, bone_map, "shin.R", 14, 16)
 
-    l_arm_ok = sc[7] >= min_conf and sc[9] >= min_conf
-    r_arm_ok = sc[8] >= min_conf and sc[10] >= min_conf
+    l_arm_ok = sc[5] >= min_conf and sc[7] >= min_conf
+    r_arm_ok = sc[6] >= min_conf and sc[8] >= min_conf
     l_leg_ok = sc[13] >= min_conf
     r_leg_ok = sc[14] >= min_conf
     l_ank_ok = sc[15] >= 0.35 and l_leg_ok
     r_ank_ok = sc[16] >= 0.35 and r_leg_ok
+
+    if writing_on_knee:
+        if not all(sc[i] >= min_conf for i in (5, 6, 7, 8, 9, 10, 11, 12, 14)):
+            raise ValueError("writing guidance needs confident arms, hips and right knee")
+        # The occluded left leg can be mislabeled as a second raised knee.
+        l_leg_ok, l_ank_ok, r_ank_ok = True, False, True
+        hip_axis = flexion_axis(skel, bone_map, "thigh.R", 12, 14)
+        knee_axis = -flexion_axis(skel, bone_map, "shin.R", 14, 16)
+        theta[22:25] = hip_axis * 90
+        lb[22:25] = -45 - 65 * abs(hip_axis)
+        ub[22:25] = -lb[22:25]
+        theta[26] = 90.0
 
     l_arm_fallback = retarget.canonical_to_named_pose(
         skel, bone_map, {"bones": {"leftUpperArm": [0.0, 0.0, -78.0], "leftLowerArm": [0.0, 0.0, 0.0]}}
@@ -257,7 +282,9 @@ def fit_ik(skel, bone_map, root_pos, init_yaw, cam, person, min_conf=0.45, root_
             ov["thigh.R"] = th[22:25].tolist()
         if l_ank_ok:
             ov["shin.L"] = [knee_sign_l * float(th[25]), 0.0, 0.0]
-        if r_ank_ok:
+        if writing_on_knee:
+            ov["shin.R"] = (knee_axis * th[26]).tolist()
+        elif r_ank_ok:
             ov["shin.R"] = [knee_sign_r * float(th[26]), 0.0, 0.0]
         return float(th[0]), ov
 
@@ -267,10 +294,10 @@ def fit_ik(skel, bone_map, root_pos, init_yaw, cam, person, min_conf=0.45, root_
         + ([4] if sc[4] >= min_conf else [])
         + ([8, 10] if r_arm_ok else [])
         + ([7, 9] if l_arm_ok else [])
-        + ([13] if l_leg_ok else [])
+        + ([13] if l_leg_ok and not writing_on_knee else [])
         + ([14] if r_leg_ok else [])
         + ([15] if l_ank_ok else [])
-        + ([16] if r_ank_ok else [])
+        + ([16] if r_ank_ok and not writing_on_knee else [])
     )
     for idx in fit_joints:
         if idx not in target_2d:
@@ -295,10 +322,18 @@ def fit_ik(skel, bone_map, root_pos, init_yaw, cam, person, min_conf=0.45, root_
                 diff = (g_uv - target_2d[idx]) * w
                 res.extend([diff[0], diff[1]])
 
+        if writing_on_knee:
+            projected = {i: (uv[idx_map[i]] - g_cx) / g_th for i in (9, 10, 14)}
+            res.extend(writing.residual(j3, projected, target_2d))
+        elif direction_targets:
+            actual = landmarks.directions(j3, direction_targets)
+            for name, wanted in direction_targets.items():
+                res.extend((actual[name] - wanted) * direction_weight)
+
         # Weak 3D depth-order prior (fixed residual length for Jacobian stability)
         dz_sh = z_cam[idx_map[5]] - z_cam[idx_map[6]]
-        res.append((dz_sh - sh_dz_sign * 0.15) * 0.4 if dz_sh * sh_dz_sign < 0.05 else 0.0)
-        if r_arm_ok and r_wr_closer:
+        res.append((dz_sh - sh_dz_sign * 0.15) * 0.4 if not writing_on_knee and dz_sh * sh_dz_sign < 0.05 else 0.0)
+        if not writing_on_knee and r_arm_ok and r_wr_closer:
             dz_wr = z_cam[idx_map[10]] - z_cam[idx_map[6]]
             res.append((dz_wr + 0.15) * 0.3 if dz_wr > -0.05 else 0.0)
         else:
@@ -337,6 +372,11 @@ def fit_ik(skel, bone_map, root_pos, init_yaw, cam, person, min_conf=0.45, root_
             A = J.T @ J + lam * np.eye(len(theta))
             g = J.T @ r
             step = -np.linalg.solve(A, g)
+            # Re-solve on free axes if the unconstrained step tries to push farther past a limit.
+            fixed = ((theta <= lb) & (step < 0)) | ((theta >= ub) & (step > 0))
+            if fixed.any():
+                step[fixed] = 0
+                step[~fixed] = -np.linalg.solve(A[~fixed][:, ~fixed], g[~fixed])
             th_new = np.clip(theta + step, lb, ub)
             r_new = residual(th_new)
             c_new = float(np.dot(r_new, r_new))
@@ -361,6 +401,10 @@ def fit_ik(skel, bone_map, root_pos, init_yaw, cam, person, min_conf=0.45, root_
         theta, cost = mirror_theta, mirror_cost
 
     yaw, ov = unpack(theta)
+    if writing_on_knee:
+        world = {}
+        forward_kinematics_joints(skel, bone_map, root_pos, yaw, ov, root_scale, world)
+        ov.update(writing.grip(skel, bone_map, world))
     for k in ov:
         ov[k] = [round(v, 3) for v in ov[k]]
     return {"rootYawRad": round(yaw, 4), "boneOverrides": ov, "finalCost": round(cost, 4), "mirror": {"chosen": chosen, **costs}}
@@ -387,7 +431,10 @@ def main():
     cam = cut["start"]["camera"]
     pl = cut["start"].get("placements", {}).get(args.placement, scene["placements"][args.placement])
     tf = pl.get("transform", scene["placements"][args.placement]["transform"])
-    person = json.loads(args.rtmw3d.read_text())["people"][args.person]
+    people = json.loads(args.rtmw3d.read_text()).get("people", [])
+    if not 0 <= args.person < len(people):
+        parser.error("no detection for the requested person")
+    person = people[args.person]
 
     unit_s = float(asset.get("unitScale", 1.0))
     pl_s = tf.get("scale", [1.0, 1.0, 1.0])

@@ -13,10 +13,17 @@ mod timeline;
 pub fn run(mut call: impl FnMut(&str, &str, &str, Value, u16) -> Value) {
     let scene: Value = serde_json::from_str(include_str!("../../../../docs/schemas/storyboard.example.json")).unwrap();
     call("load_scene", "POST", "scene/load", json!({"scene":scene}), 200);
-    let inspected =
-        call("inspect_asset", "POST", "assets/inspect", json!({"path":concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/test/CesiumMan.glb")}), 200);
+    let inspected = call(
+        "inspect_asset",
+        "POST",
+        "assets/inspect",
+        json!({"target_height_m":1.75,"path":concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/test/CesiumMan.glb")}),
+        200,
+    );
     assert!(inspected["selectableNodes"].as_array().is_some_and(|nodes| !nodes.is_empty()));
     assert_eq!(inspected["forwardAxisKnown"], false);
+    assert!((inspected["recommendedUnitScale"].as_f64().unwrap() * inspected["height"].as_f64().unwrap() - 1.75).abs() < 1e-5);
+    call("inspect_asset", "POST", "assets/inspect", json!({"asset_id":"TEST-CESIUMMAN","target_height_m":0}), 400);
     let light = json!({"id":"fill","kind":"point","intensity":2,"colorHex":"#fff","pos":[2,2,0]});
     assert_eq!(call("upsert_light", "PUT", "lights", json!({"light":light}), 200)["lightId"], "fill");
     let mut cut = scene["cuts"][1].clone();

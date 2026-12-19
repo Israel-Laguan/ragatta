@@ -3,7 +3,7 @@ use base64::prelude::{BASE64_STANDARD, Engine as _};
 use ragatta_capture::blob::sha256_hex;
 use serde_json::{Value, json};
 
-fn check_file(metadata: &Value) -> Vec<u8> {
+pub(super) fn check_file(metadata: &Value) -> Vec<u8> {
     let bytes = std::fs::read(metadata["path"].as_str().unwrap()).unwrap();
     assert_eq!(metadata["sha256"], sha256_hex(&bytes));
     let image = image::load_from_memory(&bytes).unwrap();

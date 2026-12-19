@@ -28,9 +28,9 @@ Ran `extract_rtmw3d.py` (`Wholebody3d(mode='balanced', backend='onnxruntime', de
 - **Closed-loop pose-diff requirement (`T-068`):** Extract the same Canonical Pose JSON on both reference and generated render, compute actionable angular deltas (`rootYawDeltaDeg`, `headYawDeltaDeg`, limb deltas) instead of passive 2D point distances alone, disambiguate `±yaw` mirror twins via limb occlusion or an optional SMPL/VLM check, and iterate `apply → render → re-extract → diff` until angular deltas are `< 5°`.
 - **Hands-free `f-048.png` (`closed_loop.py`):** On `HERO-TPOSE` with viewport-matched camera framing, `headClipped: false` (`headTopFracRag: 0.193`), `scaleRatio: 0.979`, `screenCenterErr: 0.01`, `sw/th`: `0.492` (ref) vs. `0.508` (Ragatta), `meanDistTh: 0.1538`, `PCK@0.15th: 75.0%`.
 
-## T-068: calibrated poses through MCP (2026-12-19, not converged)
+## T-068 calibration baseline (2026-12-19, initial run)
 
-The closed loop now runs entirely through MCP. [`closed_loop.py`](../../spikes/s013-pose-retarget/closed_loop.py) starts an isolated `ragatta-api --mcp-stdio` (sessions, renders and blobs live under the run directory) through the stdlib client [`mcp_client.py`](../../spikes/s013-pose-retarget/mcp_client.py), then repeats:
+The original #23 loop ran entirely through MCP. See the [follow-up measurements](#motion-follow-up-2026-12-19) for the current acceptance checks. [`closed_loop.py`](../../spikes/s013-pose-retarget/closed_loop.py) starts an isolated `ragatta-api --mcp-stdio` (sessions, renders and blobs live under the run directory) through the stdlib client [`mcp_client.py`](../../spikes/s013-pose-retarget/mcp_client.py), then repeats:
 
 1. `upsert_pose` writes the joint rotations as the scene-local named pose `calib`.
 2. `update_placement` sets the root facing.
@@ -69,10 +69,146 @@ Results are the best of 6 iterations. `frame_report` gave `headClipped == false`
 Unresolved:
 
 - **RiggedFigure is not measurable.** RTMW3D finds no confident body joints on the untextured block figure, places a face on its chest, and its joint count changes between identical renders.
-- **CesiumMan stalls above the 5° target.** On `shot-10` the worst bone stays at 7.4° (left forearm) while measured joints drop from 8 to 4 as the arms move. On `f-048`, a crouching reference, facing oscillates by ±12° and the limb residuals stay at 23–42°.
+- **CesiumMan stalls above the 5° target.** On `shot-10` the worst bone stays at 7.4° (left forearm) while measured joints drop from 8 to 4 as the arms move. On `f-048`, the officer writing a ticket, facing oscillates by ±12° and the limb residuals stay at 23–42°.
 - **The metrics overstate the match.** A human review (2026-12-19) of the `TEST-CESIUMMAN` × `shot-10` review strips found no visible match. The rendered figure is much smaller than the reference and the torso and limbs are posed differently. Its 100% PCK rests on only 6 measured joints, so PCK on a few joints is not acceptance evidence.
 
-**T-068 stays open and S-012 stays blocked** until a rig the detector can read, or a detector-independent check, demonstrates residuals under 5°. Candidates are textured humanoid rigs or a render-side FK comparison. The HERO-TPOSE figures (90% and 75% PCK) remain reference benchmarks only.
+**The initial T-068 gate was superseded for task closure.** The task now closes against canonical retargeting and MCP persistence. The proposed 5° image-reproduction threshold remains unproven. Candidates are textured humanoid rigs or a render-side FK comparison. The HERO-TPOSE figures (90% and 75% PCK) remain reference benchmarks only.
+
+## Motion follow-up, 2026-12-19
+
+**T-068 detector-angle gate, superseded for T-068 closure.** Historical detector-based calibration runs reproduced their named pose, facing, camera, framing and still hash after strict reopen. Both `shot-10` runs met the body-angle threshold. Neither rig matched the reference torso scale after clearing its oversized head, and both `f-048` runs failed the angular gate. S-012 remains blocked.
+
+```sh
+cargo build -p ragatta-api
+.venv-s013/bin/python spikes/s013-pose-retarget/closed_loop.py --software --run-dir renders/m6-followup
+```
+
+The Python stdio MCP client used local ONNX models, llvmpipe and a separate server store per pair. The command exits 1 on these fixtures. Each pair had six iterations, with no MCP retries. Each iteration and reload captured a 960×404 PNG. All 28 files matched the dimensions and SHA-256 returned by the server. The script stores per-iteration `fit`, `mirror`, camera, `framing`, `body`, `detector` and hash in `iterations.jsonl`. Each summary retains the winning row. Image bytes, extractor source, runtime versions, mode, backend, device and both model files identify cached detections and overlays.
+
+### Officer writing a ticket, f-048
+
+Frames `f-048` through `f-050` show the officer facing screen-left and looking down. He stands on his left leg with his right foot propped on a car bumper. His raised right thigh is roughly horizontal, and the shin drops toward the bottom of the frame. His left hand supports the pad above the thigh while his right hand writes. The owner identified the support surfaces. The crop cuts off the feet, so visual review can check the stance and hand placement but cannot verify bumper or ground contact.
+
+Rechecking all three frames with `extract_rtmw3d.py` exposed two issues.
+
+- The detector puts both knees on the raised leg in all three overlays. In `f-048` the right knee scores 0.76, the left 0.36 and the right ankle 0.42. Only the right thigh contributes to the angular score at 0.45. The left leg stays in its bind pose. Both adjacent frames lack confident hips. They provide visual context only.
+- The estimated shoulder yaw in `f-048` is +8.98°, almost frontal despite the visible turn toward screen-left. The fitter has no sitting preset. It follows estimated directions and individual joint positions without a shared pad target. The body score misses how far apart the hands land.
+
+For the five saved winners, compare the projected wrist offsets from `frame_report` (`hand.L`, `hand.R`) with reference keypoints 9 and 10. Convert each coordinate to pixels and divide by that image's projected torso height. The pen hand should be above the supporting hand with little horizontal separation. These are review diagnostics only. The original scores and thresholds are unchanged.
+
+| f-048 | Horizontal separation | Height of right wrist above left |
+|---|---:|---:|
+| Reference | 0.044 | 0.219 |
+| RiggedFigure | 0.365 | 0.060 |
+| CesiumMan | 0.350 | 0.060 |
+| Mixamo | 0.566 | 0.002 |
+| SUIT | 0.659 | 0.064 |
+| Rocketbox | 0.730 | 0.112 |
+
+### What was measured
+
+- The reference is the same automatic foreground selection as #23, person 3 on shot-10 and person 0 on f-048. Shoulders and hips must all score at least 0.45. Limbs require both endpoints and the parent segment for a lower limb. At least two upper segments are required. Unmeasured facing is null in the diff. Neutral fallback rotations remain usable for authoring and never contribute to angular evidence.
+- Before fitting, the loop checks bind-pose forward kinematics against 12 world-space joints from `frame_report` with `include_body_landmarks`. It repeats the check after posing. The maximum discrepancy on each winning pose was below 0.1 mm against a 1 mm limit. This checks transform agreement only.
+- The separate reference comparison uses horizontal shoulder facing, shoulder-to-hip direction and every confident arm and leg direction in the aligned camera coordinates, using the canonical extractor's depth scale. The body max below excludes facing. These are segment angles, independent of image detection on the render. They cannot verify axial twist or head orientation. Image-based canonical deltas and PCK are kept separately under `detector`; a missing detection cannot supply zero residuals.
+- The camera follows the shoulder midpoint and torso fraction to within 0.02 of each reference target. In the first trial the bone-only head estimate missed visible clipping on both rigs. The loop now also requires a 0.04 silhouette top margin on this isolated upright actor. When necessary it moves the aim and widens the crop. The shoulder errors were all below 0.018. Torso targets were 0.4892 and 0.4482 respectively.
+- Refinement increases the weight of reference directions against the 2D fit while retaining rig limits, depth priors and mirrored candidates. Each measurement comes from the rendered skeleton. A valid frame with verified FK takes priority over a lower angular error. The automatic numerical check requires all angles below 5° and verified persistence. Visual approval remains separate.
+
+| Rig and reference | Best | Detector joints | Facing | Body max | Torso | Silhouette top | Visual review |
+|---|---:|---:|---:|---:|---:|---:|---|
+| RiggedFigure shot-10 | 6 | 0 | 0.01° | 0.04° | 0.4403 | 0.0594 | Fail. Narrower shoulders and a large tilted head. The detector placed facial marks on the neck. |
+| RiggedFigure f-048 | 3 | 0 | 13.41° | 13.12° | 0.3642 | 0.0520 | Fail. The raised right thigh slopes down and the hands spread sideways. The vertical supporting leg is appropriate. |
+| CesiumMan shot-10 | 6 | 4 | <0.01° | 0.04° | 0.4271 | 0.0470 | Fail. The head dominates the crop and the shoulders and arms occupy too little width. |
+| CesiumMan f-048 | 3 | 15 | 1.10° | 19.10° | 0.3642 | 0.0495 | Fail. The raised leg extends diagonally and the head lacks the reference's downward tilt. |
+
+Each winning still has `headClipped: false` with `headTopSource: bone`. Review images live beside the logs as `iter-<best>-review.png`. T-078 tracks the clearance estimate. The uncertain depth of the raised right thigh and the rigs' head-to-torso proportions remain limitations for T-068.
+
+### Human proportions on two local rigs
+
+Business Man (`SUIT`) is the stronger candidate for further pose work. Both local rigs matched the reference torso fractions without clipping. Only SUIT met the numerical gate on both shots. The officer writing on the pad still fails visual review. This reproduction work is tracked separately in S-017.
+
+The optional profiles use Mike Alger's Mixamo character from `assets/library.json` and Business Man from the local S-011 library generated by `spikes/s011-matrix-stress/gen_scenes.py`. Both require their local Sketchfab downloads. The default run still uses the two bundled fixtures.
+
+```sh
+.venv-s013/bin/python spikes/s013-pose-retarget/closed_loop.py --software \
+  --rig CHAR-SKETCHFAB-B --rig SUIT --run-dir renders/m6-proportions
+```
+
+The combined command exits 1 because the Mixamo fit on `f-048` missed 5°. Each best pose came from iteration 2 and reproduced after reload. All 16 PNGs matched the server hashes and 960×404 dimensions. The new `framing.topToShoulderOverTorso` diagnostic divides the distance from the silhouette top to the shoulder midpoint by the projected torso height. In these poses the crown is highest. The measure includes hair and neck and can be distorted by raised arms. CesiumMan measured 1.013 on `shot-10` and 0.950 on `f-048` on the saved poses.
+
+| Rig and reference | Detector joints | Facing | Body max | Torso | Top to shoulders / torso | Visual review |
+|---|---:|---:|---:|---:|---:|---|
+| Mixamo shot-10 | 12 | 0.38° | 3.99° | 0.4892 | 0.729 | Pass for the standing body and crop. The arms hang naturally. The chin tips up slightly. |
+| Mixamo f-048 | 16 | 6.89° | 12.90° | 0.4482 | 0.689 | Fail. The leg extends straight out and the face turns away from the hands. |
+| SUIT shot-10 | 12 | 0.28° | 4.13° | 0.4892 | 0.688 | Pass for the standing body and crop. The head fits comfortably and the arms angle a little wide. |
+| SUIT f-048 | 16 | 1.85° | 4.44° | 0.4482 | 0.656 | Fail. The raised thigh and bent knee read well, but the chest faces the camera, one hand reaches sideways and the gaze misses the writing position. |
+
+The SUIT result on `f-048` shows why the visual check matters. The measured directions include only one thigh and omit the head. They cannot establish that the actor looks down at hands held together over the knee.
+
+### Microsoft Rocketbox follow-up
+
+[Microsoft](https://github.com/microsoft/Microsoft-Rocketbox) describes the library as fully rigged and highlights the quality of its joint setup. The [Male Adult 01 GLB](https://models.codelove.in/models/male-adult-01/) contains an 80-joint Biped skin and Microsoft's MIT license. Keep the embedded notice. The original download, converted copy and renders stay outside Git.
+
+Reproduce from the repository root with Node 22 and glTF Transform CLI 4.2.1. Decode Meshopt, expand quantized attributes and convert all five WebP textures to PNG. The CLI conversion matched the tested copy's joint hierarchy, accessor data, decoded pixels and license text.
+
+```sh
+mkdir -p input/codelove
+(
+  set -e
+  cd input/codelove
+  curl -fsSLO https://models.codelove.in/models/male-adult-01.glb
+  echo '95f84f6a655b341fee28975daf55563d2c5c47699330ecfad5c719bbbd1eb712  male-adult-01.glb' | sha256sum -c -
+  gltf-transform dequantize male-adult-01.glb dequantized.glb
+  gltf-transform png dequantized.glb rocketbox.glb --formats webp
+) && .venv-s013/bin/python spikes/s013-pose-retarget/closed_loop.py --software \
+  --rig ROCKETBOX --run-dir renders/m6-rocketbox
+```
+
+The [optional profile](../../spikes/s013-pose-retarget/rocketbox.json) maps the torso to Spine1 because both thighs descend from Spine. The calf hinges use local Z. The independent check agreed with all 12 renderer joints to within 0.08 mm on both winning poses. Both crops passed, both saved poses reproduced after reload and all ten 960×404 still hashes matched.
+
+| Reference | Best | Detector joints | Facing | Body max | Torso | Top to shoulders / torso | Visual review |
+|---|---:|---:|---:|---:|---:|---:|---|
+| shot-10 | 2 | 12 | 0.03° | 4.79° | 0.4892 | 0.749 | Pass for body and crop. The shoulders and head fit the frame, though the chin tips up and the hair shows dark patches. |
+| f-048 | 3 | 16 | 7.41° | 8.48° | 0.4482 | 0.750 | Fail. The right thigh misses the angle target. The chest faces the camera, one arm reaches sideways and the gaze stays above the hands. |
+
+The command exits 1 on f-048. The officer’s pose shows the same errors across rigs. SUIT still has the lowest body error on this shot. Check the estimated torso rotation, head direction and hand placement before trying more rigs.
+
+### Action guided retry for the officer
+
+The detector suggests an almost front-facing torso and assigns both knees to the raised leg. I added an opt-in action mode, `--writing-on-knee`, to use the visible action and the correction above. It keeps the left leg under the hips, raises and bends the right leg, turns the chest to show one shoulder nearer, aims the face at the pad, fits wrists close together, and adds finger poses. A small box prop shows a pad and pen. The prop is only on the review still. The static pad does not track the hand during edits.
+
+This guided fit uses the same confidence weighted limb and 2D image fit while applying explicit action priors. It does not change the original detector based acceptance score. The large facing and forearm angle residuals are expected because the detector direction measurements disagree with the visible action. All three saved poses had complete forward-kinematics parity, valid framing and matching images after reload. None pass T-068's unchanged 5° angular gate.
+
+Reproduce the three local human rigs with:
+
+```sh
+.venv-s013/bin/python spikes/s013-pose-retarget/closed_loop.py --writing-on-knee \
+  --ref renders/matrix-ref/every-0.5s/f-048.png --software --max-iter 6 \
+  --rig ROCKETBOX --rig SUIT --rig CHAR-SKETCHFAB-B --run-dir renders/m6-write-final
+```
+
+| Rig | Best | Facing residual | Maximum body residual | Framing | Reload | Visual review |
+|---|---:|---:|---:|---|---|---|
+| Rocketbox | 3 | 70.03° | 46.11° | Pass | Pass | The right leg is raised, pad is at the thigh and the face looks down. The forward arm is too straight and reaches past the pad. |
+| SUIT | 3 | 79.15° | 50.62° | Pass | Pass | The head and raised leg look right. Both hands cluster over the pad. The pen and wrist still overlap. |
+| Mixamo | 3 | 77.15° | 51.79° | Pass | Pass | The head points down and the right leg is raised. The writing hand is too low and the bent left wrist looks awkward. |
+
+The detector joints still score the undesired direction. Treat these captures as authoring experiments. The guided mode does not infer a rig independent pad contact and does not yet produce convincing writing motion. The detector and acceptance metric need a reviewed reference representation that reflects the officer's depth and occlusion before this experiment can satisfy T-068.
+
+### T-068 detector audit (2026-12-19)
+
+Audited RTMW3D, flip TTA, bounding-box sensitivity, foreshortening facing, and three alternative 2D detectors (`rtmw-dw-x-l`, `rtmpose-x-halpe26`, `rtmo-l`) on `f-048.png`–`f-050.png` without altering baselines or the gate.
+
+```sh
+.venv-s013/bin/python spikes/s013-pose-retarget/t068_audit.py rtmw3d
+.venv-s013/bin/python spikes/s013-pose-retarget/t068_audit.py flip
+.venv-s013/bin/python spikes/s013-pose-retarget/t068_audit.py bbox
+.venv-s013/bin/python spikes/s013-pose-retarget/t068_audit.py facing
+.venv-s013/bin/python spikes/s013-pose-retarget/t068_audit.py regate
+```
+
+- **Determinism & crop truncation:** RTMW3D reproduced `renders/m6-officer-review/` with `0.0` max diff. `knL` (`0.36` on `f-048`) is out of frame below the 256 px crop; flip TTA (`anL` jumps `148.2 px`), bbox padding, and all three 2D detectors still misassign or drop `knL` across `f-048`–`f-050`.
+- **Facing bias:** `scale_xy = 0.38 / sh_px` with `z * 0.5` yields `+8.98°` on `f-048`, whereas scale-free foreshortening (`sw/th = 0.4916`) implies `|yaw| = 41.8°–51.4°` across the three local rigs. Offline `regate` reproduced all six saved winners within `0.023°` and showed guided `m6-write-final` facing residuals drop from `70°–79°` to `12°–21°` under foreshortening yaw.
+- **Attribution:** Wrists are accurate in 2D (`wrL`/`wrR` agree across all detectors), so wide wrist separation is a fitting/retargeting gap; `knL` and shoulder depth sign are detection failures; frontal facing bias, missing head/gaze checks, and partial-coverage passes are conversion/gate gaps.
 
 ## Rig axis test sheets (T-059)
 

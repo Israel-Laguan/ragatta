@@ -245,3 +245,23 @@ fn a_frame_selects_the_evaluated_state_and_needs_an_explicit_anchor() {
     }
     assert_eq!(svc.bus.state(), before);
 }
+
+#[test]
+fn framed_anchor_and_group_edits_survive_reopen_export_and_stale_save() {
+    let (svc, d) = service(Fake::default());
+    let svc = svc.with_sessions_dir(d.path().join("sessions"));
+    for asset in ragatta_core::load_library_file(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/test/test-library.json"))).unwrap() {
+        svc.dispatch(ragatta_core::Diff::ImportAsset { asset }).unwrap();
+    }
+    let revision = svc.save_session("shots".into()).unwrap()["revision"].as_str().unwrap().to_owned();
+    frame(&svc, "wide", json!({"anchor":"end","targets":[{"placement_id":"actor","screen_u":0.33,"screen_v":0.5}]})).unwrap();
+    svc.apply_cut_overrides("wide".into(), serde_json::from_value(json!({"anchor":"start","group_id":"stage","visible":false})).unwrap()).unwrap();
+    let cuts = svc.bus.state().active_scene().unwrap().cuts.clone();
+    svc.save_session("shots".into()).unwrap();
+    assert_eq!(svc.save_session_with_revision("shots".into(), Some(revision)).unwrap_err().status, 409);
+    svc.open_session_with_options("shots".into(), true).unwrap();
+    assert_eq!(svc.bus.state().active_scene().unwrap().cuts, cuts);
+    let export = svc.export_scene(Default::default()).unwrap();
+    let bundled = ragatta_core::load_scene_file(std::path::Path::new(export["scene"].as_str().unwrap())).unwrap();
+    assert_eq!(bundled.cuts, cuts);
+}
