@@ -1846,7 +1846,8 @@
         "2026-12-17: Use coarse-to-fine root_yaw + tight spine yaw (±15 deg) + canonical occluded-limb fallback (fit_ik.py); verified 90.0% PCK@0.15th on HERO-TPOSE.",
         "2026-12-17: Extract Canonical Pose JSON on both ref and render, compute actionable angular deltas (rootYawDeltaDeg, headYawDeltaDeg, limb deltas), and disambiguate +/-yaw mirror twins via limb occlusion or SMPL/VLM.",
         "2026-12-17: Clarification: 90.0% PCK@0.15th on shot-10 vs repro-smith-matrix; 75.0% PCK@0.15th on f-048.png HERO-TPOSE.",
-        "2026-12-19: Not started in m6-characters, split at the task boundary (PR was 912 lines with T-069 alone). The closed loop needs rtmlib/ONNX models, cv2 and the reference shots in renders/matrix-ref, none of which are in the repo or this environment, so no PCK or sw/th numbers were recorded."
+        "2026-12-19: Not started in m6-characters, split at the task boundary (PR was 912 lines with T-069 alone). The closed loop needs rtmlib/ONNX models, cv2 and the reference shots in renders/matrix-ref, none of which are in the repo or this environment, so no PCK or sw/th numbers were recorded.",
+        "2026-12-19: Moved from m6-characters to the m6-motion plan (tracker/prs/pr-m6-motion.md); it still gates the S-012 stress retest. Optional spike: crate character-retargeting 0.1.0 exists on crates.io (PartiiGames, license (MIT OR Apache-2.0) AND Apache-2.0, 1 version, 3 downloads); its landmark input is unverified."
       ],
       "created": "2026-12-16",
       "updated": "2026-12-19"
