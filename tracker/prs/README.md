@@ -38,7 +38,7 @@ Estimates include tests, docs and mechanical changes. Each row owns its listed i
 
 | Plan | Branch | Items in order | Dependencies and estimates |
 |---|---|---|---|
-| [Motion](pr-m6-motion.md) and [retests](pr-m6-retests.md) | m6-motion-followup | T-068, T-070, combined motion and retest regressions, S-010 and S-012 | Owner approved one combined branch over 1,000 changed lines on 2026-12-19. T-070 done. S-010 needs a direct Codex MCP connection. T-068 remains open and blocks S-012. See the motion plan for measured size. |
+| [Motion](pr-m6-motion.md) and [retests](pr-m6-retests.md) | m6-motion-followup | T-068, T-070, combined motion and retest regressions, S-010 and S-012 | Owner approved one combined branch over 1,000 changed lines on 2026-12-19. T-070 done. This Codex session lacks direct Ragatta MCP access for S-010. Any authorized client with access may proceed. T-068 is complete against its original retargeting and MCP persistence scope. S-012 remains blocked on its scene retest and direct-agent prerequisites. See the motion plan for measured size. |
 | [Plan](pr-m7-reactive.md) | m7-reactive | F-025, F-026 | After M-006 closes. 28–36 files, 850–1,000 lines. |
 | [Plan](pr-m7-recovery.md) | m7-recovery | F-027, F-028 | After m7-reactive. 25–32 files, 700–950 lines. Closes M-007. |
 

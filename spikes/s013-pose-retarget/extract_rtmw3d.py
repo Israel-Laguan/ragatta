@@ -95,7 +95,12 @@ def main():
             failed = True
             continue
 
-        extract_image(model, img_path, img, args.out_dir)
+        try:
+            extract_image(model, img_path, img, args.out_dir)
+        except OSError as exc:
+            print(f"ERROR: failed to write extraction output for {img_path}: {exc}", file=sys.stderr)
+            failed = True
+            continue
 
     if failed:
         sys.exit(1)

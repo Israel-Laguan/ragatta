@@ -1,6 +1,6 @@
 # PR plan for m6-retests
 
-Bundled with [m6-motion-followup](pr-m6-motion.md) on 2026-12-19 under the owner's single-branch line-cap waiver. T-070 and the automated regressions landed in the working tree. [Test evidence](../../docs/spikes/012-motion-retests.md) records the limits of the isolated fixtures, the original yaw discrepancy, and pending real-agent and manual checks. S-010 awaits a direct Codex MCP connection. S-012 still requires T-068.
+Bundled with [m6-motion-followup](pr-m6-motion.md) on 2026-12-19 under the owner's single-branch line-cap waiver. T-070 and the automated regressions landed in the working tree. [Test evidence](../../docs/spikes/012-motion-retests.md) records the limits of the isolated fixtures, the original yaw discrepancy, and pending real-agent and manual checks. This Codex session lacks direct Ragatta MCP access for S-010. Any authorized client with direct access may run its acceptance procedure. S-012 does not require T-068’s expanded film-pose matching gate.
 
 Merges the former m6-forest-retest (S-010) and m6-stress-retest (S-012) plans. Both retests share one regression and manual QA pass over the M-006 tools.
 
@@ -12,7 +12,7 @@ Merges the former m6-forest-retest (S-010) and m6-stress-retest (S-012) plans. B
 - S-010 stays blocked until F-021 through F-024, F-029 through F-034, T-046, T-070, B-012 and B-013 are all done.
 - S-012 stays blocked until S-013, S-014, S-015, T-057, T-060, T-062 and T-069 are done. T-068 is closed against its original retargeting and MCP persistence scope, with pose JSON and modular characters demonstrated.
 
-S-010 can run as soon as its gate passes. Record its evidence then and open the PR once S-012 is also complete.
+S-010 can run through any authorized client as soon as its gate passes. Record its evidence then and open the PR once S-012 is also complete.
 
 ## Implementation order
 

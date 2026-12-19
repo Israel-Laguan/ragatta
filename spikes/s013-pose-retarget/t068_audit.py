@@ -30,16 +30,18 @@ DEFAULT_FRAMES = [
 ]
 
 
-def draw_labeled_overlay(img, kpts2d, scores, out_path, thr=0.3):
+def draw_labeled_overlay(img, kpts2d, scores, out_path, thr=0.3, selected_index=0):
     import cv2
     from rtmlib import draw_skeleton
 
     vis = draw_skeleton(img.copy(), np.asarray(kpts2d), np.asarray(scores), kpt_thr=thr) if len(kpts2d) else img.copy()
     if len(kpts2d):
-        # Label foreground person 0 body keypoints 0..16
-        for j in range(min(17, len(kpts2d[0]))):
-            x, y = int(round(kpts2d[0][j][0])), int(round(kpts2d[0][j][1]))
-            sc = float(scores[0][j])
+        if not 0 <= selected_index < len(kpts2d):
+            raise IndexError(f"selected person {selected_index} outside {len(kpts2d)} detections")
+        # Label the selected person's body keypoints 0..16 without reordering detections.
+        for j in range(min(17, len(kpts2d[selected_index]))):
+            x, y = int(round(kpts2d[selected_index][j][0])), int(round(kpts2d[selected_index][j][1]))
+            sc = float(scores[selected_index][j])
             color = (0, 255, 0) if sc >= 0.45 else (0, 200, 255) if sc >= thr else (0, 0, 255)
             cv2.circle(vis, (x, y), 3, color, -1)
             cv2.putText(vis, f"{j}:{sc:.2f}", (x + 3, y - 3), cv2.FONT_HERSHEY_SIMPLEX, 0.32, color, 1, cv2.LINE_AA)
@@ -97,6 +99,10 @@ def cmd_rtmw3d(args):
     for img_path in args.images:
         doc, overlay = detection_cache.extract(img_path, out / "cache", mode="balanced")
         img = cv2.imread(str(img_path))
+        if not doc.get("people"):
+            draw_labeled_overlay(img, [], [], out / f"{img_path.stem}.labeled.png")
+            report["frames"][img_path.stem] = {"fgIndex": None, "numPeople": 0, "measurementsAvailable": False}
+            continue
         p0 = retarget.pick_foreground(doc, "auto")
         fg_idx = p0["personIndex"]
         body_scores = {COCO17_NAMES[j]: round(float(p0["scores"][j]), 3) for j in range(17)}
@@ -106,11 +112,12 @@ def cmd_rtmw3d(args):
         max_diff_3d = None
         if baseline_path.is_file():
             base = json.loads(baseline_path.read_text())
-            bp0 = base["people"][fg_idx]
-            max_diff_2d = float(np.max(np.abs(np.array(p0["keypoints2d"]) - np.array(bp0["keypoints2d"]))))
-            max_diff_3d = float(np.max(np.abs(np.array(p0["keypoints3d"]) - np.array(bp0["keypoints3d"]))))
+            if fg_idx < len(base.get("people", [])):
+                bp0 = base["people"][fg_idx]
+                max_diff_2d = float(np.max(np.abs(np.array(p0["keypoints2d"]) - np.array(bp0["keypoints2d"]))))
+                max_diff_3d = float(np.max(np.abs(np.array(p0["keypoints3d"]) - np.array(bp0["keypoints3d"]))))
 
-        draw_labeled_overlay(img, [p["keypoints2d"] for p in doc["people"]], [p["scores"] for p in doc["people"]], out / f"{img_path.stem}.labeled.png")
+        draw_labeled_overlay(img, [p["keypoints2d"] for p in doc["people"]], [p["scores"] for p in doc["people"]], out / f"{img_path.stem}.labeled.png", selected_index=fg_idx)
         report["frames"][img_path.stem] = {
             "fgIndex": fg_idx,
             "numPeople": len(doc["people"]),
@@ -140,6 +147,9 @@ def cmd_flip(args):
         img = cv2.imread(str(img_path))
         h, w = img.shape[:2]
         orig_doc, _ = detection_cache.extract(img_path, args.out_dir / "rtmw3d/cache", mode="balanced")
+        if not orig_doc.get("people"):
+            report[img_path.stem] = {"measurementsAvailable": False, "reason": "original detector returned no people"}
+            continue
         orig_p = retarget.pick_foreground(orig_doc, "auto")
 
         flipped = cv2.flip(img, 1)
@@ -154,6 +164,9 @@ def cmd_flip(args):
             }
             for i in range(len(k3))
         ]
+        if not flip_people:
+            report[img_path.stem] = {"measurementsAvailable": False, "reason": "mirrored detector returned no people"}
+            continue
         # Pick person with closest hip/shoulder center after unflipping
         best_p = None
         best_dist = 1e9
@@ -199,6 +212,10 @@ def cmd_bbox(args):
         h, w = img.shape[:2]
         yolox_boxes = model.det_model(img)
         # Pick the officer box (largest area / center-right)
+        if len(yolox_boxes) == 0:
+            report[img_path.stem] = {name: {"measurementsAvailable": False, "reason": "detector returned no boxes"}
+                                     for name in ("yolox", "padded_bottom", "manual_officer")}
+            continue
         officer_box = max(yolox_boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
         padded_box = np.array([officer_box[0], max(0.0, officer_box[1] - 10.0), officer_box[2], float(h - 1)], dtype=np.float32)
         manual_box = np.array([240.0, 15.0, 510.0, float(h - 1)], dtype=np.float32)
@@ -207,6 +224,10 @@ def cmd_bbox(args):
         frame_res = {}
         for vname, box in variants.items():
             k3, sc, _, k2 = model.pose_model(img, bboxes=[box])
+            if len(k2) == 0:
+                frame_res[vname] = {"measurementsAvailable": False, "reason": "pose detector returned no people"}
+                draw_labeled_overlay(img, [], [], out / f"{img_path.stem}.{vname}.png")
+                continue
             draw_labeled_overlay(img, k2, sc, out / f"{img_path.stem}.{vname}.png")
             frame_res[vname] = {
                 "bbox": [round(float(x), 1) for x in box],
@@ -230,6 +251,9 @@ def cmd_facing(args):
     report = {"bindSwTh": bind_ratios, "frames": {}}
     for img_path in args.images:
         doc, _ = detection_cache.extract(img_path, args.out_dir / "rtmw3d/cache", mode="balanced")
+        if not doc.get("people"):
+            report["frames"][img_path.stem] = {"measurementsAvailable": False, "reason": "detector returned no people"}
+            continue
         p0 = retarget.pick_foreground(doc, "auto")
         k2 = p0["keypoints2d"]
         k3 = p0["keypoints3d"]
