@@ -399,12 +399,12 @@ impl RagattaMcp {
 
     #[tool(description = "Auto-generate a canonical RigProfile for a library asset from its glTF rest pose and boneMap (T-091). Undoable.")]
     async fn generate_rig_profile(&self, Parameters(r): Parameters<IdReq>) -> Result<CallToolResult, ErrorData> {
-        out(self.svc.generate_rig_profile(r.id))
+        self.blocking(move |s| s.generate_rig_profile(r.id)).await
     }
 
     #[tool(description = "Run independent FK verification on a profiled asset against a canonical pose or clip (T-091).")]
     async fn check_canonical_fk(&self, Parameters(r): Parameters<CheckCanonicalFkReq>) -> Result<CallToolResult, ErrorData> {
-        out(self.svc.check_canonical_fk(r))
+        self.blocking(move |s| s.check_canonical_fk(r)).await
     }
 
     #[tool(
@@ -416,7 +416,7 @@ impl RagattaMcp {
 
     #[tool(description = "Import a glTF animation into a reusable canonical clip in the active scene (T-092). Undoable.")]
     async fn import_canonical_clip(&self, Parameters(r): Parameters<ImportCanonicalClipReq>) -> Result<CallToolResult, ErrorData> {
-        out(self.svc.import_canonical_clip(r))
+        self.blocking(move |s| s.import_canonical_clip(r)).await
     }
 
     #[tool(

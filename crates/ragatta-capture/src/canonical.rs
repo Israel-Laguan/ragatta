@@ -1,7 +1,7 @@
 //! Automatic `RigProfile` generation, independent FK verification (T-091),
 //! and canonical clip importing (T-092) from glTF/GLB assets.
 
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat3, Mat4, Quat, Vec3};
 use ragatta_core::BoneTarget;
 use ragatta_core::canonical::{
     BoneFkError, BoneProfile, CanonicalBone, CanonicalClip, CanonicalPose, FkCheckReport, RigProfile, evaluate_canonical_world_rotations,
@@ -27,7 +27,7 @@ pub struct ExtractedSkeleton {
     pub inverse_bind_matrices: HashMap<usize, Mat4>,
     pub rest_vertices: Vec<Vec3>,
     pub joint_vertex_centroids: HashMap<usize, Vec3>,
-    pub joint_min_y: HashMap<usize, f32>,
+    pub joint_vertices: HashMap<usize, Vec<Vec3>>,
     pub vrm_bones: BTreeMap<CanonicalBone, usize>,
 }
 
@@ -127,20 +127,22 @@ pub fn extract_skeleton(path: &Path) -> Result<ExtractedSkeleton, String> {
 
     let mut skin_joints = Vec::new();
     let mut inverse_bind_matrices = HashMap::new();
-    if let Some(skin) = doc.skins().next() {
-        skin_joints = skin.joints().map(|j| j.index()).collect();
+    for skin in doc.skins() {
+        skin_joints.extend(skin.joints().map(|j| j.index()));
         let reader = skin.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
         if let Some(ibms) = reader.read_inverse_bind_matrices() {
-            for (&j, m) in skin_joints.iter().zip(ibms) {
+            for (&j, m) in skin.joints().map(|j| j.index()).collect::<Vec<_>>().iter().zip(ibms) {
                 inverse_bind_matrices.insert(j, Mat4::from_cols_array_2d(&m));
             }
         }
     }
+    skin_joints.sort_unstable();
+    skin_joints.dedup();
 
     let world_mats = compute_world_matrices(&nodes, &scene_roots);
     let mut rest_vertices = Vec::new();
     let mut joint_accum: HashMap<usize, (Vec3, f32)> = HashMap::new();
-    let mut joint_min_y: HashMap<usize, f32> = HashMap::new();
+    let mut joint_vertices: HashMap<usize, Vec<Vec3>> = HashMap::new();
 
     for node in doc.nodes() {
         let Some(mesh) = node.mesh() else { continue };
@@ -157,8 +159,9 @@ pub fn extract_skeleton(path: &Path) -> Result<ExtractedSkeleton, String> {
                 let wp = node_world.transform_point3(Vec3::from(*p));
                 rest_vertices.push(wp);
                 if let (Some(jv), Some(wv)) = (&joints_vec, &weights_vec) {
-                    let js = jv[vi];
-                    let ws = wv[vi];
+                    let (Some(&js), Some(&ws)) = (jv.get(vi), wv.get(vi)) else {
+                        return Err(format!("JOINTS_0/WEIGHTS_0 count is smaller than POSITION in {}", path.display()));
+                    };
                     for k in 0..4 {
                         if ws[k] > 0.1
                             && let Some(&j_node) = skin_joint_list.get(js[k] as usize)
@@ -166,10 +169,7 @@ pub fn extract_skeleton(path: &Path) -> Result<ExtractedSkeleton, String> {
                             let entry = joint_accum.entry(j_node).or_insert((Vec3::ZERO, 0.0));
                             entry.0 += wp * ws[k];
                             entry.1 += ws[k];
-                            let min_e = joint_min_y.entry(j_node).or_insert(f32::INFINITY);
-                            if wp.y < *min_e {
-                                *min_e = wp.y;
-                            }
+                            joint_vertices.entry(j_node).or_default().push(wp);
                         }
                     }
                 }
@@ -180,7 +180,7 @@ pub fn extract_skeleton(path: &Path) -> Result<ExtractedSkeleton, String> {
     let joint_vertex_centroids = joint_accum.into_iter().filter(|(_, (_, w))| *w > 0.0).map(|(j, (sum, w))| (j, sum / w)).collect();
     let vrm_bones = extract_vrm_humanoid(&doc, count);
 
-    Ok(ExtractedSkeleton { nodes, scene_roots, skin_joints, inverse_bind_matrices, rest_vertices, joint_vertex_centroids, joint_min_y, vrm_bones })
+    Ok(ExtractedSkeleton { nodes, scene_roots, skin_joints, inverse_bind_matrices, rest_vertices, joint_vertex_centroids, joint_vertices, vrm_bones })
 }
 
 fn compute_world_matrices(nodes: &[ExtractedNode], roots: &[usize]) -> Vec<Mat4> {
@@ -452,10 +452,18 @@ pub fn generate_rig_profile(path: &Path, bone_map: &BTreeMap<String, BoneTarget>
             .get(&b)
             .and_then(|&i| {
                 let fy = (m_canon * world_mats[i].w_axis.truncate()).y;
-                skel.joint_min_y.get(&i).map(|&my| (fy - my).max(0.0))
+                skel.joint_vertices.get(&i).and_then(|vertices| {
+                    let min_y = vertices.iter().map(|v| (m_canon * *v).y).fold(f32::INFINITY, f32::min);
+                    min_y.is_finite().then_some((fy - min_y).max(0.0))
+                })
             })
             .unwrap_or(0.06)
     };
+    let root_translation_parent_basis = resolved.get(&CanonicalBone::Pelvis).map(|&pelvis_idx| {
+        let parent_world = skel.nodes[pelvis_idx].parent.map(|parent_idx| world_mats[parent_idx]).unwrap_or(Mat4::IDENTITY);
+        let parent_linear_inverse = Mat3::from_mat4(parent_world).inverse();
+        (parent_linear_inverse * Mat3::from_quat(m_canon.inverse())).to_cols_array_2d()
+    });
 
     Ok(RigProfile {
         version: 1,
@@ -464,13 +472,17 @@ pub fn generate_rig_profile(path: &Path, bone_map: &BTreeMap<String, BoneTarget>
         head_size_m,
         sole_offset_l_m: sole_offset(CanonicalBone::LeftFoot),
         sole_offset_r_m: sole_offset(CanonicalBone::RightFoot),
+        root_translation_parent_basis,
         missing_core_bones,
         bones,
     })
 }
 
 /// Independent FK verification comparing evaluated joint directions against canonical hierarchy expectations.
-pub fn check_canonical_fk(skel: &ExtractedSkeleton, profile: &RigProfile, pose: &CanonicalPose, threshold_deg: f32) -> FkCheckReport {
+pub fn check_canonical_fk(skel: &ExtractedSkeleton, profile: &RigProfile, pose: &CanonicalPose, threshold_deg: f32) -> Result<FkCheckReport, String> {
+    if profile.bones.values().any(|bp| bp.node_index >= skel.nodes.len()) {
+        return Err("RigProfile references nodes that are missing from the current asset; regenerate the profile".into());
+    }
     let mut nodes = skel.nodes.clone();
     for (bone, bp) in &profile.bones {
         let q_canon = pose.rotations.get(bone).map(|q| Quat::from_array(*q).normalize()).unwrap_or(Quat::IDENTITY);
@@ -506,7 +518,7 @@ pub fn check_canonical_fk(skel: &ExtractedSkeleton, profile: &RigProfile, pose: 
     }
 
     let passed = profile.missing_core_bones.is_empty() && max_error_deg <= threshold_deg;
-    FkCheckReport { passed, threshold_deg, max_error_deg, missing_core_bones: profile.missing_core_bones.clone(), bones }
+    Ok(FkCheckReport { passed, threshold_deg, max_error_deg, missing_core_bones: profile.missing_core_bones.clone(), bones })
 }
 
 /// Imports one glTF animation into a `CanonicalClip` by evaluating the source hierarchy at every keyframe timestamp.
@@ -530,8 +542,15 @@ pub fn import_canonical_clip(
 
     let mut times_set = BTreeSet::<u32>::new();
     let mut channels_data = Vec::new();
-    for ch in anim.channels() {
-        let target_node = ch.target().node().index();
+    for (channel_index, ch) in anim.channels().enumerate() {
+        let target_node = doc.as_json().animations[anim.index()].channels[channel_index].target.node.value();
+        if target_node >= skel.nodes.len() {
+            return Err(format!("animation channel targets missing node {target_node}"));
+        }
+        let interpolation = ch.sampler().interpolation();
+        if interpolation != gltf::animation::Interpolation::Linear {
+            return Err(format!("animation interpolation {interpolation:?} is unsupported for canonical clip import; only LINEAR is supported"));
+        }
         let reader = ch.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
         let Some(inputs) = reader.read_inputs() else { continue };
         let times: Vec<f32> = inputs.collect();
@@ -539,7 +558,7 @@ pub fn import_canonical_clip(
             times_set.insert((t * 10000.0).round() as u32);
         }
         let Some(outputs) = reader.read_outputs() else { continue };
-        channels_data.push((target_node, ch.sampler().interpolation(), times, outputs_to_vec(outputs)));
+        channels_data.push((target_node, interpolation, times, outputs_to_vec(outputs)));
     }
     if times_set.is_empty() {
         return Err("animation has no keyframes".into());
@@ -663,7 +682,7 @@ mod tests {
             let skel = extract_skeleton(&p).unwrap();
             let profile = generate_rig_profile(&p, &BTreeMap::new()).unwrap();
             assert!(profile.missing_core_bones.is_empty(), "{rel} missing {:?}", profile.missing_core_bones);
-            let report = check_canonical_fk(&skel, &profile, &pose, 2.0);
+            let report = check_canonical_fk(&skel, &profile, &pose, 2.0).unwrap();
             assert!(report.passed, "{rel} FK failed: max_err={}", report.max_error_deg);
         }
     }

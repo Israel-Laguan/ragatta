@@ -6,7 +6,7 @@
 //! In T-pose every canonical bone has identity `[0, 0, 0, 1]` local and world rotation.
 
 use crate::model::Vec3Arr;
-use glam::{EulerRot, Quat, Vec3};
+use glam::{EulerRot, Mat3, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -335,8 +335,8 @@ impl CanonicalBone {
             "foot.R" | "rightFoot" => Some(RightFoot),
             "eye.L" | "leftEye" => Some(LeftEye),
             "eye.R" | "rightEye" => Some(RightEye),
-            "thumb_proximal.L" | "leftThumbMetacarpal" | "leftThumbProximal" => Some(LeftThumbProximal),
-            "thumb_intermediate.L" | "leftThumbIntermediate" => Some(LeftThumbIntermediate),
+            "thumb_proximal.L" | "leftThumbMetacarpal" => Some(LeftThumbProximal),
+            "thumb_intermediate.L" | "leftThumbProximal" => Some(LeftThumbIntermediate),
             "thumb_distal.L" | "leftThumbDistal" => Some(LeftThumbDistal),
             "index_proximal.L" | "leftIndexProximal" => Some(LeftIndexProximal),
             "index_intermediate.L" | "leftIndexIntermediate" => Some(LeftIndexIntermediate),
@@ -350,8 +350,8 @@ impl CanonicalBone {
             "little_proximal.L" | "leftLittleProximal" => Some(LeftLittleProximal),
             "little_intermediate.L" | "leftLittleIntermediate" => Some(LeftLittleIntermediate),
             "little_distal.L" | "leftLittleDistal" => Some(LeftLittleDistal),
-            "thumb_proximal.R" | "rightThumbMetacarpal" | "rightThumbProximal" => Some(RightThumbProximal),
-            "thumb_intermediate.R" | "rightThumbIntermediate" => Some(RightThumbIntermediate),
+            "thumb_proximal.R" | "rightThumbMetacarpal" => Some(RightThumbProximal),
+            "thumb_intermediate.R" | "rightThumbProximal" => Some(RightThumbIntermediate),
             "thumb_distal.R" | "rightThumbDistal" => Some(RightThumbDistal),
             "index_proximal.R" | "rightIndexProximal" => Some(RightIndexProximal),
             "index_intermediate.R" | "rightIndexIntermediate" => Some(RightIndexIntermediate),
@@ -464,7 +464,8 @@ impl CanonicalPose {
             return Err(format!("canonical pose `{}`: rootTranslationHipUnits must be finite", self.id));
         }
         for (bone, q) in &self.rotations {
-            if !q.iter().all(|v| v.is_finite()) || Quat::from_array(*q).length_squared() < 1e-6 {
+            let length_squared = Quat::from_array(*q).length_squared();
+            if !q.iter().all(|v| v.is_finite()) || !length_squared.is_finite() || length_squared < 1e-6 {
                 return Err(format!("canonical pose `{}`: invalid quaternion on `{}`", self.id, bone.crosswalk_name()));
             }
         }
@@ -521,7 +522,8 @@ impl CanonicalClip {
                 return Err(format!("canonical clip `{}`: track `{}` length {} != {n}", self.id, bone.crosswalk_name(), track.len()));
             }
             for q in track {
-                if !q.iter().all(|v| v.is_finite()) || Quat::from_array(*q).length_squared() < 1e-6 {
+                let length_squared = Quat::from_array(*q).length_squared();
+                if !q.iter().all(|v| v.is_finite()) || !length_squared.is_finite() || length_squared < 1e-6 {
                     return Err(format!("canonical clip `{}`: invalid quaternion in track `{}`", self.id, bone.crosswalk_name()));
                 }
             }
@@ -604,6 +606,8 @@ pub struct RigProfile {
     pub head_size_m: f32,
     pub sole_offset_l_m: f32,
     pub sole_offset_r_m: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_translation_parent_basis: Option<[[f32; 3]; 3]>,
     #[serde(default)]
     pub missing_core_bones: Vec<CanonicalBone>,
     pub bones: BTreeMap<CanonicalBone, BoneProfile>,
@@ -620,9 +624,12 @@ impl RigProfile {
 
     /// Converts hip-height-normalized canonical root translation into the pelvis parent's glTF space.
     pub fn root_translation_in_parent(&self, root_hip_units: Vec3Arr) -> Option<Vec3> {
+        let world_canon = Vec3::from(root_hip_units) * self.hip_height_m;
+        if let Some(basis) = self.root_translation_parent_basis {
+            return Some(Mat3::from_cols_array_2d(&basis) * world_canon);
+        }
         let bp = self.bones.get(&CanonicalBone::Pelvis)?;
         let r_parent = Quat::from_array(bp.corrected_parent_frame).normalize();
-        let world_canon = Vec3::from(root_hip_units) * self.hip_height_m;
         Some(r_parent.inverse() * world_canon)
     }
 
@@ -636,7 +643,8 @@ impl RigProfile {
         if !self.head_size_m.is_finite() || self.head_size_m <= 0.0 {
             return Err("RigProfile: headSizeM must be finite and > 0".into());
         }
-        if !self.model_to_canonical_rot.iter().all(|v| v.is_finite()) || Quat::from_array(self.model_to_canonical_rot).length_squared() < 1e-6 {
+        let model_length_squared = Quat::from_array(self.model_to_canonical_rot).length_squared();
+        if !self.model_to_canonical_rot.iter().all(|v| v.is_finite()) || !model_length_squared.is_finite() || model_length_squared < 1e-6 {
             return Err("RigProfile: invalid modelToCanonicalRot".into());
         }
         for (bone, bp) in &self.bones {
@@ -644,13 +652,23 @@ impl RigProfile {
                 return Err(format!("RigProfile: bone `{}` has empty nodeName", bone.crosswalk_name()));
             }
             for q in [bp.rest_world_rot, bp.corrected_rest_frame, bp.corrected_parent_frame, bp.tpose_correction_world] {
-                if !q.iter().all(|v| v.is_finite()) || Quat::from_array(q).length_squared() < 1e-6 {
+                let length_squared = Quat::from_array(q).length_squared();
+                if !q.iter().all(|v| v.is_finite()) || !length_squared.is_finite() || length_squared < 1e-6 {
                     return Err(format!("RigProfile: invalid quaternion on `{}`", bone.crosswalk_name()));
                 }
             }
             if !bp.length_m.is_finite() || bp.length_m < 0.0 {
                 return Err(format!("RigProfile: invalid lengthM on `{}`", bone.crosswalk_name()));
             }
+        }
+        if let Some(basis) = self.root_translation_parent_basis {
+            if !basis.iter().flatten().all(|v| v.is_finite()) || Mat3::from_cols_array_2d(&basis).determinant().abs() < 1e-8 {
+                return Err("RigProfile: invalid rootTranslationParentBasis".into());
+            }
+        }
+        let missing: Vec<_> = CanonicalBone::CORE_BONES.into_iter().filter(|bone| !self.bones.contains_key(bone)).collect();
+        if missing != self.missing_core_bones {
+            return Err("RigProfile: missingCoreBones must list exactly the core bones absent from bones".into());
         }
         Ok(())
     }

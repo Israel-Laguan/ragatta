@@ -54,7 +54,16 @@ impl Service {
         let profile = generate_rig_profile(Path::new(&asset.source_uri), &asset.bone_map).map_err(ApiError::bad)?;
         let missing = profile.missing_core_bones.clone();
         let mapped_count = profile.bones.len();
-        self.dispatch(Diff::SetRigProfile { asset_id: asset_id.clone(), profile: profile.clone() })?;
+        let source_uri = asset.source_uri.clone();
+        let content_hash = asset.content_hash.clone();
+        let bone_map = asset.bone_map.clone();
+        self.dispatch_with(|state| {
+            let current = state.library.get(&asset_id).ok_or_else(|| ReconcileError::UnknownAsset(asset_id.clone()))?;
+            if current.source_uri != source_uri || current.content_hash != content_hash || current.bone_map != bone_map {
+                return Err(ReconcileError::Invalid(format!("asset `{asset_id}` changed while its rig profile was generated; retry generation")));
+            }
+            Ok(Diff::SetRigProfile { asset_id: asset_id.clone(), profile: profile.clone() })
+        })?;
         Ok(json!({
             "assetId": asset_id,
             "mappedBones": mapped_count,
@@ -81,9 +90,11 @@ impl Service {
                 let mut worst_err = 0.0_f32;
                 let mut worst_time = 0.0_f32;
                 let mut all_passed = true;
+                let mut unwrapped = clip.clone();
+                unwrapped.looping = false;
                 for &t in &clip.sample_times_sec {
-                    let pose = clip.sample(t);
-                    let rep = check_canonical_fk(&skel, profile, &pose, threshold);
+                    let pose = unwrapped.sample(t);
+                    let rep = check_canonical_fk(&skel, profile, &pose, threshold).map_err(ApiError::bad)?;
                     if !rep.passed {
                         all_passed = false;
                     }
@@ -102,7 +113,7 @@ impl Service {
                 }));
             }
             let pose = clip.sample(r.time_sec.unwrap_or(0.0));
-            let rep: FkCheckReport = check_canonical_fk(&skel, profile, &pose, threshold);
+            let rep: FkCheckReport = check_canonical_fk(&skel, profile, &pose, threshold).map_err(ApiError::bad)?;
             return serde_json::to_value(rep).map_err(|e| ApiError::new(500, "serialization", e.to_string()));
         }
 
@@ -117,7 +128,7 @@ impl Service {
             CanonicalPose { id: "t-pose".into(), label: "T-Pose".into(), ..Default::default() }
         };
 
-        let rep = check_canonical_fk(&skel, profile, &pose, threshold);
+        let rep = check_canonical_fk(&skel, profile, &pose, threshold).map_err(ApiError::bad)?;
         serde_json::to_value(rep).map_err(|e| ApiError::new(500, "serialization", e.to_string()))
     }
 

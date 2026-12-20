@@ -17,7 +17,11 @@ impl Capturer for FakeCapturer {
 fn setup_service() -> (tempfile::TempDir, Arc<ragatta_api::service::Service>) {
     let dir = tempfile::tempdir().unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let svc = Arc::new(ragatta_api::service::Service::new(FakeCapturer, dir.path().join("out"), dir.path().join("blobs")).unwrap());
+    let svc = Arc::new(
+        ragatta_api::service::Service::new(FakeCapturer, dir.path().join("out"), dir.path().join("blobs"))
+            .unwrap()
+            .with_sessions_dir(dir.path().join("sessions")),
+    );
     for asset in load_library_file(&root.join("assets/test/test-library.json")).unwrap() {
         svc.dispatch(Diff::ImportAsset { asset }).unwrap();
     }
