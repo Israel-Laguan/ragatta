@@ -104,7 +104,7 @@ fn upsert_generated_library(blob_dir: &Path, asset: &AssetDef) -> Result<(), Reb
     std::fs::create_dir_all(blob_dir).map_err(|e| RebakeError::Storage(e.to_string()))?;
     let path = blob_dir.join(GENERATED_MANIFEST_NAME);
     let lock_path = blob_dir.join("generated-library.lock");
-    let lock_file = File::options().create(true).read(true).write(true).open(lock_path).map_err(|e| RebakeError::Storage(e.to_string()))?;
+    let lock_file = File::options().create(true).truncate(false).read(true).write(true).open(lock_path).map_err(|e| RebakeError::Storage(e.to_string()))?;
     fs2::FileExt::lock_exclusive(&lock_file).map_err(|e| RebakeError::Storage(e.to_string()))?;
     let mut entries = load_generated_library(blob_dir)?;
     if let Some(existing) = entries.iter_mut().find(|a| a.id == asset.id) {
