@@ -81,6 +81,7 @@ impl TabViewer for Viewer<'_> {
                 let rect = ui.max_rect();
                 *self.viewport = Some(rect);
                 crate::hud::draw(ui, rect, self.hud);
+                self.hud.tool.draw(ui, rect, self.live, &self.panels.scene.selection, self.prefs.grid_snap_m);
                 if self.overlay > 0.0 {
                     // The scene camera blurs itself (`viewport_helpers`); the overlay only dims, less so when blurred.
                     let painter = ui.painter();

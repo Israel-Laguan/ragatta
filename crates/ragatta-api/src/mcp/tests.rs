@@ -156,7 +156,7 @@ async fn pose_test_sheet_renders_every_probe_without_touching_the_session() {
         let scene = states[i].active_scene().unwrap();
         assert_eq!(scene.placements.len(), 1, "the asset alone");
         assert_eq!(states[i].library, before.library);
-        scene.pose(&states[i].library["RIG"], "probe").unwrap().bone_overrides.clone()
+        scene.pose(&states[i].library["RIG"], "probe").unwrap().legacy_euler.clone()
     };
     assert_eq!(probe(0), [("head".to_string(), [-30.0, 0.0, 0.0])].into());
     assert_eq!(probe(1), [("head".to_string(), [30.0, 0.0, 0.0])].into());

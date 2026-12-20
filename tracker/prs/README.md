@@ -30,28 +30,22 @@ A plan file (items, order, file estimate) lives here only while its PR is planne
 | [#21](https://github.com/Israel-Laguan/ragatta/pull/21) | m6-fx | T-066, B-021 (B-015 stays in backlog) | merged 2026-12-19. 25 files, 993 changed lines (+800 / −193). |
 | [#22](https://github.com/Israel-Laguan/ragatta/pull/22) | m6-characters | T-069 (T-068 moved to m6-motion) | merged 2026-12-19. 29 files, about 1,250 changed lines (+1,170 / −80) after review fixes; 1,016 at first review. Owner waived the 16-line overage; the review fixes (about 200 lines, mostly tests) are not covered by that waiver. |
 | [#23](https://github.com/Israel-Laguan/ragatta/pull/23) | m6-motion | T-055, T-061, T-068 | merged 2026-12-19: 38 files, about 1,940 changed lines (+1,565 / −374). Owner waiver granted 2026-12-19 for one bundled PR over the line cap. T-055 and T-061 done; T-068 calibration built but not converged, so T-068 stays open and S-012 blocked. |
-| [#25](https://github.com/Israel-Laguan/ragatta/pull/25) | m6-visual | S-008, T-043, S-007, T-067, T-073 | open: 22 files, about 612 changed lines (+413 / −199). |
+| [#25](https://github.com/Israel-Laguan/ragatta/pull/25) | m6-visual | S-008, T-043, S-007, T-067, T-073 | merged 2026-12-19. 22 files, 629 changed lines (+430 / −199). |
 | [#26](https://github.com/Israel-Laguan/ragatta/pull/26) | m6-motion-followup | T-068, T-070, combined motion and retest regressions | merged 2026-12-19 |
 | [#27](https://github.com/Israel-Laguan/ragatta/pull/27) | m6-retest-fixes | S-010, S-012, T-081..T-084, M-006 closeout prep | merged 2026-12-19 |
 | [#28](https://github.com/Israel-Laguan/ragatta/pull/28) | m6-closeout | M-006, F-025 | merged 2026-12-19 |
 | [#29](https://github.com/Israel-Laguan/ragatta/pull/29) | m7-reactive | F-026, F-025 desktop follow-up | merged 2026-12-20. 27 files, 965 changed lines (+870 / −95). |
+| [#30](https://github.com/Israel-Laguan/ragatta/pull/30) | m7-recovery | F-027, F-028, F-025, M-007 | merged 2026-12-20. 31 files (+793 / −176). |
+| [#31](https://github.com/Israel-Laguan/ragatta/pull/31) | m8-canonical-rig | T-090..T-092 | merged 2026-12-20. 25 files (+1,987 / −20). Owner waived the line cap. |
+| [#32](https://github.com/Israel-Laguan/ragatta/pull/32) | m8-rebake | T-093, T-094, F-036, S-018, M-008 | merged 2026-12-20. 34 files (+7,295 / −50). Owner waived the line cap. |
+| Local | m9-teatrino-prep | T-071, T-072, T-074, T-076, T-077, T-095..T-098, F-035, F-037, M-009 | Implemented locally. Owner approved one oversized change on 2026-12-20 including the editor work. 89 files, 6,402 changed lines (+5,520 / −882). |
 
-## Planned PRs
+## Completion
 
-Estimates include tests, docs and mechanical changes. Each row owns its listed items. Dependencies refer to merged work or earlier items in the same bundle. Independent work can proceed in parallel.
-
-| Plan | Branch | Items in order | Dependencies and estimates |
-|---|---|---|---|
-| [Plan](pr-m7-recovery.md) | m7-recovery | F-027, F-028, F-025 API follow-up | Implemented locally after #29. Closes M-007. |
-| [Plan](pr-m8-canonical-rig.md) | m8-canonical-rig | T-090, T-091, T-092, T-093, T-094, F-036, S-018 | M-008 independent of M-007; likely split at T-092\|T-093 into m8-canonical-rig and m8-rebake. |
-| [Plan](pr-m9-teatrino-prep.md) | m9-teatrino-prep | T-095, T-072, T-071, F-035, T-096, T-097, F-037, T-098 | M-009 after M-008 closes; expect split after T-095 migration. |
+No planned work remains in Ragatta. T-027 was dropped by owner decision. The [il_teatrino seed plan](../../docs/il-teatrino-seed.md) describes work for a separate repository. The local row has no assigned PR number.
 
 ## Sizing and completion
 
 - Bundle small groups with compatible adjacent items in dependency order. Recalculate unique files and additions plus deletions before opening. If the bundle exceeds either cap, split at an item boundary and report the measured size. Keep a group planned if no compatible bundle fits.
 - For code changes, run Cargo formatting checks, workspace Clippy across all targets with warnings denied, and workspace tests before committing. Update API documentation and transport tests with each changed tool. Use recorded spike evidence unless a retest specifically requires an authorized run.
 - Update item statuses and record evidence through `tracker.py`. Mark delivered items done when ready for merge. In the closeout commit replace the plan link with the PR number and remove the completed plan. Preserve any unfinished items in the planned list.
-- Keep S-010 and S-012 blocked until their respective gates pass. If research leaves a required capability missing, add an implementation item to M-006 and link it to the dependent retest.
-- Close M-006 only after all required children and both retests are complete. At closeout, a reproduced B-015 blocks closure. If still unconfirmed, record the review and run `python3 tracker/tracker.py milestone B-015 -` to retain it in backlog. T-043 remains an independent task bundled with visual work.
-- Start M-007 only after M-006 closes.
-- M-008 may run in parallel with M-007; M-009 starts after M-008 closes; `il_teatrino` is seeded only after M-009's seed plan.

@@ -262,7 +262,24 @@ impl ScenePanel {
             });
             let (library, scene) = (&live.state.library, live.state.active_scene());
             egui::ScrollArea::vertical().show(ui, |ui| match self.draft.as_mut() {
-                Some(Draft::Placement(p)) => edit_placement(ui, p, library, scene, grid_snap_m),
+                Some(Draft::Placement(p)) => {
+                    let mut chars = live.state.characters.clone();
+                    if let Some(scene) = scene {
+                        chars.extend(scene.character_overrides.clone());
+                    }
+                    if !chars.is_empty() {
+                        egui::ComboBox::from_label("Character").selected_text(p.character_id.as_deref().unwrap_or("Base asset")).show_ui(ui, |ui| {
+                            ui.selectable_value(&mut p.character_id, None, "Base asset");
+                            for (id, c) in chars {
+                                if ui.selectable_value(&mut p.character_id, Some(id.clone()), id).clicked() && p.asset_id != c.asset_id {
+                                    p.asset_id = c.asset_id;
+                                    retarget(p, library.get(&p.asset_id), scene);
+                                }
+                            }
+                        });
+                    }
+                    edit_placement(ui, p, library, scene, grid_snap_m)
+                }
                 Some(Draft::Light(l)) => edit_light(ui, l),
                 Some(Draft::Group(g)) => edit_group(ui, g),
                 None => {}
@@ -317,6 +334,7 @@ fn edit_placement(
             }
         });
         if p.asset_id != before {
+            p.character_id = None;
             // A name still showing the old asset's name follows the swap; a custom name stays.
             if library.get(&before).is_some_and(|old| old.name == p.name) {
                 p.name = library.get(&p.asset_id).map(|a| a.name.clone()).unwrap_or_default();

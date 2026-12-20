@@ -53,6 +53,7 @@ pub fn translate(cam: &mut CameraDef, delta: Vec3) {
 
 /// Left drag orbits, right/middle drag pans, scroll dollies, WASD/QE fly (Shift faster); only while the cursor is over the viewport.
 pub fn input(
+    hud: Res<crate::hud::Hud>,
     rect: Res<ViewportRect>,
     window: Single<&Window, With<PrimaryWindow>>,
     mouse: (Res<ButtonInput<MouseButton>>, Res<AccumulatedMouseMotion>, Res<AccumulatedMouseScroll>),
@@ -61,7 +62,7 @@ pub fn input(
     mut live: ResMut<LiveScene>,
 ) {
     let over = rect.0.zip(window.cursor_position()).is_some_and(|(r, c)| r.contains(bevy_egui::egui::pos2(c.x, c.y)));
-    if !over || !live.can_edit() {
+    if hud.tool.dragging || !over || !live.can_edit() {
         return;
     }
     let (buttons, motion, scroll) = mouse;

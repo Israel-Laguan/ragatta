@@ -15,7 +15,7 @@ use egui_dock::DockArea;
 use ragatta_app::recovery::{self, Recovery};
 use ragatta_app::sessions::Sessions;
 use ragatta_app::{Panels, assets, camera, dock, hud, shell, viewport, viewport_helpers};
-use ragatta_core::{AppState, Diff, load_libraries, load_scene_file, reconcile};
+use ragatta_core::{AppState, Diff, load_scene_file, reconcile};
 use shell::Shell;
 use std::path::PathBuf;
 
@@ -46,8 +46,12 @@ struct Args {
 /// Library and optional scene or session, through the same Diffs the API uses. A `--session` is read once and attached.
 fn load(args: &Args, sessions: &mut Sessions) -> Result<AppState, String> {
     let mut state = AppState::default();
-    for asset in load_libraries(&args.library).map_err(|e| e.to_string())? {
+    let library = ragatta_capture::character::libraries(&args.library)?;
+    for asset in library.assets {
         state = reconcile(&state, Diff::ImportAsset { asset }).map_err(|e| e.to_string())?.0;
+    }
+    for character in library.characters {
+        state = reconcile(&state, Diff::ImportCharacter { character }).map_err(|e| e.to_string())?.0;
     }
     if let Some(path) = &args.scene {
         let scene = load_scene_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -65,8 +69,9 @@ fn load(args: &Args, sessions: &mut Sessions) -> Result<AppState, String> {
 fn main() -> Result<(), String> {
     let args = Args::parse();
     let mut sessions = Sessions::new(ragatta_session::SessionStore::new(&args.sessions_dir));
-    let state = load(&args, &mut sessions)?;
+    let mut state = load(&args, &mut sessions)?;
     let blobs = ragatta_capture::blob::BlobStore::open(&args.blob_dir).map_err(|e| format!("{}: {e}", args.blob_dir.display()))?;
+    ragatta_capture::character::prepare(&mut state, &blobs).map_err(|e| e.to_string())?;
     let prefs_path = PathBuf::from(".ragatta/app-prefs.json");
     let prefs = ragatta_app::prefs::AppPrefs::load(&prefs_path);
     let shell = Shell { path: args.scene.map(|p| p.display().to_string()).unwrap_or_default(), sessions, ..default() };
@@ -84,7 +89,7 @@ fn main() -> Result<(), String> {
         .insert_resource(PrefsPath(prefs_path))
         .init_resource::<ViewportRect>()
         .init_resource::<hud::Hud>()
-        .insert_resource(LiveScene::new(state))
+        .insert_resource(LiveScene::with_blobs(state, blobs.clone()))
         .insert_resource(shell)
         .insert_resource(Panels { assets: assets::AssetPanel::new(blobs), scene: default(), cuts: default(), photo: default() })
         .add_systems(Startup, setup)
@@ -139,6 +144,9 @@ fn dock_ui(
     prefs_path: Res<PrefsPath>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
+    for path in ctx.input(|i| i.raw.dropped_files.iter().map(|file| file.path().to_path_buf()).collect::<Vec<_>>()) {
+        panels.assets.dropped(&path, &mut live);
+    }
     rect.0 = None;
     shell.update_fade(ctx, live.is_loading());
     shell.shortcuts(ctx, &mut live);

@@ -38,6 +38,11 @@ pub struct LiveScene {
 }
 
 impl LiveScene {
+    pub fn with_blobs(state: AppState, blobs: ragatta_capture::blob::BlobStore) -> Self {
+        let mut live = Self::new(state);
+        live.bus = live.bus.with_preparer(move |state| ragatta_capture::character::prepare(state, &blobs));
+        live
+    }
     pub fn new(state: AppState) -> Self {
         let bus = DiffBus::new(state.clone());
         Self {

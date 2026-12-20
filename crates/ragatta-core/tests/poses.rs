@@ -40,8 +40,8 @@ fn upsert_pose_writes_the_active_scene_and_shadows_the_library() {
     let s = reconcile(&s, Diff::UpsertPose { asset_id: "WALKER".into(), pose: pose("wave", json!({ "head": [5, 0, 0] })) }).unwrap().0;
     let (scene, asset) = (s.active_scene().unwrap(), &s.library["WALKER"]);
     assert_eq!(asset.poses.keys().collect::<Vec<_>>(), ["stand"], "the library gains no pose");
-    assert_eq!(asset.poses["stand"].bone_overrides["head"], [0.0, 10.0, 0.0], "the library pose is unchanged");
-    assert_eq!(scene.pose(asset, "stand").unwrap().bone_overrides["head"], [0.0, -20.0, 0.0], "the scene pose wins");
+    assert_eq!(asset.poses["stand"].legacy_euler["head"], [0.0, 10.0, 0.0], "the library pose is unchanged");
+    assert_eq!(scene.pose(asset, "stand").unwrap().legacy_euler["head"], [0.0, -20.0, 0.0], "the scene pose wins");
     assert_eq!(scene.pose_ids(asset).collect::<Vec<_>>(), ["stand", "wave", "walk"]);
 
     // A clip pose without a sample keeps playing; a scene override can freeze a library pose id.
@@ -60,7 +60,7 @@ fn upsert_pose_writes_the_active_scene_and_shadows_the_library() {
     bad_clip.source_clip = Some("run".into());
     assert!(reconcile(&s, Diff::UpsertPose { asset_id: "WALKER".into(), pose: bad_clip }).is_err());
     let mut nan = pose("x", json!({}));
-    nan.bone_overrides.insert("head".into(), [f32::NAN, 0.0, 0.0]);
+    nan.legacy_euler.insert("head".into(), [f32::NAN, 0.0, 0.0]);
     assert!(reconcile(&s, Diff::UpsertPose { asset_id: "WALKER".into(), pose: nan }).is_err());
     let mut no_scene = s.clone();
     no_scene.active_scene_id = None;
@@ -78,7 +78,7 @@ fn scene_poses_and_variations_survive_a_save_and_reload() {
 
     // A saved scene that breaks the rig, or whose key differs from the pose id, is refused at load.
     let mut bad: serde_json::Value = serde_json::from_str(&saved).unwrap();
-    bad["poseOverrides"]["WALKER"]["wave"]["boneOverrides"] = json!({ "head": [1, 0, 0], "Head_06": [2, 0, 0] });
+    bad["poseOverrides"]["WALKER"]["wave"]["legacyEuler"] = json!({ "head": [1, 0, 0], "Head_06": [2, 0, 0] });
     assert!(reconcile(&state(), Diff::LoadScene { scene: serde_json::from_value(bad).unwrap() }).is_err());
     let mut renamed: serde_json::Value = serde_json::from_str(&saved).unwrap();
     renamed["poseOverrides"]["WALKER"]["wave"]["id"] = json!("other");
@@ -157,4 +157,23 @@ fn reimporting_an_asset_must_keep_its_scene_poses_valid() {
     let mut late = s.library["WALKER"].clone();
     late.clips.clear();
     assert!(reconcile(&orphan, Diff::ImportAsset { asset: late }).is_err());
+}
+
+#[test]
+fn character_and_anchor_morph_aliases_resolve_per_layer() {
+    let mut s = state();
+    s.library.get_mut("WALKER").unwrap().morph_targets = vec!["Smile".into()];
+    let scene = s.scenes.get_mut("s").unwrap();
+    scene.character_overrides.insert(
+        "guest".into(),
+        CharacterDef { id: "guest".into(), asset_id: "WALKER".into(), morph_weights: [("Smile".into(), 0.8)].into(), ..Default::default() },
+    );
+    let p = scene.placements.get_mut("a").unwrap();
+    p.character_id = Some("guest".into());
+    p.morph_weights.insert("target0".into(), 0.4);
+    let weights = |s: &AppState| s.effective_placements().into_iter().find(|p| p.id == "a").unwrap().morph_weights;
+    assert_eq!(weights(&s), [("Smile".into(), 0.4)].into());
+    s.active_cut_id = Some("k".into());
+    s.scenes.get_mut("s").unwrap().cuts[0].start.placements.entry("a".into()).or_default().morph_weights = Some([("target0".into(), 0.)].into());
+    assert_eq!(weights(&s), [("Smile".into(), 0.)].into());
 }

@@ -1,290 +1,2534 @@
-[
-  {
-    "id": "ENV-CLASSROOM-LOWPOLY",
-    "kind": "Environment",
-    "name": "Classroom proxy (floor + back wall)",
-    "sourceUri": "builtin:room",
-    "instancingMode": "InstancedStatic"
-  },
-  {
-    "id": "ENV-BOX",
-    "kind": "Environment",
-    "name": "Box (builtin): unit cube on y=0, sized by the placement scale",
-    "sourceUri": "builtin:box",
-    "instancingMode": "InstancedStatic"
-  },
-  {
-    "id": "FX-SPRITE",
-    "kind": "Prop",
-    "name": "FX sprite (builtin): camera-facing unit quad centred on its pivot, sized by the placement scale; set slot `color` to a PNG (alpha-blended) or #RRGGBB",
-    "sourceUri": "builtin:sprite"
-  },
-  {
-    "id": "CHAR-STUDENT-A",
-    "kind": "Character",
-    "name": "Student A (male rig)",
-    "attribution": {
-      "author": "lzyassoul",
-      "license": "CC Attribution",
-      "sourceUrl": "https://sketchfab.com/3d-models/human-models-set-malefemale-rigged-7311fcfdc03e4234900eeced42a1e669"
+{
+  "schemaVersion": 2,
+  "assets": [
+    {
+      "id": "ENV-CLASSROOM-LOWPOLY",
+      "kind": "Environment",
+      "name": "Classroom proxy (floor + back wall)",
+      "sourceUri": "builtin:room",
+      "instancingMode": "InstancedStatic"
     },
-    "sourceUri": "../input/source/HumanModels.glb",
-    "sourceNode": "Man (Rig)",
-    "unitScale": 0.5,
-    "memoryEstimate": {
-      "geometryBytes": 6400000,
-      "textureBytes": 0,
-      "skinningBytes": 9728
+    {
+      "id": "ENV-BOX",
+      "kind": "Environment",
+      "name": "Box (builtin): unit cube on y=0, sized by the placement scale",
+      "sourceUri": "builtin:box",
+      "instancingMode": "InstancedStatic"
     },
-    "materialSlots": {
-      "Skin": "#D9B8A0"
+    {
+      "id": "FX-SPRITE",
+      "kind": "Prop",
+      "name": "FX sprite (builtin): camera-facing unit quad centred on its pivot, sized by the placement scale; set slot `color` to a PNG (alpha-blended) or #RRGGBB",
+      "sourceUri": "builtin:sprite"
     },
-    "poses": {
-      "seated_sketching": {
-        "id": "seated_sketching",
-        "label": "Seated, sketching",
-        "rootOffset": [
-          0,
-          -0.85,
-          0
-        ],
-        "boneOverrides": {
-          "thigh.L": [
-            -90,
-            0,
-            0
-          ],
-          "thigh.R": [
-            -90,
-            0,
-            0
-          ],
-          "shin.L": [
-            90,
-            0,
-            0
-          ],
-          "shin.R": [
-            90,
-            0,
-            0
-          ],
-          "upper_arm.R": [
-            35,
-            0,
-            0
-          ],
-          "forearm.R": [
-            70,
-            0,
-            0
-          ],
-          "upper_arm.L": [
-            30,
-            0,
-            0
-          ],
-          "forearm.L": [
-            60,
-            0,
-            0
+    {
+      "id": "CHAR-STUDENT-A",
+      "kind": "Character",
+      "name": "Student A (male rig)",
+      "attribution": {
+        "author": "lzyassoul",
+        "license": "CC Attribution",
+        "sourceUrl": "https://sketchfab.com/3d-models/human-models-set-malefemale-rigged-7311fcfdc03e4234900eeced42a1e669"
+      },
+      "sourceUri": "../input/source/HumanModels.glb",
+      "sourceNode": "Man (Rig)",
+      "unitScale": 0.5,
+      "memoryEstimate": {
+        "geometryBytes": 6400000,
+        "textureBytes": 0,
+        "skinningBytes": 9728
+      },
+      "materialSlots": {
+        "Skin": "#D9B8A0"
+      },
+      "poses": {
+        "seated_sketching": {
+          "id": "seated_sketching",
+          "label": "Seated, sketching",
+          "sourceClip": null,
+          "sampleTimeSec": null,
+          "eulerHints": {
+            "forearm.L": [
+              60.0,
+              0.0,
+              0.0
+            ],
+            "forearm.R": [
+              70.0,
+              0.0,
+              0.0
+            ],
+            "shin.L": [
+              90.0,
+              0.0,
+              0.0
+            ],
+            "shin.R": [
+              90.0,
+              0.0,
+              0.0
+            ],
+            "thigh.L": [
+              -90.0,
+              0.0,
+              0.0
+            ],
+            "thigh.R": [
+              -90.0,
+              0.0,
+              0.0
+            ],
+            "upper_arm.L": [
+              30.0,
+              0.0,
+              0.0
+            ],
+            "upper_arm.R": [
+              35.0,
+              0.0,
+              0.0
+            ]
+          },
+          "rotations": {
+            "upper_arm.L": [
+              -1.3411044e-07,
+              -0.25604975,
+              0.037759896,
+              0.9659258
+            ],
+            "forearm.L": [
+              -0.0005680025,
+              -0.49910143,
+              0.02995813,
+              0.8660254
+            ],
+            "upper_arm.R": [
+              1.6391279e-07,
+              0.3006179,
+              -0.0072703366,
+              0.95371693
+            ],
+            "forearm.R": [
+              -1.19209275e-07,
+              0.57287997,
+              0.028257128,
+              0.819152
+            ],
+            "thigh.L": [
+              -0.70704526,
+              5.3085387e-08,
+              0.009328871,
+              0.70710677
+            ],
+            "shin.L": [
+              0.70710355,
+              -3.6647538e-07,
+              -0.002152379,
+              0.70710677
+            ],
+            "thigh.R": [
+              -0.7070968,
+              -1.0477378e-08,
+              0.0037551285,
+              0.7071068
+            ],
+            "shin.R": [
+              0.70703095,
+              -5.6717545e-07,
+              -0.010358401,
+              0.70710677
+            ]
+          },
+          "rootOffset": [
+            0.0,
+            -0.85,
+            0.0
           ]
+        }
+      },
+      "rigProfile": {
+        "version": 1,
+        "modelToCanonicalRot": [
+          0.0,
+          0.004357611,
+          0.0,
+          0.9999906
+        ],
+        "hipHeightM": 0.89149076,
+        "headSizeM": 0.85299546,
+        "soleOffsetLM": 0.11463078,
+        "soleOffsetRM": 0.11492344,
+        "missingCoreBones": [
+          "pelvis",
+          "chest",
+          "neck",
+          "head"
+        ],
+        "bones": {
+          "spine": {
+            "nodeName": "spine",
+            "nodeIndex": 131,
+            "restWorldRot": [
+              0.0010396176,
+              0.004350994,
+              -0.0001713165,
+              0.99999
+            ],
+            "correctedRestFrame": [
+              -5.1044253e-09,
+              0.0043509966,
+              3.995956e-07,
+              0.9999906
+            ],
+            "correctedParentFrame": [
+              0.0,
+              0.004357611,
+              0.0,
+              0.9999906
+            ],
+            "tposeCorrectionWorld": [
+              -0.0010388657,
+              0.0,
+              0.00017623787,
+              0.99999946
+            ],
+            "lengthM": 0.25162515,
+            "restDirectionLocal": [
+              7.991912e-07,
+              1.0,
+              1.3504177e-08
+            ],
+            "terminalDirectionLocal": [
+              7.991912e-07,
+              1.0,
+              1.3504177e-08
+            ]
+          },
+          "upper_arm.L": {
+            "nodeName": "upper_arm.L",
+            "nodeIndex": 91,
+            "restWorldRot": [
+              0.039340887,
+              0.050430667,
+              0.9632741,
+              -0.26079124
+            ],
+            "correctedRestFrame": [
+              0.051719543,
+              0.051719494,
+              0.705213,
+              -0.70521265
+            ],
+            "correctedParentFrame": [
+              0.52093065,
+              0.47829226,
+              0.47848335,
+              -0.5205012
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              0.04415274,
+              0.49482614,
+              0.8678696
+            ],
+            "lengthM": 0.57331836,
+            "restDirectionLocal": [
+              -5.6624407e-07,
+              1.0,
+              1.04308114e-07
+            ]
+          },
+          "forearm.L": {
+            "nodeName": "forearm.L",
+            "nodeIndex": 90,
+            "restWorldRot": [
+              -0.07833968,
+              0.10686086,
+              0.94355553,
+              -0.30355665
+            ],
+            "correctedRestFrame": [
+              0.030774351,
+              0.011597089,
+              0.70741326,
+              -0.70603466
+            ],
+            "correctedParentFrame": [
+              0.051719543,
+              0.051719494,
+              0.705213,
+              -0.70521265
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              0.15638295,
+              0.44724587,
+              0.88063365
+            ],
+            "lengthM": 0.44624606,
+            "restDirectionLocal": [
+              -0.0011359155,
+              0.9996304,
+              0.027164467
+            ]
+          },
+          "hand.L": {
+            "nodeName": "hand.L",
+            "nodeIndex": 151,
+            "restWorldRot": [
+              0.0198306,
+              0.050858863,
+              0.9451687,
+              -0.32198796
+            ],
+            "correctedRestFrame": [
+              0.28262353,
+              -0.04553828,
+              0.6796752,
+              -0.6753457
+            ],
+            "correctedParentFrame": [
+              0.030774351,
+              0.011597089,
+              0.70741326,
+              -0.70603466
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              0.30265862,
+              0.40419143,
+              0.86314946
+            ],
+            "lengthM": 0.11950652,
+            "restDirectionLocal": [
+              0.07193572,
+              0.8922912,
+              0.4456926
+            ],
+            "terminalDirectionLocal": [
+              0.07193572,
+              0.8922912,
+              0.4456926
+            ]
+          },
+          "upper_arm.R": {
+            "nodeName": "upper_arm.R",
+            "nodeIndex": 114,
+            "restWorldRot": [
+              0.023935512,
+              0.03890947,
+              0.9590908,
+              0.27938843
+            ],
+            "correctedRestFrame": [
+              -0.008548749,
+              0.008548698,
+              0.7070549,
+              0.7070553
+            ],
+            "correctedParentFrame": [
+              0.51674074,
+              -0.4828104,
+              -0.48300523,
+              -0.5163131
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              -0.050245486,
+              -0.48005006,
+              0.875801
+            ],
+            "lengthM": 0.6209354,
+            "restDirectionLocal": [
+              -3.8743013e-07,
+              1.0,
+              4.7206406e-08
+            ]
+          },
+          "forearm.R": {
+            "nodeName": "forearm.R",
+            "nodeIndex": 113,
+            "restWorldRot": [
+              0.114694156,
+              0.084350035,
+              0.9486488,
+              0.28248167
+            ],
+            "correctedRestFrame": [
+              0.017422974,
+              -0.017423026,
+              0.7068922,
+              0.7068921
+            ],
+            "correctedParentFrame": [
+              -0.008548749,
+              0.008548698,
+              0.7070549,
+              0.7070553
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              -0.12909617,
+              -0.47437608,
+              0.8708051
+            ],
+            "lengthM": 0.3906728,
+            "restDirectionLocal": [
+              3.576278e-07,
+              1.0,
+              7.6368444e-08
+            ]
+          },
+          "hand.R": {
+            "nodeName": "hand.R",
+            "nodeIndex": 112,
+            "restWorldRot": [
+              0.13499473,
+              0.1877796,
+              0.94811845,
+              0.218144
+            ],
+            "correctedRestFrame": [
+              -0.2814581,
+              -0.006316929,
+              0.73690206,
+              0.6145868
+            ],
+            "correctedParentFrame": [
+              0.017422974,
+              -0.017423026,
+              0.7068922,
+              0.7068921
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              -0.48311833,
+              -0.36995095,
+              0.7935572
+            ],
+            "lengthM": 0.11641126,
+            "restDirectionLocal": [
+              0.08612897,
+              0.90222454,
+              0.42257857
+            ],
+            "terminalDirectionLocal": [
+              0.08612897,
+              0.90222454,
+              0.42257857
+            ]
+          },
+          "thigh.L": {
+            "nodeName": "thigh.L",
+            "nodeIndex": 126,
+            "restWorldRot": [
+              0.99813396,
+              0.05459547,
+              -0.006584486,
+              -0.026544265
+            ],
+            "correctedRestFrame": [
+              0.99997824,
+              -3.7252903e-08,
+              -0.0065966514,
+              8.731149e-11
+            ],
+            "correctedParentFrame": [
+              0.0010396176,
+              0.004350994,
+              -0.0001713165,
+              0.99999
+            ],
+            "tposeCorrectionWorld": [
+              -0.026903836,
+              -0.0,
+              -0.054419212,
+              0.99815565
+            ],
+            "lengthM": 0.95952576,
+            "restDirectionLocal": [
+              6.065238e-08,
+              1.0,
+              -7.450581e-09
+            ]
+          },
+          "shin.L": {
+            "nodeName": "shin.L",
+            "nodeIndex": 125,
+            "restWorldRot": [
+              0.99974054,
+              0.021639794,
+              -0.0015215671,
+              0.006951038
+            ],
+            "correctedRestFrame": [
+              0.99999887,
+              -2.5890768e-07,
+              -0.0015219636,
+              7.16027e-08
+            ],
+            "correctedParentFrame": [
+              0.99997824,
+              -3.7252903e-08,
+              -0.0065966514,
+              8.731149e-11
+            ],
+            "tposeCorrectionWorld": [
+              0.006918023,
+              0.0,
+              -0.021650607,
+              0.9997417
+            ],
+            "lengthM": 0.75950235,
+            "restDirectionLocal": [
+              5.2259384e-07,
+              1.0,
+              1.4249235e-07
+            ]
+          },
+          "foot.L": {
+            "nodeName": "foot.L",
+            "nodeIndex": 124,
+            "restWorldRot": [
+              0.824547,
+              0.098260574,
+              -0.08624336,
+              0.55048084
+            ],
+            "correctedRestFrame": [
+              0.70707947,
+              0.00617995,
+              0.0061789816,
+              0.7070801
+            ],
+            "correctedParentFrame": [
+              0.99999887,
+              -2.5890768e-07,
+              -0.0015219636,
+              7.16027e-08
+            ],
+            "tposeCorrectionWorld": [
+              -0.19264698,
+              -0.13215193,
+              0.0,
+              0.9723287
+            ],
+            "lengthM": 0.214757,
+            "restDirectionLocal": [
+              -1.4230609e-06,
+              1.0,
+              8.940697e-07
+            ],
+            "terminalDirectionLocal": [
+              -1.4230609e-06,
+              1.0,
+              8.940697e-07
+            ]
+          },
+          "thigh.R": {
+            "nodeName": "thigh.R",
+            "nodeIndex": 130,
+            "restWorldRot": [
+              0.9986205,
+              -0.047087997,
+              -0.0026516323,
+              -0.023084708
+            ],
+            "correctedRestFrame": [
+              0.99999654,
+              7.450581e-09,
+              -0.0026552863,
+              -4.3655746e-10
+            ],
+            "correctedParentFrame": [
+              0.0010396176,
+              0.004350994,
+              -0.0001713165,
+              0.99999
+            ],
+            "tposeCorrectionWorld": [
+              -0.022959592,
+              0.0,
+              0.047149133,
+              0.99862397
+            ],
+            "lengthM": 0.9585151,
+            "restDirectionLocal": [
+              -2.0021615e-08,
+              1.0,
+              -3.7252899e-09
+            ]
+          },
+          "shin.R": {
+            "nodeName": "shin.R",
+            "nodeIndex": 129,
+            "restWorldRot": [
+              0.99959284,
+              -0.02663854,
+              -0.007321899,
+              0.0071447417
+            ],
+            "correctedRestFrame": [
+              0.9999732,
+              -4.023313e-07,
+              -0.007324692,
+              -1.6072589e-07
+            ],
+            "correctedParentFrame": [
+              0.99999654,
+              7.450581e-09,
+              -0.0026552863,
+              -4.3655746e-10
+            ],
+            "tposeCorrectionWorld": [
+              0.007339827,
+              0.0,
+              0.026585089,
+              0.99961966
+            ],
+            "lengthM": 0.7595803,
+            "restDirectionLocal": [
+              7.973721e-07,
+              1.0,
+              -3.268942e-07
+            ]
+          },
+          "foot.R": {
+            "nodeName": "foot.R",
+            "nodeIndex": 128,
+            "restWorldRot": [
+              0.8270069,
+              -0.08370131,
+              0.071427695,
+              0.5513184
+            ],
+            "correctedRestFrame": [
+              0.7070795,
+              -0.0062960973,
+              -0.006296939,
+              0.707078
+            ],
+            "correctedParentFrame": [
+              0.9999732,
+              -4.023313e-07,
+              -0.007324692,
+              -1.6072589e-07
+            ],
+            "tposeCorrectionWorld": [
+              -0.19395562,
+              0.11142487,
+              0.0,
+              0.9746619
+            ],
+            "lengthM": 0.21357201,
+            "restDirectionLocal": [
+              -1.2107192e-06,
+              1.0,
+              -2.1755693e-06
+            ],
+            "terminalDirectionLocal": [
+              -1.2107192e-06,
+              1.0,
+              -2.1755693e-06
+            ]
+          },
+          "eye.L": {
+            "nodeName": "eye.L",
+            "nodeIndex": 76,
+            "restWorldRot": [
+              0.0030812856,
+              0.7071001,
+              0.70710003,
+              -0.0030812793
+            ],
+            "correctedRestFrame": [
+              0.34684518,
+              0.18155834,
+              0.85111743,
+              -0.3497629
+            ],
+            "correctedParentFrame": [
+              0.0113631915,
+              0.004357416,
+              -4.9548897e-05,
+              0.999926
+            ],
+            "tposeCorrectionWorld": [
+              0.47345433,
+              0.4893897,
+              -0.0,
+              0.7323516
+            ],
+            "lengthM": 3.5528018,
+            "restDirectionLocal": [
+              0.71741676,
+              0.06642787,
+              0.69346994
+            ],
+            "terminalDirectionLocal": [
+              0.71741676,
+              0.06642787,
+              0.69346994
+            ]
+          },
+          "eye.R": {
+            "nodeName": "eye.R",
+            "nodeIndex": 77,
+            "restWorldRot": [
+              0.0030812856,
+              0.7071001,
+              0.70710003,
+              -0.0030812793
+            ],
+            "correctedRestFrame": [
+              0.35544258,
+              0.1896168,
+              0.84222144,
+              -0.35828644
+            ],
+            "correctedParentFrame": [
+              0.0113631915,
+              0.004357416,
+              -4.9548897e-05,
+              0.999926
+            ],
+            "tposeCorrectionWorld": [
+              0.46146563,
+              0.50149846,
+              -0.0,
+              0.73181206
+            ],
+            "lengthM": 3.647788,
+            "restDirectionLocal": [
+              0.73459697,
+              0.06469817,
+              0.6754122
+            ],
+            "terminalDirectionLocal": [
+              0.73459697,
+              0.06469817,
+              0.6754122
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "CHAR-STUDENT-B",
+      "kind": "Character",
+      "name": "Student B (female rig)",
+      "attribution": {
+        "author": "lzyassoul",
+        "license": "CC Attribution",
+        "sourceUrl": "https://sketchfab.com/3d-models/human-models-set-malefemale-rigged-7311fcfdc03e4234900eeced42a1e669"
+      },
+      "sourceUri": "../input/source/HumanModels.glb",
+      "sourceNode": "Woman (Rig)",
+      "unitScale": 0.5,
+      "memoryEstimate": {
+        "geometryBytes": 6400000,
+        "textureBytes": 0,
+        "skinningBytes": 9728
+      },
+      "materialSlots": {
+        "Skin": "#E3C2AA"
+      },
+      "poses": {
+        "seated_chin_on_right_palm": {
+          "id": "seated_chin_on_right_palm",
+          "label": "Seated, chin on right palm",
+          "sourceClip": null,
+          "sampleTimeSec": null,
+          "eulerHints": {
+            "forearm.R": [
+              100.0,
+              0.0,
+              0.0
+            ],
+            "shin.L": [
+              90.0,
+              0.0,
+              0.0
+            ],
+            "shin.R": [
+              90.0,
+              0.0,
+              0.0
+            ],
+            "thigh.L": [
+              -90.0,
+              0.0,
+              0.0
+            ],
+            "thigh.R": [
+              -90.0,
+              0.0,
+              0.0
+            ],
+            "upper_arm.R": [
+              70.0,
+              0.0,
+              0.0
+            ]
+          },
+          "rotations": {
+            "upper_arm.R": [
+              0.042905927,
+              0.570349,
+              -0.043024153,
+              0.8191521
+            ],
+            "forearm.R": [
+              0.05095356,
+              0.7635287,
+              0.0353786,
+              0.64278764
+            ],
+            "thigh.L": [
+              -0.7069166,
+              -0.012408238,
+              0.010723948,
+              0.7071068
+            ],
+            "shin.L": [
+              0.7070831,
+              0.0048623593,
+              -0.0031454128,
+              0.7071068
+            ],
+            "thigh.R": [
+              -0.70691925,
+              0.0154342335,
+              0.0051976196,
+              0.70710677
+            ],
+            "shin.R": [
+              0.7069888,
+              -0.005996154,
+              -0.011446043,
+              0.7071068
+            ]
+          },
+          "rootOffset": [
+            0.0,
+            -0.85,
+            0.0
+          ]
+        }
+      },
+      "rigProfile": {
+        "version": 1,
+        "modelToCanonicalRot": [
+          0.0,
+          0.005096809,
+          0.0,
+          0.999987
+        ],
+        "hipHeightM": 0.5643176,
+        "headSizeM": 0.69417775,
+        "soleOffsetLM": 0.0,
+        "soleOffsetRM": 0.0,
+        "missingCoreBones": [
+          "pelvis",
+          "chest",
+          "neck",
+          "head"
+        ],
+        "bones": {
+          "spine": {
+            "nodeName": "spine",
+            "nodeIndex": 286,
+            "restWorldRot": [
+              0.12637761,
+              0.005113306,
+              -0.0012206782,
+              0.9919683
+            ],
+            "correctedRestFrame": [
+              0.00023483955,
+              0.0051432094,
+              -9.198697e-05,
+              0.99998677
+            ],
+            "correctedParentFrame": [
+              0.0,
+              0.005096809,
+              0.0,
+              0.999987
+            ],
+            "tposeCorrectionWorld": [
+              -0.12613718,
+              0.0,
+              0.0017781997,
+              0.99201125
+            ],
+            "lengthM": 0.21956483,
+            "restDirectionLocal": [
+              -0.00018155576,
+              0.9999999,
+              -0.00047065323
+            ],
+            "terminalDirectionLocal": [
+              -0.00018155576,
+              0.9999999,
+              -0.00047065323
+            ]
+          },
+          "upper_arm.L": {
+            "nodeName": "upper_arm.L",
+            "nodeIndex": 246,
+            "restWorldRot": [
+              0.038650345,
+              0.07242159,
+              0.95319486,
+              -0.29099977
+            ],
+            "correctedRestFrame": [
+              0.06349484,
+              0.06173002,
+              0.6783401,
+              -0.729392
+            ],
+            "correctedParentFrame": [
+              0.514937,
+              0.47862336,
+              0.4795889,
+              -0.525123
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              0.06916517,
+              0.49564335,
+              0.8657678
+            ],
+            "lengthM": 0.47100267,
+            "restDirectionLocal": [
+              0.07208842,
+              0.9973906,
+              -0.003908593
+            ]
+          },
+          "forearm.L": {
+            "nodeName": "forearm.L",
+            "nodeIndex": 245,
+            "restWorldRot": [
+              -0.081583895,
+              0.1255422,
+              0.9497001,
+              -0.27505082
+            ],
+            "correctedRestFrame": [
+              0.04328843,
+              0.015276199,
+              0.6837007,
+              -0.7283173
+            ],
+            "correctedParentFrame": [
+              0.06349484,
+              0.06173002,
+              0.6783401,
+              -0.729392
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              0.18412282,
+              0.4969498,
+              0.8480211
+            ],
+            "lengthM": 0.38188064,
+            "restDirectionLocal": [
+              0.064639956,
+              0.9972247,
+              0.036940817
+            ]
+          },
+          "hand.L": {
+            "nodeName": "hand.L",
+            "nodeIndex": 306,
+            "restWorldRot": [
+              0.03691325,
+              0.005482393,
+              0.96059227,
+              -0.2754449
+            ],
+            "correctedRestFrame": [
+              0.31525695,
+              -0.060347434,
+              0.65417576,
+              -0.6848543
+            ],
+            "correctedParentFrame": [
+              0.04328843,
+              0.015276199,
+              0.6837007,
+              -0.7283173
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              0.29906267,
+              0.47372037,
+              0.8283421
+            ],
+            "lengthM": 0.078948155,
+            "restDirectionLocal": [
+              0.13682467,
+              0.85798025,
+              0.4951253
+            ],
+            "terminalDirectionLocal": [
+              0.13682467,
+              0.85798025,
+              0.4951253
+            ]
+          },
+          "upper_arm.R": {
+            "nodeName": "upper_arm.R",
+            "nodeIndex": 269,
+            "restWorldRot": [
+              0.031881638,
+              0.08082172,
+              0.94379723,
+              0.31890157
+            ],
+            "correctedRestFrame": [
+              -0.030056024,
+              0.02331144,
+              0.6797459,
+              0.73246074
+            ],
+            "correctedParentFrame": [
+              0.51002157,
+              -0.4839513,
+              -0.484813,
+              -0.52021676
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              -0.10180289,
+              -0.47135,
+              0.876051
+            ],
+            "lengthM": 0.500686,
+            "restDirectionLocal": [
+              -0.07480422,
+              0.99717563,
+              0.0067115435
+            ]
+          },
+          "forearm.R": {
+            "nodeName": "forearm.R",
+            "nodeIndex": 268,
+            "restWorldRot": [
+              0.10626529,
+              0.07939812,
+              0.95116675,
+              0.27872106
+            ],
+            "correctedRestFrame": [
+              0.010980964,
+              -0.021356039,
+              0.6828517,
+              0.7301623
+            ],
+            "correctedParentFrame": [
+              -0.030056024,
+              0.02331144,
+              0.6797459,
+              0.73246074
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              -0.1260446,
+              -0.50732225,
+              0.8524887
+            ],
+            "lengthM": 0.34270534,
+            "restDirectionLocal": [
+              -0.066515096,
+              0.9976541,
+              0.016190015
+            ]
+          },
+          "hand.R": {
+            "nodeName": "hand.R",
+            "nodeIndex": 267,
+            "restWorldRot": [
+              0.12501153,
+              0.120445326,
+              0.9644717,
+              0.19914685
+            ],
+            "correctedRestFrame": [
+              -0.25716916,
+              -0.044786282,
+              0.7264236,
+              0.63574135
+            ],
+            "correctedParentFrame": [
+              0.010980964,
+              -0.021356039,
+              0.6828517,
+              0.7301623
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              -0.4243348,
+              -0.44311354,
+              0.78967744
+            ],
+            "lengthM": 0.07203198,
+            "restDirectionLocal": [
+              0.059393965,
+              0.9005996,
+              0.43057245
+            ],
+            "terminalDirectionLocal": [
+              0.059393965,
+              0.9005996,
+              0.43057245
+            ]
+          },
+          "thigh.L": {
+            "nodeName": "thigh.L",
+            "nodeIndex": 281,
+            "restWorldRot": [
+              0.9980543,
+              0.05608904,
+              -0.0073436396,
+              -0.02622475
+            ],
+            "correctedRestFrame": [
+              0.9999328,
+              0.008774012,
+              -0.007584097,
+              -6.956584e-05
+            ],
+            "correctedParentFrame": [
+              0.12637761,
+              0.005113306,
+              -0.0012206782,
+              0.9919683
+            ],
+            "tposeCorrectionWorld": [
+              -0.026514506,
+              -0.0,
+              -0.047129944,
+              0.9985368
+            ],
+            "lengthM": 1.0007863,
+            "restDirectionLocal": [
+              -0.017547911,
+              0.99984604,
+              -6.0349694e-06
+            ]
+          },
+          "shin.L": {
+            "nodeName": "shin.L",
+            "nodeIndex": 280,
+            "restWorldRot": [
+              0.9997332,
+              0.021919342,
+              -0.0022477473,
+              0.006934888
+            ],
+            "correctedRestFrame": [
+              0.99999166,
+              0.0034382083,
+              -0.0022242044,
+              -1.2496283e-05
+            ],
+            "correctedParentFrame": [
+              0.9999328,
+              0.008774012,
+              -0.007584097,
+              -6.956584e-05
+            ],
+            "tposeCorrectionWorld": [
+              0.0069062975,
+              0.0,
+              -0.018497318,
+              0.99980503
+            ],
+            "lengthM": 0.7899817,
+            "restDirectionLocal": [
+              -0.006876419,
+              0.99997634,
+              -9.697861e-06
+            ]
+          },
+          "foot.L": {
+            "nodeName": "foot.L",
+            "nodeIndex": 279,
+            "restWorldRot": [
+              0.8224278,
+              0.0915165,
+              -0.0969803,
+              0.5530209
+            ],
+            "correctedRestFrame": [
+              0.70494395,
+              0.0067463815,
+              -0.017710678,
+              0.7090097
+            ],
+            "correctedParentFrame": [
+              0.99999166,
+              0.0034382083,
+              -0.0022242044,
+              -1.2496283e-05
+            ],
+            "tposeCorrectionWorld": [
+              -0.19422711,
+              -0.11495513,
+              0.0,
+              0.9741977
+            ],
+            "lengthM": 0.2211895,
+            "restDirectionLocal": [
+              -0.034536567,
+              0.99938536,
+              0.006016939
+            ],
+            "terminalDirectionLocal": [
+              -0.034536567,
+              0.99938536,
+              0.006016939
+            ]
+          },
+          "thigh.R": {
+            "nodeName": "thigh.R",
+            "nodeIndex": 285,
+            "restWorldRot": [
+              0.9974358,
+              -0.07032999,
+              -0.0038088295,
+              -0.012689884
+            ],
+            "correctedRestFrame": [
+              0.99993366,
+              -0.010914194,
+              -0.003676051,
+              4.9082235e-05
+            ],
+            "correctedParentFrame": [
+              0.12637761,
+              0.005113306,
+              -0.0012206782,
+              0.9919683
+            ],
+            "tposeCorrectionWorld": [
+              -0.012521032,
+              0.0,
+              0.05948595,
+              0.99815065
+            ],
+            "lengthM": 0.99617046,
+            "restDirectionLocal": [
+              0.021827294,
+              0.99976176,
+              1.7914921e-05
+            ]
+          },
+          "shin.R": {
+            "nodeName": "shin.R",
+            "nodeIndex": 284,
+            "restWorldRot": [
+              0.9995781,
+              -0.026968852,
+              -0.008061198,
+              0.0071670725
+            ],
+            "correctedRestFrame": [
+              0.99995834,
+              -0.0042399038,
+              -0.008094015,
+              2.4085864e-05
+            ],
+            "correctedParentFrame": [
+              0.99993366,
+              -0.010914194,
+              -0.003676051,
+              4.9082235e-05
+            ],
+            "tposeCorrectionWorld": [
+              0.007326805,
+              0.0,
+              0.022671795,
+              0.99971616
+            ],
+            "lengthM": 0.8039071,
+            "restDirectionLocal": [
+              0.008479848,
+              0.9999641,
+              -2.0465814e-05
+            ]
+          },
+          "foot.R": {
+            "nodeName": "foot.R",
+            "nodeIndex": 283,
+            "restWorldRot": [
+              0.82545924,
+              -0.07673444,
+              0.08007713,
+              0.5534588
+            ],
+            "correctedRestFrame": [
+              0.7052672,
+              -0.006977911,
+              0.015169984,
+              0.70874494
+            ],
+            "correctedParentFrame": [
+              0.99995834,
+              -0.0042399038,
+              -0.008094015,
+              2.4085864e-05
+            ],
+            "tposeCorrectionWorld": [
+              -0.19530901,
+              0.09447672,
+              0.0,
+              0.9761806
+            ],
+            "lengthM": 0.22420588,
+            "restDirectionLocal": [
+              0.031288914,
+              0.9994974,
+              0.005099058
+            ],
+            "terminalDirectionLocal": [
+              0.031288914,
+              0.9994974,
+              0.005099058
+            ]
+          },
+          "eye.L": {
+            "nodeName": "eye.L",
+            "nodeIndex": 231,
+            "restWorldRot": [
+              0.0036039897,
+              0.70709765,
+              0.7070976,
+              -0.0036039727
+            ],
+            "correctedRestFrame": [
+              -0.3504236,
+              0.17357552,
+              0.85246193,
+              0.3469634
+            ],
+            "correctedParentFrame": [
+              0.012532715,
+              0.0050964938,
+              -6.38999e-05,
+              0.9999085
+            ],
+            "tposeCorrectionWorld": [
+              0.48005143,
+              -0.49681848,
+              0.0,
+              0.7229952
+            ],
+            "lengthM": 2.6881201,
+            "restDirectionLocal": [
+              -0.71789414,
+              0.05276479,
+              0.69414973
+            ],
+            "terminalDirectionLocal": [
+              -0.71789414,
+              0.05276479,
+              0.69414973
+            ]
+          },
+          "eye.R": {
+            "nodeName": "eye.R",
+            "nodeIndex": 232,
+            "restWorldRot": [
+              0.0036039897,
+              0.70709765,
+              0.7070976,
+              -0.0036039727
+            ],
+            "correctedRestFrame": [
+              -0.34621158,
+              0.17482688,
+              0.8556292,
+              0.34274167
+            ],
+            "correctedParentFrame": [
+              0.012532715,
+              0.0050964938,
+              -6.38999e-05,
+              0.9999085
+            ],
+            "tposeCorrectionWorld": [
+              0.4814062,
+              -0.49087092,
+              0.0,
+              0.72615
+            ],
+            "lengthM": 2.661656,
+            "restDirectionLocal": [
+              -0.71229833,
+              0.061851725,
+              0.6991463
+            ],
+            "terminalDirectionLocal": [
+              -0.71229833,
+              0.061851725,
+              0.6991463
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "ENV-CLASSROOM-SKETCHFAB",
+      "kind": "Environment",
+      "name": "LowPoly Stylized Classroom (Sketchfab, Mumladze28, CC-BY)",
+      "attribution": {
+        "author": "Mumladze28",
+        "license": "CC Attribution",
+        "sourceUrl": "https://sketchfab.com/3d-models/lowpoly-stylized-classroom-35762c5a787e40c8b1daae410c1429de"
+      },
+      "sourceUri": "../input/sketchfab/LowPoly-Stylized-Classroom-35762c5a/scene.gltf",
+      "unitScale": 0.15,
+      "instancingMode": "InstancedStatic"
+    },
+    {
+      "id": "CHAR-SKETCHFAB-A",
+      "kind": "Character",
+      "name": "Basic Human Male (Sketchfab, enzinogenie, CC-BY)",
+      "attribution": {
+        "author": "enzinogenie",
+        "license": "CC Attribution",
+        "sourceUrl": "https://sketchfab.com/3d-models/basic-human-male-f1775be7b1b94e4ea40d25287585ee69"
+      },
+      "sourceUri": "../input/sketchfab/Basic-Human-Male-f1775be7/scene.gltf",
+      "unitScale": 0.4984,
+      "instancingMode": "CloneSkinned",
+      "clips": [
+        "male_Idle",
+        "male_Walk",
+        "male_Run",
+        "male_Attack",
+        "male_Death",
+        "male_SitIdle",
+        "male_StandUp",
+        "male_SitDown"
+      ],
+      "rigProfile": {
+        "version": 1,
+        "modelToCanonicalRot": [
+          -0.0039675646,
+          0.00050146325,
+          1.9895908e-06,
+          0.999992
+        ],
+        "hipHeightM": 1.9157335,
+        "headSizeM": 0.3815014,
+        "soleOffsetLM": 0.16898507,
+        "soleOffsetRM": 0.16895206,
+        "missingCoreBones": [],
+        "bones": {
+          "pelvis": {
+            "nodeName": "mixamorig:Hips_64",
+            "nodeIndex": 8,
+            "restWorldRot": [
+              -0.0039675646,
+              0.00050146325,
+              1.9895908e-06,
+              0.999992
+            ],
+            "correctedRestFrame": [
+              0.0295313,
+              0.00050124846,
+              -1.4809029e-05,
+              0.99956375
+            ],
+            "correctedParentFrame": [
+              0.7042957,
+              0.0003559949,
+              -0.00035318124,
+              0.7099066
+            ],
+            "tposeCorrectionWorld": [
+              0.03349689,
+              0.0,
+              -3.359523e-05,
+              0.9994388
+            ],
+            "lengthM": 0.1925652,
+            "restDirectionLocal": [
+              -9.458746e-11,
+              0.9982559,
+              -0.059036862
+            ],
+            "parentTranslationBasis": [
+              [
+                49.843643,
+                0.049988326,
+                0.00039666603
+              ],
+              [
+                -1.2919776e-09,
+                0.39550677,
+                -49.84208
+              ],
+              [
+                -0.049989924,
+                49.842052,
+                0.3955066
+              ]
+            ]
+          },
+          "spine": {
+            "nodeName": "mixamorig:Spine_53",
+            "nodeIndex": 9,
+            "restWorldRot": [
+              -0.033496913,
+              0.00050118583,
+              1.6797592e-05,
+              0.99943876
+            ],
+            "correctedRestFrame": [
+              9.449144e-09,
+              0.0005014714,
+              -1.2421151e-07,
+              0.99999994
+            ],
+            "correctedParentFrame": [
+              0.0295313,
+              0.00050124846,
+              -1.4809029e-05,
+              0.99956375
+            ],
+            "tposeCorrectionWorld": [
+              0.03349691,
+              0.0,
+              -3.3719476e-05,
+              0.9994388
+            ],
+            "lengthM": 0.48141223,
+            "restDirectionLocal": [
+              -2.483939e-07,
+              1.0,
+              -2.9802319e-08
+            ]
+          },
+          "chest": {
+            "nodeName": "mixamorig:Spine2_51",
+            "nodeIndex": 11,
+            "restWorldRot": [
+              -0.03349686,
+              0.00050118583,
+              1.6797567e-05,
+              0.99943876
+            ],
+            "correctedRestFrame": [
+              2.8013314e-08,
+              0.0005014672,
+              -5.4569682e-11,
+              0.99999994
+            ],
+            "correctedParentFrame": [
+              4.6851518e-08,
+              0.0005014626,
+              1.7385055e-07,
+              0.99999994
+            ],
+            "tposeCorrectionWorld": [
+              0.033496875,
+              0.0,
+              -3.359521e-05,
+              0.9994388
+            ],
+            "lengthM": 0.2888481,
+            "restDirectionLocal": [
+              -6.548361e-11,
+              1.0,
+              -6.705522e-08
+            ]
+          },
+          "neck": {
+            "nodeName": "mixamorig:Neck_2",
+            "nodeIndex": 12,
+            "restWorldRot": [
+              -0.003967559,
+              0.00050146325,
+              1.9895879e-06,
+              0.999992
+            ],
+            "correctedRestFrame": [
+              -0.19533835,
+              0.0004918055,
+              9.831095e-05,
+              0.9807358
+            ],
+            "correctedParentFrame": [
+              2.8013314e-08,
+              0.0005014672,
+              -5.4569682e-11,
+              0.99999994
+            ],
+            "tposeCorrectionWorld": [
+              -0.19144563,
+              0.0,
+              0.00019236266,
+              0.98150325
+            ],
+            "lengthM": 0.17154227,
+            "restDirectionLocal": [
+              6.971822e-07,
+              0.9236858,
+              0.38315073
+            ]
+          },
+          "head": {
+            "nodeName": "mixamorig:Head_1",
+            "nodeIndex": 13,
+            "restWorldRot": [
+              -0.003967571,
+              0.00050146325,
+              1.9895942e-06,
+              0.999992
+            ],
+            "correctedRestFrame": [
+              -0.19533874,
+              0.0004918069,
+              9.795598e-05,
+              0.9807357
+            ],
+            "correctedParentFrame": [
+              -0.19533835,
+              0.0004918055,
+              9.831095e-05,
+              0.9807358
+            ],
+            "tposeCorrectionWorld": [
+              -0.191446,
+              0.0,
+              0.00019200785,
+              0.9815032
+            ],
+            "lengthM": 0.3815014,
+            "restDirectionLocal": [
+              -2.910383e-11,
+              0.92368555,
+              0.3831514
+            ],
+            "terminalDirectionLocal": [
+              -2.910383e-11,
+              0.92368555,
+              0.3831514
+            ]
+          },
+          "upper_arm.L": {
+            "nodeName": "mixamorig:LeftArm_25",
+            "nodeIndex": 16,
+            "restWorldRot": [
+              -0.4989684,
+              -0.4647735,
+              0.5317178,
+              -0.5022872
+            ],
+            "correctedRestFrame": [
+              -0.48211643,
+              -0.48211616,
+              0.51726586,
+              -0.5172656
+            ],
+            "correctedParentFrame": [
+              0.54758275,
+              0.44583634,
+              -0.55474305,
+              0.44004905
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              0.0034988574,
+              0.031709075,
+              0.99949104
+            ],
+            "lengthM": 0.47863978,
+            "restDirectionLocal": [
+              3.5390258e-08,
+              1.0,
+              -5.066395e-07
+            ]
+          },
+          "forearm.L": {
+            "nodeName": "mixamorig:LeftForeArm_24",
+            "nodeIndex": 17,
+            "restWorldRot": [
+              0.48617634,
+              0.4776613,
+              -0.51512384,
+              0.51973045
+            ],
+            "correctedRestFrame": [
+              0.48193005,
+              0.48193023,
+              -0.5174392,
+              0.51743937
+            ],
+            "correctedParentFrame": [
+              -0.48211643,
+              -0.48211616,
+              0.51726586,
+              -0.5172656
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              0.006626059,
+              0.001720182,
+              0.9999766
+            ],
+            "lengthM": 0.6210154,
+            "restDirectionLocal": [
+              3.1664968e-08,
+              1.0,
+              3.5762787e-07
+            ]
+          },
+          "hand.L": {
+            "nodeName": "mixamorig:LeftHand_23",
+            "nodeIndex": 18,
+            "restWorldRot": [
+              -0.46147344,
+              -0.5264256,
+              0.51043046,
+              -0.49937886
+            ],
+            "correctedRestFrame": [
+              -0.08832738,
+              -0.74170244,
+              0.63755405,
+              -0.18868169
+            ],
+            "correctedParentFrame": [
+              0.48193005,
+              0.48193023,
+              -0.5174392,
+              0.51743937
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              0.52019286,
+              0.07370609,
+              0.85086244
+            ],
+            "lengthM": 0.06244857,
+            "restDirectionLocal": [
+              -0.913195,
+              0.37161484,
+              0.16726452
+            ],
+            "terminalDirectionLocal": [
+              -0.913195,
+              0.37161484,
+              0.16726452
+            ]
+          },
+          "upper_arm.R": {
+            "nodeName": "mixamorig:RightArm_49",
+            "nodeIndex": 40,
+            "restWorldRot": [
+              0.4985866,
+              -0.46533868,
+              0.53209054,
+              0.5017479
+            ],
+            "correctedRestFrame": [
+              0.48220682,
+              -0.4822071,
+              0.51718104,
+              0.51718146
+            ],
+            "correctedParentFrame": [
+              0.54755795,
+              -0.4458692,
+              0.55471563,
+              0.4400813
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              -0.0025637273,
+              -0.031725354,
+              0.99949336
+            ],
+            "lengthM": 0.47862998,
+            "restDirectionLocal": [
+              -1.7508864e-07,
+              1.0,
+              6.556511e-07
+            ]
+          },
+          "forearm.R": {
+            "nodeName": "mixamorig:RightForeArm_48",
+            "nodeIndex": 41,
+            "restWorldRot": [
+              0.48850986,
+              -0.4751426,
+              0.51288235,
+              0.5220626
+            ],
+            "correctedRestFrame": [
+              0.48185804,
+              -0.48185778,
+              0.51750654,
+              0.5175064
+            ],
+            "correctedParentFrame": [
+              0.48220682,
+              -0.4822071,
+              0.51718104,
+              0.51718146
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              -0.011341124,
+              -0.001690083,
+              0.99993426
+            ],
+            "lengthM": 0.62109786,
+            "restDirectionLocal": [
+              -1.0244548e-07,
+              1.0,
+              -4.172325e-07
+            ]
+          },
+          "hand.R": {
+            "nodeName": "mixamorig:RightHand_47",
+            "nodeIndex": 42,
+            "restWorldRot": [
+              0.45793355,
+              -0.53179616,
+              0.5145027,
+              0.49272388
+            ],
+            "correctedRestFrame": [
+              0.08258134,
+              -0.74111676,
+              0.64290774,
+              0.17491733
+            ],
+            "correctedParentFrame": [
+              0.48185804,
+              -0.48185778,
+              0.51750654,
+              0.5175064
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              -0.5240662,
+              -0.06868519,
+              0.8489034
+            ],
+            "lengthM": 0.059517667,
+            "restDirectionLocal": [
+              0.9251685,
+              0.34731618,
+              0.15308388
+            ],
+            "terminalDirectionLocal": [
+              0.9251685,
+              0.34731618,
+              0.15308388
+            ]
+          },
+          "thigh.L": {
+            "nodeName": "mixamorig:LeftUpLeg_58",
+            "nodeIndex": 63,
+            "restWorldRot": [
+              0.00042709344,
+              -0.0070610335,
+              0.9999198,
+              -0.010510214
+            ],
+            "correctedRestFrame": [
+              0.00042712752,
+              -5.5674714e-09,
+              0.9999999,
+              5.587935e-09
+            ],
+            "correctedParentFrame": [
+              0.0295313,
+              0.00050124846,
+              -1.4809029e-05,
+              0.99956375
+            ],
+            "tposeCorrectionWorld": [
+              -0.0070655164,
+              -0.0,
+              -0.010507203,
+              0.9999199
+            ],
+            "lengthM": 0.86124593,
+            "restDirectionLocal": [
+              -1.3038516e-08,
+              1.0,
+              1.321996e-08
+            ]
+          },
+          "shin.L": {
+            "nodeName": "mixamorig:LeftLeg_57",
+            "nodeIndex": 64,
+            "restWorldRot": [
+              0.00052203814,
+              -0.007692474,
+              0.999966,
+              0.0029330552
+            ],
+            "correctedRestFrame": [
+              0.00052205543,
+              2.1470894e-09,
+              0.9999999,
+              4.144385e-08
+            ],
+            "correctedParentFrame": [
+              0.00042712755,
+              -5.567472e-09,
+              0.99999994,
+              5.5879354e-09
+            ],
+            "tposeCorrectionWorld": [
+              -0.007690944,
+              0.0,
+              0.0029370293,
+              0.99996614
+            ],
+            "lengthM": 0.7790876,
+            "restDirectionLocal": [
+              -8.28877e-08,
+              1.0,
+              -5.2966693e-09
+            ]
+          },
+          "foot.L": {
+            "nodeName": "mixamorig:LeftFoot_56",
+            "nodeIndex": 65,
+            "restWorldRot": [
+              -0.082241684,
+              0.49907184,
+              0.8610349,
+              0.052750003
+            ],
+            "correctedRestFrame": [
+              -0.015329463,
+              0.70694065,
+              0.7069406,
+              -0.015328497
+            ],
+            "correctedParentFrame": [
+              0.00052205543,
+              2.1470894e-09,
+              0.9999999,
+              4.144385e-08
+            ],
+            "tposeCorrectionWorld": [
+              -0.25795573,
+              0.08988192,
+              0.0,
+              0.9619668
+            ],
+            "lengthM": 0.31665903,
+            "restDirectionLocal": [
+              -1.3932586e-06,
+              1.0,
+              -2.6077032e-08
+            ],
+            "terminalDirectionLocal": [
+              -1.3932586e-06,
+              1.0,
+              -2.6077032e-08
+            ]
+          },
+          "thigh.R": {
+            "nodeName": "mixamorig:RightUpLeg_63",
+            "nodeIndex": 68,
+            "restWorldRot": [
+              0.00056494586,
+              -0.0060196384,
+              0.99992645,
+              0.010517298
+            ],
+            "correctedRestFrame": [
+              0.0005649875,
+              -5.660695e-09,
+              0.9999999,
+              -5.5879354e-09
+            ],
+            "correctedParentFrame": [
+              0.0295313,
+              0.00050124846,
+              -1.4809029e-05,
+              0.99956375
+            ],
+            "tposeCorrectionWorld": [
+              -0.0060136896,
+              0.0,
+              0.010520703,
+              0.9999266
+            ],
+            "lengthM": 0.86120856,
+            "restDirectionLocal": [
+              7.4505797e-09,
+              1.0,
+              1.25737625e-08
+            ]
+          },
+          "shin.R": {
+            "nodeName": "mixamorig:RightLeg_62",
+            "nodeIndex": 69,
+            "restWorldRot": [
+              0.00048770447,
+              -0.007997314,
+              0.99996364,
+              -0.0029252004
+            ],
+            "correctedRestFrame": [
+              0.0004877225,
+              1.324895e-08,
+              0.9999999,
+              -3.632158e-08
+            ],
+            "correctedParentFrame": [
+              0.0005649875,
+              -5.660695e-09,
+              0.9999999,
+              -5.5879354e-09
+            ],
+            "tposeCorrectionWorld": [
+              -0.007998753,
+              -0.0,
+              -0.0029212632,
+              0.99996376
+            ],
+            "lengthM": 0.7790986,
+            "restDirectionLocal": [
+              7.310883e-08,
+              1.0,
+              -2.9544257e-08
+            ]
+          },
+          "foot.R": {
+            "nodeName": "mixamorig:RightFoot_61",
+            "nodeIndex": 70,
+            "restWorldRot": [
+              0.08221432,
+              0.5006963,
+              0.8600784,
+              -0.053002078
+            ],
+            "correctedRestFrame": [
+              0.015176259,
+              0.70694387,
+              0.706944,
+              0.015176183
+            ],
+            "correctedParentFrame": [
+              0.0004877225,
+              1.324895e-08,
+              0.9999999,
+              -3.632158e-08
+            ],
+            "tposeCorrectionWorld": [
+              -0.25611493,
+              -0.0901363,
+              0.0,
+              0.96243477
+            ],
+            "lengthM": 0.31874058,
+            "restDirectionLocal": [
+              1.11758695e-07,
+              1.0,
+              2.821907e-07
+            ],
+            "terminalDirectionLocal": [
+              1.11758695e-07,
+              1.0,
+              2.821907e-07
+            ]
+          }
+        }
+      },
+      "poses": {}
+    },
+    {
+      "id": "CHAR-SKETCHFAB-B",
+      "kind": "Character",
+      "name": "Rigged T-Pose Human Male (Sketchfab, mikealger, CC-BY)",
+      "attribution": {
+        "author": "Mike Alger",
+        "license": "CC Attribution",
+        "sourceUrl": "https://sketchfab.com/3d-models/rigged-t-pose-human-male-w-50-face-blendshapes-cc7e4596bcd145208a6992c757854c07"
+      },
+      "sourceUri": "../input/sketchfab/Rigged-T-Pose-Human-Male-w-50-Face-Blendshapes-cc7e4596/scene.gltf",
+      "instancingMode": "CloneSkinned",
+      "legacyMap": {
+        "thigh.L": {
+          "node": "mixamorig_LeftUpLeg_062",
+          "sign": [
+            -1,
+            -1,
+            1
+          ]
+        },
+        "thigh.R": {
+          "node": "mixamorig_RightUpLeg_058",
+          "sign": [
+            -1,
+            -1,
+            1
+          ]
+        },
+        "shin.L": {
+          "node": "mixamorig_LeftLeg_063",
+          "sign": [
+            -1,
+            -1,
+            1
+          ]
+        },
+        "shin.R": {
+          "node": "mixamorig_RightLeg_00",
+          "sign": [
+            -1,
+            -1,
+            1
+          ]
+        },
+        "upper_arm.L": "mixamorig_LeftArm_011",
+        "upper_arm.R": "mixamorig_RightArm_035",
+        "forearm.L": "mixamorig_LeftForeArm_012",
+        "forearm.R": "mixamorig_RightForeArm_036"
+      },
+      "poses": {
+        "seated_sketching": {
+          "id": "seated_sketching",
+          "label": "Seated, sketching",
+          "sourceClip": null,
+          "sampleTimeSec": null,
+          "eulerHints": {
+            "thigh.L": [
+              -90,
+              0,
+              0
+            ],
+            "thigh.R": [
+              -90,
+              0,
+              0
+            ],
+            "shin.L": [
+              90,
+              0,
+              0
+            ],
+            "shin.R": [
+              90,
+              0,
+              0
+            ],
+            "upper_arm.L": [
+              75,
+              0,
+              0
+            ],
+            "upper_arm.R": [
+              75,
+              0,
+              0
+            ],
+            "forearm.L": [
+              -60,
+              0,
+              0
+            ],
+            "forearm.R": [
+              -60,
+              0,
+              0
+            ]
+          },
+          "rotations": {
+            "upper_arm.L": [
+              2.9802319e-08,
+              0.121147856,
+              -0.596585,
+              0.7933533
+            ],
+            "forearm.L": [
+              7.4505806e-08,
+              -0.09932199,
+              0.49003583,
+              0.8660254
+            ],
+            "upper_arm.R": [
+              8.940697e-08,
+              -0.15618712,
+              0.58838433,
+              0.7933534
+            ],
+            "forearm.R": [
+              -1.4901163e-08,
+              0.12778069,
+              -0.4833964,
+              0.86602545
+            ],
+            "thigh.L": [
+              -0.70633376,
+              -1.8626449e-09,
+              0.03305568,
+              0.7071068
+            ],
+            "shin.L": [
+              0.7063084,
+              7.450581e-09,
+              -0.03359194,
+              0.70710677
+            ],
+            "thigh.R": [
+              -0.7063313,
+              9.313226e-09,
+              0.03310793,
+              0.70710677
+            ],
+            "shin.R": [
+              0.7063428,
+              9.313227e-09,
+              -0.032860775,
+              0.7071068
+            ]
+          },
+          "rootOffset": [
+            0.0,
+            -0.5,
+            0.0
+          ]
+        }
+      },
+      "rigProfile": {
+        "version": 1,
+        "modelToCanonicalRot": [
+          0.0,
+          0.023410616,
+          0.0,
+          0.999726
+        ],
+        "hipHeightM": 0.8941391,
+        "headSizeM": 0.2500588,
+        "soleOffsetLM": 0.06,
+        "soleOffsetRM": 0.06,
+        "missingCoreBones": [
+          "pelvis",
+          "spine",
+          "chest",
+          "neck",
+          "head",
+          "hand.L",
+          "hand.R",
+          "foot.L",
+          "foot.R"
+        ],
+        "bones": {
+          "upper_arm.L": {
+            "nodeName": "mixamorig_LeftArm_011",
+            "nodeIndex": 34,
+            "restWorldRot": [
+              0.5495014,
+              0.5453715,
+              -0.43722466,
+              0.45766014
+            ],
+            "correctedRestFrame": [
+              0.54749596,
+              0.54749596,
+              -0.44749105,
+              0.44749102
+            ],
+            "correctedParentFrame": [
+              0.0334467,
+              0.10682395,
+              -0.6846401,
+              0.72023463
+            ],
+            "tposeCorrectionWorld": [
+              0.0,
+              0.01303645,
+              -0.0068835965,
+              0.99989134
+            ],
+            "lengthM": 0.23534957,
+            "restDirectionLocal": [
+              9.126961e-08,
+              1.0,
+              -5.9604645e-08
+            ]
+          },
+          "forearm.L": {
+            "nodeName": "mixamorig_LeftForeArm_012",
+            "nodeIndex": 35,
+            "restWorldRot": [
+              0.5592701,
+              0.5344663,
+              -0.4181473,
+              0.4761466
+            ],
+            "correctedRestFrame": [
+              0.547413,
+              0.54741305,
+              -0.44759247,
+              0.4475924
+            ],
+            "correctedParentFrame": [
+              0.54749596,
+              0.54749596,
+              -0.44749105,
+              0.44749102
+            ],
+            "tposeCorrectionWorld": [
+              0.0,
+              0.04285161,
+              -0.012382149,
+              0.9990047
+            ],
+            "lengthM": 0.25159106,
+            "restDirectionLocal": [
+              -8.195638e-08,
+              1.0,
+              -2.9802319e-08
+            ],
+            "terminalDirectionLocal": [
+              -8.195638e-08,
+              1.0,
+              -2.9802319e-08
+            ]
+          },
+          "upper_arm.R": {
+            "nodeName": "mixamorig_RightArm_035",
+            "nodeIndex": 66,
+            "restWorldRot": [
+              -0.56895304,
+              0.5518529,
+              -0.42268997,
+              -0.43941322
+            ],
+            "correctedRestFrame": [
+              -0.56048316,
+              0.56048316,
+              -0.4311132,
+              -0.43111336
+            ],
+            "correctedParentFrame": [
+              0.042813398,
+              -0.123869695,
+              0.69650406,
+              0.7054824
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              -0.016745122,
+              -0.0023747857,
+              0.999857
+            ],
+            "lengthM": 0.24063303,
+            "restDirectionLocal": [
+              -1.4621766e-07,
+              1.0,
+              8.940698e-08
+            ]
+          },
+          "forearm.R": {
+            "nodeName": "mixamorig_RightForeArm_036",
+            "nodeIndex": 67,
+            "restWorldRot": [
+              0.5751563,
+              -0.54432255,
+              0.40474364,
+              0.45726448
+            ],
+            "correctedRestFrame": [
+              0.5602593,
+              -0.56025916,
+              0.4314044,
+              0.43140423
+            ],
+            "correctedParentFrame": [
+              -0.56048316,
+              0.56048316,
+              -0.4311132,
+              -0.43111336
+            ],
+            "tposeCorrectionWorld": [
+              0.0,
+              -0.04272712,
+              0.0053830044,
+              0.9990723
+            ],
+            "lengthM": 0.25183967,
+            "restDirectionLocal": [
+              -7.078052e-08,
+              1.0,
+              -2.9802325e-07
+            ],
+            "terminalDirectionLocal": [
+              -7.078052e-08,
+              1.0,
+              -2.9802325e-07
+            ]
+          },
+          "thigh.L": {
+            "nodeName": "mixamorig_LeftUpLeg_062",
+            "nodeIndex": 100,
+            "restWorldRot": [
+              0.023376176,
+              0.018721553,
+              0.9995508,
+              0.0011846989
+            ],
+            "correctedRestFrame": [
+              0.02338029,
+              -2.6702764e-09,
+              0.9997267,
+              2.3283064e-10
+            ],
+            "correctedParentFrame": [
+              0.0,
+              0.023410616,
+              0.0,
+              0.999726
+            ],
+            "tposeCorrectionWorld": [
+              0.018744133,
+              0.0,
+              0.00074665935,
+              0.99982405
+            ],
+            "lengthM": 0.40020052,
+            "restDirectionLocal": [
+              -9.3132246e-10,
+              1.0,
+              2.6630003e-09
+            ]
+          },
+          "shin.L": {
+            "nodeName": "mixamorig_LeftLeg_063",
+            "nodeIndex": 101,
+            "restWorldRot": [
+              0.023726085,
+              -0.053189036,
+              0.9982992,
+              -0.0025981956
+            ],
+            "correctedRestFrame": [
+              0.023759797,
+              2.935849e-09,
+              0.9997177,
+              -4.307367e-09
+            ],
+            "correctedParentFrame": [
+              0.02338029,
+              -2.6702764e-09,
+              0.9997267,
+              2.3283064e-10
+            ],
+            "tposeCorrectionWorld": [
+              -0.053235754,
+              -0.0,
+              -0.0013336969,
+              0.9985811
+            ],
+            "lengthM": 0.4210476,
+            "restDirectionLocal": [
+              9.313226e-09,
+              1.0,
+              7.1231625e-09
+            ],
+            "terminalDirectionLocal": [
+              9.313226e-09,
+              1.0,
+              7.1231625e-09
+            ]
+          },
+          "thigh.R": {
+            "nodeName": "mixamorig_RightUpLeg_058",
+            "nodeIndex": 95,
+            "restWorldRot": [
+              0.023417087,
+              0.003196743,
+              0.9997184,
+              -0.0021231286
+            ],
+            "correctedRestFrame": [
+              0.02341726,
+              -1.891749e-10,
+              0.9997258,
+              3.958121e-09
+            ],
+            "correctedParentFrame": [
+              0.0,
+              0.023410616,
+              0.0,
+              0.999726
+            ],
+            "tposeCorrectionWorld": [
+              0.0031461488,
+              0.0,
+              -0.0021974093,
+              0.99999267
+            ],
+            "lengthM": 0.3935285,
+            "restDirectionLocal": [
+              -7.450581e-09,
+              1.0,
+              8.731149e-11
+            ]
+          },
+          "shin.R": {
+            "nodeName": "mixamorig_RightLeg_00",
+            "nodeIndex": 96,
+            "restWorldRot": [
+              0.023227626,
+              -0.035256553,
+              0.9990966,
+              0.0048427526
+            ],
+            "correctedRestFrame": [
+              0.02324235,
+              1.2951205e-09,
+              0.9997299,
+              -4.1909516e-09
+            ],
+            "correctedParentFrame": [
+              0.02341726,
+              -1.891749e-10,
+              0.9997258,
+              3.958121e-09
+            ],
+            "tposeCorrectionWorld": [
+              -0.035134476,
+              0.0,
+              0.0056608943,
+              0.9993666
+            ],
+            "lengthM": 0.42357543,
+            "restDirectionLocal": [
+              9.313226e-09,
+              1.0,
+              1.717126e-09
+            ],
+            "terminalDirectionLocal": [
+              9.313226e-09,
+              1.0,
+              1.717126e-09
+            ]
+          }
         }
       }
     }
-  },
-  {
-    "id": "CHAR-STUDENT-B",
-    "kind": "Character",
-    "name": "Student B (female rig)",
-    "attribution": {
-      "author": "lzyassoul",
-      "license": "CC Attribution",
-      "sourceUrl": "https://sketchfab.com/3d-models/human-models-set-malefemale-rigged-7311fcfdc03e4234900eeced42a1e669"
-    },
-    "sourceUri": "../input/source/HumanModels.glb",
-    "sourceNode": "Woman (Rig)",
-    "unitScale": 0.5,
-    "memoryEstimate": {
-      "geometryBytes": 6400000,
-      "textureBytes": 0,
-      "skinningBytes": 9728
-    },
-    "materialSlots": {
-      "Skin": "#E3C2AA"
-    },
-    "poses": {
-      "seated_chin_on_right_palm": {
-        "id": "seated_chin_on_right_palm",
-        "label": "Seated, chin on right palm",
-        "rootOffset": [
-          0,
-          -0.85,
-          0
-        ],
-        "boneOverrides": {
-          "thigh.L": [
-            -90,
-            0,
-            0
-          ],
-          "thigh.R": [
-            -90,
-            0,
-            0
-          ],
-          "shin.L": [
-            90,
-            0,
-            0
-          ],
-          "shin.R": [
-            90,
-            0,
-            0
-          ],
-          "upper_arm.R": [
-            70,
-            0,
-            0
-          ],
-          "forearm.R": [
-            100,
-            0,
-            0
-          ]
-        }
-      }
-    }
-  },
-  {
-    "id": "ENV-CLASSROOM-SKETCHFAB",
-    "kind": "Environment",
-    "name": "LowPoly Stylized Classroom (Sketchfab, Mumladze28, CC-BY)",
-    "attribution": {
-      "author": "Mumladze28",
-      "license": "CC Attribution",
-      "sourceUrl": "https://sketchfab.com/3d-models/lowpoly-stylized-classroom-35762c5a787e40c8b1daae410c1429de"
-    },
-    "sourceUri": "../input/sketchfab/LowPoly-Stylized-Classroom-35762c5a/scene.gltf",
-    "unitScale": 0.15,
-    "instancingMode": "InstancedStatic"
-  },
-  {
-    "id": "CHAR-SKETCHFAB-A",
-    "kind": "Character",
-    "name": "Basic Human Male (Sketchfab, enzinogenie, CC-BY)",
-    "attribution": {
-      "author": "enzinogenie",
-      "license": "CC Attribution",
-      "sourceUrl": "https://sketchfab.com/3d-models/basic-human-male-f1775be7b1b94e4ea40d25287585ee69"
-    },
-    "sourceUri": "../input/sketchfab/Basic-Human-Male-f1775be7/scene.gltf",
-    "unitScale": 0.4984,
-    "instancingMode": "CloneSkinned",
-    "clips": ["male_Idle", "male_Walk", "male_Run", "male_Attack", "male_Death", "male_SitIdle", "male_StandUp", "male_SitDown"]
-  },
-  {
-    "id": "CHAR-SKETCHFAB-B",
-    "kind": "Character",
-    "name": "Rigged T-Pose Human Male (Sketchfab, mikealger, CC-BY)",
-    "attribution": {
-      "author": "Mike Alger",
-      "license": "CC Attribution",
-      "sourceUrl": "https://sketchfab.com/3d-models/rigged-t-pose-human-male-w-50-face-blendshapes-cc7e4596bcd145208a6992c757854c07"
-    },
-    "sourceUri": "../input/sketchfab/Rigged-T-Pose-Human-Male-w-50-Face-Blendshapes-cc7e4596/scene.gltf",
-    "instancingMode": "CloneSkinned",
-    "boneMap": {
-      "thigh.L": {
-        "node": "mixamorig_LeftUpLeg_062",
-        "sign": [
-          -1,
-          -1,
-          1
-        ]
-      },
-      "thigh.R": {
-        "node": "mixamorig_RightUpLeg_058",
-        "sign": [
-          -1,
-          -1,
-          1
-        ]
-      },
-      "shin.L": {
-        "node": "mixamorig_LeftLeg_063",
-        "sign": [
-          -1,
-          -1,
-          1
-        ]
-      },
-      "shin.R": {
-        "node": "mixamorig_RightLeg_00",
-        "sign": [
-          -1,
-          -1,
-          1
-        ]
-      },
-      "upper_arm.L": "mixamorig_LeftArm_011",
-      "upper_arm.R": "mixamorig_RightArm_035",
-      "forearm.L": "mixamorig_LeftForeArm_012",
-      "forearm.R": "mixamorig_RightForeArm_036"
-    },
-    "poses": {
-      "seated_sketching": {
-        "id": "seated_sketching",
-        "label": "Seated, sketching",
-        "rootOffset": [
-          0,
-          -0.5,
-          0
-        ],
-        "boneOverrides": {
-          "thigh.L": [
-            -90,
-            0,
-            0
-          ],
-          "thigh.R": [
-            -90,
-            0,
-            0
-          ],
-          "shin.L": [
-            90,
-            0,
-            0
-          ],
-          "shin.R": [
-            90,
-            0,
-            0
-          ],
-          "upper_arm.L": [
-            75,
-            0,
-            0
-          ],
-          "upper_arm.R": [
-            75,
-            0,
-            0
-          ],
-          "forearm.L": [
-            -60,
-            0,
-            0
-          ],
-          "forearm.R": [
-            -60,
-            0,
-            0
-          ]
-        }
-      }
-    }
-  }
-]
+  ],
+  "characters": []
+}

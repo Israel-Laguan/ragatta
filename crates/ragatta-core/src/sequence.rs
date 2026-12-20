@@ -37,7 +37,7 @@ fn camera_at(cut: &CutDef, t: f32) -> CameraDef {
 }
 
 /// `samples`: the start and end anchor clip samples that apply (see `state_at`).
-fn canonical_morph_weights(weights: &std::collections::BTreeMap<String, f32>, targets: &[String]) -> std::collections::BTreeMap<String, f32> {
+pub(crate) fn canonical_morph_weights(weights: &std::collections::BTreeMap<String, f32>, targets: &[String]) -> std::collections::BTreeMap<String, f32> {
     let mut resolved = std::collections::BTreeMap::<String, (bool, f32)>::new();
     for (key, &weight) in weights {
         let indexed = key.strip_prefix("target").and_then(|index| index.parse::<usize>().ok());
@@ -69,8 +69,13 @@ fn placement_at(base: &Placement, cut: &CutDef, t: f32, samples: (Option<f32>, O
     let visible = if late { vb } else { va }.unwrap_or(base.visible);
     let raw_a = a.and_then(|o| o.morph_weights.as_ref()).unwrap_or(&base.morph_weights);
     let raw_b = b.and_then(|o| o.morph_weights.as_ref()).unwrap_or(&base.morph_weights);
-    let morph_a = canonical_morph_weights(raw_a, targets);
-    let morph_b = canonical_morph_weights(raw_b, targets);
+    let merge = |raw: &std::collections::BTreeMap<String, f32>| {
+        let mut values = if base.character_id.is_some() { canonical_morph_weights(&base.morph_weights, targets) } else { Default::default() };
+        values.extend(canonical_morph_weights(raw, targets));
+        values
+    };
+    let morph_a = merge(raw_a);
+    let morph_b = merge(raw_b);
     let morph_weights = if morph_a == morph_b {
         morph_a
     } else {
@@ -143,6 +148,7 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
     let library = &s.library;
     let mut sampled = std::collections::HashSet::new();
     for p in scene.placements.values_mut() {
+        state.apply_character(src, p);
         // An anchor sample applies only where that anchor's selection (its override, else the base) plays a clip.
         let sample = |o: Option<&crate::model::PlacementOverride>| {
             let o = o?;

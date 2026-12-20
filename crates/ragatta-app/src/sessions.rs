@@ -145,7 +145,7 @@ impl Sessions {
     /// A blank scene (id and name = the session name), written to disk and made active.
     pub fn create(&mut self, live: &mut LiveScene) -> Outcome {
         let name = self.typed()?.to_owned();
-        let scene: SceneDoc = serde_json::from_value(serde_json::json!({ "schemaVersion": 1, "id": name, "name": name })).expect("a minimal scene parses");
+        let scene: SceneDoc = serde_json::from_value(serde_json::json!({ "schemaVersion": 2, "id": name, "name": name })).expect("a minimal scene parses");
         if let Some(Err(e)) = self.flush(live) {
             return Err(format!("could not save the current session first: {e}"));
         }

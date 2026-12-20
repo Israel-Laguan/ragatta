@@ -33,10 +33,15 @@ def rig(asset_id, reset=True):
 
 
 def fixture_map(asset_id):
-    return next(a for a in json.loads((ROOT / "assets/test/test-library.json").read_text()) if a["id"] == asset_id)["boneMap"]
+    return next(a for a in json.loads((ROOT / "assets/test/legacy-library.json").read_text()) if a["id"] == asset_id)["boneMap"]
 
 
 class Canonical(unittest.TestCase):
+    def test_profile_preserves_legacy_axis_mapping(self):
+        mapped = {"node": "Skull", "sign": [-1, 1, -1]}
+        asset = {"rigProfile": {"bones": {"head": {"nodeName": "Skull"}}}, "legacyMap": {"head": mapped}}
+        self.assertEqual(retarget.asset_bone_map(asset)["head"], mapped)
+
     def test_the_example_is_valid_and_bad_poses_are_rejected(self):
         retarget.validate_canonical(EXAMPLE)
         for key, value in [("version", 2), ("standard", "smpl"), ("units", "rad"), ("eulerOrder", "ZYX"), ("facingDeg", float("nan"))]:
@@ -160,11 +165,14 @@ class McpRoundTrip(unittest.TestCase):
                 report = mcp.call("frame_report", {"cut_id": "SHOT", "frame": 0, "width": 160, "height": 120})
                 actor = next(p for p in report["placements"] if p["id"] == "actor")
                 self.assertIn("headClipped", actor)
+                before = mcp.call("get_scene")["scene"]["poseOverrides"]["TEST-CESIUMMAN"]["calib"]
                 mcp.call("save_session", {"name": "t068"})
                 mcp.call("open_session", {"name": "t068", "strict": True})
                 saved = mcp.call("get_scene")["scene"]
-                pose = saved["poseOverrides"]["TEST-CESIUMMAN"]["calib"]["boneOverrides"]
-                self.assertTrue(all(math.isclose(pose[b][k], ov[b][k], abs_tol=1e-3) for b in ov for k in range(3)))
+                pose = saved["poseOverrides"]["TEST-CESIUMMAN"]["calib"]
+                self.assertEqual(saved["schemaVersion"], 2)
+                self.assertEqual(pose, before)
+                self.assertEqual(len(pose["rotations"]) + len(pose.get("nodeRotations", {})), len(ov))
                 self.assertAlmostEqual(saved["placements"]["actor"]["transform"]["rot"][1], 0.5, places=5)
 
                 def hand(frame):

@@ -90,10 +90,10 @@ fn modular_eye_midpoint_head_fallback_and_missing_bones() {
         let mut asset = suit.clone();
         asset.id = mode.into();
         if mode == "eyes" {
-            asset.bone_map.insert("eye.L".into(), from_value(json!("Eye_L_015")).unwrap());
-            asset.bone_map.insert("eye.R".into(), from_value(json!("Eye_R_016")).unwrap());
+            asset.legacy_map.insert("eye.L".into(), from_value(json!("Eye_L_015")).unwrap());
+            asset.legacy_map.insert("eye.R".into(), from_value(json!("Eye_R_016")).unwrap());
         } else if mode == "missing" {
-            asset.bone_map.remove("head");
+            asset.legacy_map.remove("head");
         }
         svc.dispatch(Diff::ImportAsset { asset }).unwrap();
         load(&svc, shot(&[("viewer", mode, 0.), ("subject", mode, -3.)], 1.));

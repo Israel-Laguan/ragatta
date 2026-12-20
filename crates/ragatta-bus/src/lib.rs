@@ -39,7 +39,7 @@ pub enum DispatchError {
     #[error("blocked by resource policy: {0}")]
     Blocked(ResourceBlockReason),
     #[error(transparent)]
-    Rejected(ReconcileError),
+    Rejected(#[from] ReconcileError),
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -80,7 +80,10 @@ fn op_name(diff: &Diff) -> String {
     serde_json::to_value(diff).ok().and_then(|v| v["op"].as_str().map(str::to_owned)).unwrap_or_default()
 }
 
+type Prepare = Box<dyn Fn(&mut AppState) -> Result<(), ReconcileError> + Send + Sync>;
+
 pub struct DiffBus {
+    prepare: Option<Prepare>,
     inner: Mutex<(AppState, History)>,
     events: broadcast::Sender<BusEvent>,
     pub log: RingLog,
@@ -88,7 +91,12 @@ pub struct DiffBus {
 
 impl DiffBus {
     pub fn new(state: AppState) -> Self {
-        Self { inner: Mutex::new((state, History::default())), events: broadcast::channel(256).0, log: RingLog::new(1024) }
+        Self { prepare: None, inner: Mutex::new((state, History::default())), events: broadcast::channel(256).0, log: RingLog::new(1024) }
+    }
+
+    pub fn with_preparer(mut self, prepare: impl Fn(&mut AppState) -> Result<(), ReconcileError> + Send + Sync + 'static) -> Self {
+        self.prepare = Some(Box::new(prepare));
+        self
     }
 
     pub fn state(&self) -> AppState {
@@ -152,7 +160,14 @@ impl DiffBus {
         let result = built.map_err(DispatchError::Rejected).and_then(|diff| {
             ResourcePolicy::can_accept_diff(&g.0, &diff, snapshot).map_err(DispatchError::Blocked)?;
             let (state, history) = &mut *g;
-            history.apply(state, diff).map_err(DispatchError::Rejected)
+            let refresh = diff.changes_character_geometry();
+            history.apply_checked(state, diff, |next| {
+                if refresh && let Some(prepare) = &self.prepare {
+                    prepare(next)?;
+                    ResourcePolicy::check_compiled(state, next, snapshot).map_err(DispatchError::Blocked)?;
+                }
+                Ok(())
+            })
         });
         let (event, reply) = match result {
             Ok((next, effects)) => {

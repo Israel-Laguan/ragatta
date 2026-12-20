@@ -83,7 +83,61 @@ impl std::fmt::Display for ResourceBlockReason {
 
 pub struct ResourcePolicy;
 
+impl Diff {
+    pub fn changes_character_geometry(&self) -> bool {
+        match self {
+            Self::Batch { diffs } => diffs.iter().any(Self::changes_character_geometry),
+            Self::ImportAsset { .. }
+            | Self::SetRigProfile { .. }
+            | Self::LoadScene { .. }
+            | Self::RestoreCheckpoint { .. }
+            | Self::AddPlacement { .. }
+            | Self::UpsertPlacement { .. }
+            | Self::RemovePlacement { .. }
+            | Self::RemoveGroup { .. }
+            | Self::SetPlacementAsset { .. }
+            | Self::SetPlacementCharacter { .. }
+            | Self::UpsertAssembly { .. }
+            | Self::SetAssemblyChoice { .. }
+            | Self::ImportCharacter { .. }
+            | Self::UpsertCharacter { .. } => true,
+            _ => false,
+        }
+    }
+}
+
 impl ResourcePolicy {
+    /// Charge each distinct character and compiled outfit once, even when a common
+    /// base was already imported. Skinning buffers belong to individual placements.
+    pub fn check_compiled(state: &AppState, next: &AppState, snap: &ResourceSnapshot) -> Result<(), ResourceBlockReason> {
+        let mut resident = std::collections::BTreeSet::new();
+        let mut textures = std::collections::BTreeSet::new();
+        let key =
+            |s: &AppState, id: &str, a: &AssetDef| (s.active_scene().and_then(|sc| sc.placements.get(id)).and_then(|p| p.character_id.clone()), a.id.clone());
+        for (id, a) in &state.compiled {
+            resident.insert(key(state, id, a));
+            textures.insert((&a.id, &a.content_hash));
+        }
+        let mut cost = 0u64;
+        for (id, a) in &next.compiled {
+            let m = &a.memory_estimate;
+            let k = key(next, id, a);
+            if state.compiled.get(id).is_none_or(|prev| key(state, id, prev) != k) {
+                cost = cost.saturating_add(m.skinning_bytes);
+            }
+            if resident.insert(k) {
+                cost = cost.saturating_add(m.geometry_bytes);
+                if textures.insert((&a.id, &a.content_hash)) {
+                    cost = cost.saturating_add(m.texture_bytes);
+                }
+            }
+        }
+        if cost == 0 {
+            return Ok(());
+        }
+        Self::headroom(snap, cost, cost)
+    }
+
     /// RAM/VRAM bytes a diff would newly allocate. Shared assets are counted once,
     /// except per-instance skinning buffers for cloned skinned rigs.
     fn estimate(state: &AppState, diff: &Diff) -> Option<(u64, u64)> {
@@ -95,6 +149,15 @@ impl ResourcePolicy {
             (total, total)
         };
         match diff {
+            Diff::AddPlacement { scene_id, placement } | Diff::UpsertPlacement { scene_id, placement } if placement.character_id.is_some() => {
+                let scene = state.scenes.get(scene_id)?;
+                let same = |p: &crate::Placement| p.character_id == placement.character_id && p.assembly_choices == placement.assembly_choices;
+                if scene.placements.get(&placement.id).is_some_and(same) {
+                    return None;
+                }
+                Some(bytes(state.library.get(&placement.asset_id)?, scene.placements.values().any(same)))
+            }
+            Diff::SetPlacementCharacter { .. } | Diff::ImportCharacter { .. } | Diff::UpsertCharacter { .. } => Some((0, 0)),
             // Re-importing the same content (an Inspector edit) loads no new geometry or textures.
             Diff::ImportAsset { asset } => Some(bytes(asset, state.library.get(&asset.id).is_some_and(|old| old.content_hash == asset.content_hash))),
             // Editing a placement in place (same id, same asset) loads nothing new: no estimate, like UpdateTransform.
@@ -140,6 +203,9 @@ impl ResourcePolicy {
 
     pub fn can_accept_diff(state: &AppState, diff: &Diff, snap: &ResourceSnapshot) -> Result<(), ResourceBlockReason> {
         let Some((ram, vram)) = Self::estimate(state, diff) else { return Ok(()) };
+        Self::headroom(snap, ram, vram)
+    }
+    fn headroom(snap: &ResourceSnapshot, ram: u64, vram: u64) -> Result<(), ResourceBlockReason> {
         Self::can_allocate(snap)?;
         if snap.ram_total_mb > 0 {
             let projected = (snap.ram_used_mb() as f64 + ram as f64 / MB) / snap.ram_total_mb as f64;

@@ -10,6 +10,7 @@ use bevy_egui::egui;
 /// Viewport toggles (session only, all on by default) and the readout text for this frame.
 #[derive(Resource)]
 pub struct Hud {
+    pub(crate) tool: crate::manipulator::Tool,
     pub axes: bool,
     pub grid: bool,
     pub blur: bool,
@@ -20,7 +21,7 @@ pub struct Hud {
 
 impl Default for Hud {
     fn default() -> Self {
-        Self { axes: true, grid: true, blur: true, text: String::new(), readout: String::new(), last: None }
+        Self { tool: default(), axes: true, grid: true, blur: true, text: String::new(), readout: String::new(), last: None }
     }
 }
 

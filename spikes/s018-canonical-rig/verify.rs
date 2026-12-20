@@ -333,7 +333,8 @@ fn main() {
         let hat_def: ragatta_core::AssetDef = serde_json::from_value(serde_json::json!({ "id": "HAT", "name": "hat", "sourceUri": "builtin:box" })).unwrap();
         state = reconcile(&state, Diff::ImportAsset { asset: hat_def }).unwrap().0;
         let mut scene = SceneDoc {
-            schema_version: 1,
+            schema_version: 2,
+            character_overrides: BTreeMap::new(),
             id: "s018".into(),
             name: "s018".into(),
             fps: 24,
@@ -364,6 +365,7 @@ fn main() {
                 anim_time_sec: None,
                 visible: true,
                 material_overrides: BTreeMap::new(),
+                character_id: None,
                 assembly_choices: BTreeMap::new(),
                 morph_weights: BTreeMap::new(),
                 active_tags: vec![],

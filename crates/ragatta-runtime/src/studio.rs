@@ -38,6 +38,7 @@ mod particles;
 mod rig;
 mod sprite;
 mod util;
+pub use util::evaluated_bounds;
 
 pub use gltf_apply::apply_ready_gltfs;
 pub use sprite::face as face_sprites;
@@ -227,28 +228,39 @@ impl Studio {
     /// Evaluated world position of each landmark node, per glTF placement of the last render.
     fn landmarks(&mut self) -> HashMap<String, Landmarks> {
         let world = self.world();
-        let roots: Vec<_> =
-            world.query::<(Entity, &Placed)>().iter(world).map(|(e, p)| (e, p.id.clone(), p.landmarks.clone(), p.placement.morph_weights.clone())).collect();
+        let roots: Vec<_> = world
+            .query::<(Entity, &Placed)>()
+            .iter(world)
+            .map(|(e, p)| (e, p.id.clone(), p.landmarks.clone(), !p.placement.morph_weights.is_empty()))
+            .collect();
         roots
             .into_iter()
-            .map(|(root, id, nodes, morph_weights)| {
+            .map(|(root, id, nodes, morphed)| {
                 let all = util::descendants(world, root);
                 let mut found = Landmarks::new();
+                let mut head = None;
                 for (bone, node) in nodes {
                     let at = all.iter().copied().find(|&e| world.get::<Name>(e).is_some_and(|n| n.as_str() == node));
+                    if bone == "head" {
+                        head = at;
+                    }
                     found.insert(bone.to_string(), at.map(|e| world_matrix(world, e).w_axis.truncate().to_array()));
-                    // The head bounds use undeformed POSITION data. Until the renderer can
-                    // evaluate morph deltas for this diagnostic, report the top as unverified.
-                    let has_morphs = morph_weights.values().any(|weight| *weight != 0.0);
-                    if let Some(top) =
-                        at.filter(|_| bone == "head" && !has_morphs).and_then(|e| util::mesh_top(world, e).or_else(|| util::skinned_head_top(world, root, e)))
-                    {
-                        found.insert(HEAD_TOP.into(), Some(top));
+                }
+
+                let has_joints = found.values().any(Option::is_some);
+                if let Some((bounds, top)) = evaluated_bounds(world, root, head) {
+                    found.insert("mesh.min".into(), Some(bounds.min));
+                    found.insert("mesh.max".into(), Some(bounds.max));
+                    if top.is_some() {
+                        found.insert(HEAD_TOP.into(), top);
                     }
                 }
                 // No skin and none of the nodes: not a rig at all, so report `noSkeleton` rather than `missingBone`.
                 let skinned = all.iter().any(|&e| world.get::<bevy::mesh::skinning::SkinnedMesh>(e).is_some());
-                (id, (skinned || found.values().any(Option::is_some)).then_some(found))
+                if morphed && !skinned && !has_joints {
+                    found.retain(|name, _| name.starts_with("mesh."));
+                }
+                (id, (morphed || skinned || has_joints).then_some(found))
             })
             .filter_map(|(id, found)| Some((id, found?)))
             .collect()
@@ -366,7 +378,7 @@ impl Studio {
         hidden: bool,
     ) -> Result<(), RuntimeError> {
         let scene = state.active_scene().ok_or(RuntimeError::NoActiveScene)?;
-        let asset = state.library.get(&p.asset_id);
+        let asset = state.compiled.get(&p.id).or_else(|| state.library.get(&p.asset_id));
         let t = &p.transform;
         let rotation = Quat::from_euler(EulerRot::XYZ, t.rot[0], t.rot[1], t.rot[2]);
         // T-049: the asset's pivot point lands on the placement position, turned and scaled with the placement (every asset kind).
@@ -395,7 +407,7 @@ impl Studio {
             landmarks: vec![],
             pivot: pivot * Vec3::from(t.scale),
             forward: asset.and_then(|a| a.forward_axis).map_or(Vec3::Z, Vec3::from),
-            bone_map: asset.map(|a| a.bone_map.clone()).unwrap_or_default(),
+            bone_map: asset.map(|a| a.joint_nodes()).unwrap_or_default(),
             rig_profile: asset.and_then(|a| a.rig_profile.clone()),
             unit_scale: asset.map_or(1.0, |a| a.unit_scale),
             placement: p.clone(),

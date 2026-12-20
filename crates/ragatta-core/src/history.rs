@@ -58,11 +58,22 @@ impl History {
 
     /// Apply any `Diff`, including `Undo`/`Redo`, recording history for real mutations.
     pub fn apply(&mut self, state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
+        self.apply_checked(state, diff, |_| Ok(()))
+    }
+
+    /// Prepare derived state and check allocations before changing the undo stack.
+    pub fn apply_checked<E: From<ReconcileError>>(
+        &mut self,
+        state: &AppState,
+        diff: Diff,
+        check: impl FnOnce(&mut AppState) -> Result<(), E>,
+    ) -> Result<Reconciled, E> {
         match diff {
             Diff::Undo => Ok(Self::step(&mut self.undo, &mut self.redo, state)),
             Diff::Redo => Ok(Self::step(&mut self.redo, &mut self.undo, state)),
             diff => {
-                let out = reconcile(state, diff)?;
+                let mut out = reconcile(state, diff)?;
+                check(&mut out.0)?;
                 self.undo.push(Snapshot { state: state.clone(), undone: None });
                 if self.undo.len() > MAX_DEPTH {
                     self.undo.remove(0);

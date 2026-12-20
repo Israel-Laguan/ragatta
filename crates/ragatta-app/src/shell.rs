@@ -104,6 +104,23 @@ impl Shell {
         ui.horizontal(|ui| {
             ui.add_enabled_ui(live.can_edit(), |ui| {
                 ui.menu_button("File", |ui| {
+                    ui.menu_button("New from template", |ui| {
+                        for name in ["Studio Portrait", "Two-Shot Clearing"] {
+                            if ui.button(name).clicked() {
+                                let result = self
+                                    .sessions
+                                    .flush(live)
+                                    .transpose()
+                                    .and_then(|_| live.dispatch(Diff::LoadScene { scene: crate::prefs::scene_template(name) }));
+                                if result.is_ok() {
+                                    self.sessions.detach();
+                                    self.path.clear();
+                                }
+                                self.report("Created scene", result);
+                                ui.close();
+                            }
+                        }
+                    });
                     ui.menu_button("Sessions", |ui| {
                         if let Some(result) = self.sessions.menu(ui, live) {
                             self.status = result.unwrap_or_else(|e| format!("Error: {e}"));

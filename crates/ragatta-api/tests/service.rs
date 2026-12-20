@@ -191,7 +191,11 @@ fn snap_to_ground_uses_legacy_node_bounds_when_the_source_file_is_missing() {
     svc.dispatch(Diff::ImportAsset { asset }).unwrap();
     svc.add_placement(serde_json::from_value(json!({"id":"p","asset_id":"CACHED"})).unwrap()).unwrap();
 
+    let mut scene = svc.bus.state().active_scene().unwrap().clone();
+    scene.placements.get_mut("p").unwrap().id = "stale".into();
+    svc.dispatch(Diff::LoadScene { scene }).unwrap();
     let snapped = svc.snap_to_ground(SnapToGroundReq { id: "p".into() }).unwrap();
+    assert_eq!(snapped["placementId"], "p");
     assert_eq!(snapped["groundOffsetY"], 0.0);
     assert!(snapped["boundsWarning"].as_str().unwrap().contains("using stored node bounds"));
 }
@@ -310,7 +314,7 @@ fn portable_export_preserves_backslashes_in_linux_model_filenames() {
     let exported = svc.export_scene(ExportSceneReq { out_dir: Some("backslash-export".into()) }).unwrap();
     let directory = std::path::PathBuf::from(exported["directory"].as_str().unwrap());
     let raw_library: serde_json::Value = serde_json::from_slice(&std::fs::read(directory.join("library.json")).unwrap()).unwrap();
-    assert_eq!(raw_library[0]["sourceUri"], "assets/asset-0/model\\name.gltf");
+    assert_eq!(raw_library["assets"][0]["sourceUri"], "assets/asset-0/model\\name.gltf");
     let library = ragatta_core::load_library_file(&directory.join("library.json")).unwrap();
     assert!(std::path::Path::new(&library[0].source_uri).is_file());
 }

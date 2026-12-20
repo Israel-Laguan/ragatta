@@ -121,6 +121,22 @@ impl ScenePanel {
         let upsert =
             |ps: Vec<Placement>| Diff::Batch { diffs: ps.into_iter().map(|placement| Diff::UpsertPlacement { scene_id: sid.clone(), placement }).collect() };
         ui.add_enabled_ui(live.can_edit(), |ui| {
+            ui.horizontal(|ui| {
+                let positions: Vec<_> = chosen.iter().map(|p| scene.world_transform(&p.id).unwrap().pos).collect();
+                for (axis, label) in ["Align X", "Align Y", "Align Z"].iter().enumerate() {
+                    if ui.add_enabled(!self.stale && !self.multi.pending(), egui::Button::new(*label)).clicked() {
+                        let aligned = crate::prefs::align_positions(&positions, axis);
+                        let ps = chosen
+                            .iter()
+                            .zip(positions.iter().zip(aligned))
+                            .map(|(p, (old, new))| moved(&scene, p, std::array::from_fn(|i| new[i] - old[i])))
+                            .collect();
+                        if let Err(e) = live.dispatch(upsert(ps)) {
+                            live.error = Some(e);
+                        }
+                    }
+                }
+            });
             let m = &mut self.multi;
             let sh = |get: &dyn Fn(&Placement) -> f32| shared(&chosen, get);
             egui::Grid::new("multi").num_columns(2).show(ui, |ui| {

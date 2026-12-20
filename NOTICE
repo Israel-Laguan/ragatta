@@ -5,7 +5,7 @@ This product includes code adapted from Create3D
 (https://github.com/rsasaki0109/Create3D), Copyright (c) Create3D Contributors,
 licensed under MIT OR Apache-2.0:
 
-  - crates/ragatta-runtime/src/blob.rs
+  - crates/ragatta-capture/src/blob.rs
       adapted from asset/c3d-asset-db/src/{blob.rs,hash.rs}
       (content-addressed blob layout; BLAKE3 replaced with SHA-256)
   - crates/ragatta-core/src/history.rs

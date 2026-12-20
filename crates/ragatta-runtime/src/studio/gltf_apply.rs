@@ -9,7 +9,7 @@ use ragatta_core::AssetDef;
 pub(super) struct PendingGltf {
     pub(super) handle: UntypedHandle,
     pub(super) source_node: Option<String>,
-    pub(super) pose: BTreeMap<String, Vec3Arr>,
+    pub(super) pose: BTreeMap<String, Quat>,
     pub(super) root_offset: Vec3Arr,
     pub(super) colors: BTreeMap<String, SlotValue>,
     pub(super) mask: Option<Color>,
@@ -54,7 +54,7 @@ pub(super) fn spawn(
         .with_settings(gltf_settings)
         // A PathBuf is never parsed for `#label` syntax, so a `#` in the model path stays part of the file name.
         .load(bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Scene(0).to_string()));
-    let named = p.pose_or_anim.as_ref().and_then(|id| scene.pose(a, id));
+    let named = p.pose_or_anim.as_ref().and_then(|id| scene.pose_overrides.get(&p.asset_id).and_then(|poses| poses.get(id)).or_else(|| a.poses.get(id)));
     let canonical_resolved = if let Some(sel) = p.pose_or_anim.as_deref() {
         if let Some(pid) = ragatta_core::parse_canonical_pose_id(sel) {
             Some(scene.canonical_poses.get(pid).cloned().ok_or_else(|| RuntimeError::Asset(format!("unknown canonical pose `{pid}`")))?)
@@ -122,9 +122,32 @@ pub(super) fn spawn(
             util::load_texture(&server, resident, tex.to_string(), tex, RenderAssetUsages::RENDER_WORLD)
         })?
     };
-    let mut pose = named.map(|np| resolve_bones(&np.bone_overrides, &a.bone_map)).unwrap_or_default();
+    let nodes = a.joint_nodes();
+    let mut pose = named.map(|np| resolve_bones(&np.legacy_euler, &nodes)).unwrap_or_default();
     // T-063: seeded offsets add to the pose's own rotation per axis, on top of a clip too (clip time is untouched).
-    add_variation(&mut pose, &scene.pose_variation(p), &a.bone_map);
+    let variation = scene.pose_variation(p);
+    let mut deltas = named.map(|np| np.local_deltas(a)).unwrap_or_default();
+    if !variation.is_empty()
+        && let Some(np) = named
+    {
+        // Migrated poses added offsets on the original Euler axes, including at gimbal lock.
+        for (key, angles) in np.euler_overrides(a) {
+            if !np.euler_hints.contains_key(&key) {
+                continue;
+            }
+            let target = nodes.get(&key);
+            let node = target.map_or(key.as_str(), |t| t.node());
+            if deltas.remove(node).is_some() {
+                pose.insert(node.into(), target.map_or(angles, |t| t.apply(angles)));
+            }
+        }
+    }
+    add_variation(&mut pose, &variation, &nodes);
+    let mut pose: BTreeMap<_, _> = pose.into_iter().map(|(n, r)| (n, euler_deg(r))).collect();
+    for (n, q) in deltas {
+        let v = pose.entry(n).or_insert(Quat::IDENTITY);
+        *v = Quat::from_array(q).normalize() * *v;
+    }
     let root_offset = named.map(|np| np.root_offset).unwrap_or_default();
     let tf = Transform { scale: tf.scale * a.unit_scale, ..tf };
     let rigged = world.contains_resource::<rig::RigPending>();
@@ -153,7 +176,7 @@ pub(super) fn spawn(
             tags: if mask {
                 vec![]
             } else {
-                let node = |t: &BoneTag| a.bone_map.get(&t.bone_name).map_or(t.bone_name.clone(), |b| b.node().to_string());
+                let node = |t: &BoneTag| nodes.get(&t.bone_name).map_or(t.bone_name.clone(), |b| b.node().to_string());
                 a.bone_tags.iter().filter(|t| p.active_tags.contains(&t.id)).map(|t| (t.clone(), node(t))).collect()
             },
             clip,
@@ -167,7 +190,7 @@ pub(super) fn spawn(
             landmarks: observed_landmarks()
                 .map(|name| {
                     let node = a
-                        .bone_map
+                        .legacy_map
                         .get(name)
                         .map(|target| target.node())
                         .or_else(|| {
@@ -192,7 +215,7 @@ const LAYER_WAIT: u8 = 2;
 /// each frame, so the overrides go on after the first evaluation, and the players are then removed to keep the result.
 #[derive(Component)]
 pub(super) struct LayerPose {
-    pose: BTreeMap<String, Vec3Arr>,
+    pose: BTreeMap<String, Quat>,
     morph_weights: BTreeMap<String, f32>,
     entities: Vec<Entity>,
     /// Calls to `apply_ready_gltfs` (one update each) still to wait.
@@ -233,7 +256,7 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
         for &e in &entities {
             let joint = world.get::<Name>(e).and_then(|n| pose.get(n.as_str())).copied();
             if let (Some(r), Some(mut t)) = (joint, world.get_mut::<Transform>(e)) {
-                t.rotation *= euler_deg(r);
+                t.rotation *= r;
             }
             world.entity_mut(e).remove::<AnimationPlayer>();
         }
@@ -359,7 +382,7 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             } else {
                 let joint = world.get::<Name>(e).and_then(|n| pose.get(n.as_str())).copied();
                 if let (Some(r), Some(mut t)) = (joint.filter(|_| !layer), world.get_mut::<Transform>(e)) {
-                    t.rotation *= euler_deg(r);
+                    t.rotation *= r;
                 }
             }
         }

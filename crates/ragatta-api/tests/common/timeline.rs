@@ -112,11 +112,12 @@ pub fn run(mut call: impl FnMut(&str, &str, &str, Value, u16) -> Value) {
     let actor = report["placements"].as_array().unwrap().iter().find(|p| p["id"] == "actor").unwrap();
     assert_eq!(actor["screen"], fit["screen"]);
     assert!(actor["landmarks"].get("forearm.L").is_some());
-    // The test rigs map no eye or head bone, so a POV from one fails without changes.
+    // The upgraded fixture has a head landmark for POV framing.
     let pov = json!({"id":"wide","pov_placement_id":"partner","targets":[{"placement_id":"actor","screen_u":0.5,"screen_v":0.5}],"width":160,"height":90});
     let solved = call("get_scene", "GET", "scene", json!({}), 200);
     assert_eq!(solved["activeCamera"], before["activeCamera"]);
-    call("frame_cut", "POST", "cuts/wide/frame", pov, 400);
+    call("frame_cut", "POST", "cuts/wide/frame", pov, 200);
+    call("undo", "POST", "undo", json!({}), 200);
     assert_eq!(call("get_scene", "GET", "scene", json!({}), 200), solved);
     call("undo", "POST", "undo", json!({}), 200);
     assert_eq!(call("get_scene", "GET", "scene", json!({}), 200), before);

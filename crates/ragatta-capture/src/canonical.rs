@@ -45,9 +45,15 @@ pub fn load_gltf_with_buffers(path: &Path) -> Result<(gltf::Gltf, Vec<Vec<u8>>),
             }
             gltf::buffer::Source::Uri(uri) => {
                 if let Some(rest) = uri.strip_prefix("data:") {
-                    let (_, b64) = rest.split_once(",").ok_or_else(|| "invalid data URI in buffer".to_string())?;
-                    let _ = b64;
-                    return Err("base64 data URI buffers are not supported in canonical extractor".into());
+                    use base64::prelude::*;
+                    let (meta, encoded) = rest.split_once(',').ok_or("invalid data URI in buffer")?;
+                    let data = percent_encoding::percent_decode_str(encoded).collect::<Vec<_>>();
+                    let data = if meta.ends_with(";base64") { BASE64_STANDARD.decode(data).map_err(|e| format!("invalid base64 buffer: {e}"))? } else { data };
+                    if data.len() < buf.length() {
+                        return Err("truncated data URI buffer".into());
+                    }
+                    buffers.push(data);
+                    continue;
                 }
                 let decoded = percent_encoding::percent_decode_str(uri).decode_utf8().map_err(|_| format!("invalid buffer URI `{uri}`"))?;
                 let p = base.join(decoded.as_ref());
@@ -92,6 +98,10 @@ fn extract_vrm_humanoid(doc: &gltf::Gltf, nodes_by_idx: usize) -> BTreeMap<Canon
 
 /// Extracts the full glTF hierarchy, rest transforms, skin joints, IBMs, and rest vertex statistics.
 pub fn extract_skeleton(path: &Path) -> Result<ExtractedSkeleton, String> {
+    extract_scoped(path, None).map(|(s, _)| s)
+}
+
+fn extract_scoped(path: &Path, source_node: Option<&str>) -> Result<(ExtractedSkeleton, Vec<bool>), String> {
     let (doc, buffers) = load_gltf_with_buffers(path)?;
     let count = doc.nodes().count();
     let mut nodes: Vec<ExtractedNode> = doc
@@ -125,6 +135,22 @@ pub fn extract_skeleton(path: &Path) -> Result<ExtractedSkeleton, String> {
         }
     }
 
+    // Keep original glTF indices and parent transforms even for a sliced asset.
+    let mut included = vec![source_node.is_none(); count];
+    if let Some(name) = source_node {
+        let mut matches = doc.nodes().filter(|n| visited[n.index()] && n.name() == Some(name));
+        let root = matches.next().ok_or_else(|| format!("unknown source node {name}"))?;
+        if matches.next().is_some() {
+            return Err(format!("ambiguous source node {name}"));
+        }
+        let mut pending = vec![root];
+        while let Some(n) = pending.pop() {
+            if !std::mem::replace(&mut included[n.index()], true) {
+                pending.extend(n.children());
+            }
+        }
+    }
+
     let mut skin_joints = Vec::new();
     let mut inverse_bind_matrices = HashMap::new();
     for skin in doc.skins() {
@@ -144,7 +170,7 @@ pub fn extract_skeleton(path: &Path) -> Result<ExtractedSkeleton, String> {
     let mut joint_accum: HashMap<usize, (Vec3, f32)> = HashMap::new();
     let mut joint_vertices: HashMap<usize, Vec<Vec3>> = HashMap::new();
 
-    for node in doc.nodes() {
+    for node in doc.nodes().filter(|n| included[n.index()]) {
         let Some(mesh) = node.mesh() else { continue };
         let node_world = world_mats[node.index()];
         let is_skinned = node.skin().is_some();
@@ -180,7 +206,10 @@ pub fn extract_skeleton(path: &Path) -> Result<ExtractedSkeleton, String> {
     let joint_vertex_centroids = joint_accum.into_iter().filter(|(_, (_, w))| *w > 0.0).map(|(j, (sum, w))| (j, sum / w)).collect();
     let vrm_bones = extract_vrm_humanoid(&doc, count);
 
-    Ok(ExtractedSkeleton { nodes, scene_roots, skin_joints, inverse_bind_matrices, rest_vertices, joint_vertex_centroids, joint_vertices, vrm_bones })
+    Ok((
+        ExtractedSkeleton { nodes, scene_roots, skin_joints, inverse_bind_matrices, rest_vertices, joint_vertex_centroids, joint_vertices, vrm_bones },
+        included,
+    ))
 }
 
 fn compute_world_matrices(nodes: &[ExtractedNode], roots: &[usize]) -> Vec<Mat4> {
@@ -268,9 +297,10 @@ fn resolve_bone_by_name(name: &str) -> Option<CanonicalBone> {
     }
 }
 
-fn resolve_bones(skel: &ExtractedSkeleton, bone_map: &BTreeMap<String, BoneTarget>) -> BTreeMap<CanonicalBone, usize> {
+fn resolve_bones(skel: &ExtractedSkeleton, included: &[bool], bone_map: &BTreeMap<String, BoneTarget>) -> BTreeMap<CanonicalBone, usize> {
     let mut resolved = skel.vrm_bones.clone();
-    let name_to_idx: HashMap<&str, usize> = skel.nodes.iter().map(|n| (n.name.as_str(), n.index)).collect();
+    resolved.retain(|_, idx| included[*idx]);
+    let name_to_idx: HashMap<&str, usize> = skel.nodes.iter().filter(|n| included[n.index]).map(|n| (n.name.as_str(), n.index)).collect();
 
     for (canon_name, target) in bone_map {
         if let Some(bone) = CanonicalBone::from_str_any(canon_name)
@@ -282,7 +312,7 @@ fn resolve_bones(skel: &ExtractedSkeleton, bone_map: &BTreeMap<String, BoneTarge
     }
 
     let candidate_indices: Vec<usize> = if skel.skin_joints.is_empty() { (0..skel.nodes.len()).collect() } else { skel.skin_joints.clone() };
-    for idx in candidate_indices {
+    for idx in candidate_indices.into_iter().filter(|&idx| included[idx]) {
         if let Some(bone) = resolve_bone_by_name(&skel.nodes[idx].name) {
             resolved.entry(bone).or_insert(idx);
         }
@@ -316,8 +346,12 @@ fn compute_model_to_canonical(_skel: &ExtractedSkeleton, resolved: &BTreeMap<Can
 
 /// Generates a `RigProfile` automatically from a glTF/GLB file and optional existing `bone_map`.
 pub fn generate_rig_profile(path: &Path, bone_map: &BTreeMap<String, BoneTarget>) -> Result<RigProfile, String> {
-    let skel = extract_skeleton(path)?;
-    let resolved = resolve_bones(&skel, bone_map);
+    generate_scoped_profile(path, bone_map, None)
+}
+
+pub fn generate_scoped_profile(path: &Path, bone_map: &BTreeMap<String, BoneTarget>, source_node: Option<&str>) -> Result<RigProfile, String> {
+    let (skel, included) = extract_scoped(path, source_node)?;
+    let resolved = resolve_bones(&skel, &included, bone_map);
     let world_mats = compute_world_matrices(&skel.nodes, &skel.scene_roots);
     let m_canon = compute_model_to_canonical(&skel, &resolved, &world_mats);
 
@@ -670,6 +704,21 @@ fn sample_channel_into(node: &mut ExtractedNode, times: &[f32], vals: &ChannelVa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn duplicate_joint_names_are_scoped_and_embedded_buffers_decode() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pair.gltf");
+        let doc = serde_json::json!({"asset":{"version":"2.0"},"scenes":[{"nodes":[0,2]}],
+          "nodes":[{"name":"A","children":[1]},{"name":"head"},{"name":"B","children":[3]},{"name":"head"}],
+          "buffers":[{"byteLength":3,"uri":"data:application/octet-stream;base64,AQID"}]});
+        std::fs::write(&path, doc.to_string()).unwrap();
+        assert_eq!(load_gltf_with_buffers(&path).unwrap().1[0], [1, 2, 3]);
+        for (name, index) in [("A", 1), ("B", 3)] {
+            let (skel, mask) = extract_scoped(&path, Some(name)).unwrap();
+            assert_eq!(resolve_bones(&skel, &mask, &BTreeMap::new())[&CanonicalBone::Head], index);
+        }
+    }
 
     #[test]
     fn generates_profiles_and_passes_fk_on_committed_khronos_rigs() {

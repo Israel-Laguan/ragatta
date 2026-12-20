@@ -14,7 +14,7 @@ use glam::{Mat3, Mat4, Vec3};
 use ragatta_core::assembly::{CharacterAssemblyDef, Component};
 use ragatta_core::canonical::{CanonicalBone, RigProfile};
 use ragatta_core::{AssetDef, MemoryEstimate};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -22,7 +22,7 @@ use std::fs::File;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const REBAKE_VERSION: &str = "rebake-v1";
+const REBAKE_VERSION: &str = "rebake-v2";
 const IBM_RESIDUAL_MAX: f32 = 1e-4;
 const GENERATED_MANIFEST_NAME: &str = "generated-library.json";
 static MANIFEST_TEMP_ID: AtomicU64 = AtomicU64::new(0);
@@ -49,37 +49,7 @@ impl From<String> for RebakeError {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct Proportions {
-    #[serde(default = "one")]
-    pub height: f32,
-    #[serde(default = "one")]
-    pub arms: f32,
-    #[serde(default = "one")]
-    pub legs: f32,
-}
-
-fn one() -> f32 {
-    1.0
-}
-
-impl Default for Proportions {
-    fn default() -> Self {
-        Self { height: 1.0, arms: 1.0, legs: 1.0 }
-    }
-}
-
-impl Proportions {
-    pub fn validate(&self) -> Result<(), String> {
-        for (name, v) in [("height", self.height), ("arms", self.arms), ("legs", self.legs)] {
-            if !v.is_finite() || v <= 0.0 {
-                return Err(format!("proportion `{name}` must be finite and > 0, got {v}"));
-            }
-        }
-        Ok(())
-    }
-}
+pub use ragatta_core::Proportions;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -97,7 +67,9 @@ pub fn load_generated_library(blob_dir: &Path) -> Result<Vec<AssetDef>, RebakeEr
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => return Err(RebakeError::Storage(format!("cannot read generated library {}: {error}", path.display()))),
     };
-    serde_json::from_str::<Vec<AssetDef>>(&text).map_err(|error| RebakeError::Storage(format!("invalid generated library {}: {error}", path.display())))
+    ragatta_core::LibraryDoc::parse(text.as_bytes())
+        .map(|doc| doc.assets)
+        .map_err(|error| RebakeError::Storage(format!("invalid generated library {}: {error}", path.display())))
 }
 
 fn upsert_generated_library(blob_dir: &Path, asset: &AssetDef) -> Result<(), RebakeError> {
@@ -112,7 +84,8 @@ fn upsert_generated_library(blob_dir: &Path, asset: &AssetDef) -> Result<(), Reb
     } else {
         entries.push(asset.clone());
     }
-    let bytes = serde_json::to_vec_pretty(&entries).map_err(|e| RebakeError::Storage(e.to_string()))?;
+    let bytes = serde_json::to_vec_pretty(&ragatta_core::LibraryDoc { schema_version: 2, assets: entries, characters: vec![] })
+        .map_err(|e| RebakeError::Storage(e.to_string()))?;
     let temp_id = MANIFEST_TEMP_ID.fetch_add(1, Ordering::Relaxed);
     let tmp = blob_dir.join(format!("generated-library.{}.{}.tmp", std::process::id(), temp_id));
     std::fs::write(&tmp, bytes).map_err(|e| RebakeError::Storage(e.to_string()))?;
@@ -209,53 +182,68 @@ pub fn rebake_character(
     proportions: Proportions,
     assembly_override: Option<&CharacterAssemblyDef>,
 ) -> Result<RebakeResult, RebakeError> {
+    compile(blobs, blob_dir, asset, proportions, assembly_override, &[])
+}
+
+pub(crate) fn compile(
+    blobs: &BlobStore,
+    blob_dir: &Path,
+    asset: &AssetDef,
+    proportions: Proportions,
+    assembly_override: Option<&CharacterAssemblyDef>,
+    hidden: &[ragatta_core::assembly::VertexGroup],
+) -> Result<RebakeResult, RebakeError> {
     proportions.validate()?;
     if asset.source_uri.starts_with("builtin:") {
         return Err(format!("asset `{}` is a builtin and cannot be rebaked", asset.id).into());
     }
     let profile = asset.rig_profile.as_ref().ok_or_else(|| format!("asset `{}` has no rigProfile; generate one first", asset.id))?;
     let assembly = assembly_override.or(asset.assembly.as_ref());
-    let cache_hash = compute_rebake_hash(asset, profile, proportions, assembly)?;
+    let input = compute_rebake_hash(asset, profile, proportions, assembly)?;
+    let cache_hash = crate::blob::sha256_hex(&serde_json::to_vec(&(input, hidden)).map_err(|e| e.to_string())?);
     let rebake_id = format!("REBAKE-{}", &cache_hash[..12]);
 
     // Cache hit check
     let existing = load_generated_library(blob_dir)?;
-    if let Some(cached) = existing.into_iter().find(|a| a.id == rebake_id && Path::new(&a.source_uri).is_file()) {
+    if let Some(cached) = existing.into_iter().find(|a| {
+        a.id == rebake_id
+            && valid_blob(&a.source_uri)
+            && a.assembly.iter().flat_map(|a| a.slots.values()).flat_map(|s| s.variants.values()).all(|part| match part {
+                Component::Skin { source_uri, .. } => valid_blob(source_uri),
+                _ => true,
+            })
+    }) {
         return Ok(RebakeResult { asset: cached, ibm_max_residual: 0.0, cache_hit: true });
     }
 
     let source_path = Path::new(&asset.source_uri);
-    let (body_glb, joint_deltas, ibm_max_residual) = rebake_single_glb(source_path, profile, proportions, None)?;
+    let (body_glb, joint_deltas, ibm_max_residual) = rebake_single_glb(source_path, profile, proportions, None, hidden)?;
     let (body_hash, body_path) = blobs.put_bytes(&body_glb, "glb").map_err(|e| RebakeError::Storage(e.to_string()))?;
 
+    let mut garments = MemoryEstimate::default();
     let mut rebaked_assembly = assembly.cloned();
     if let Some(asm) = rebaked_assembly.as_mut() {
         for part in asm.slots.values_mut().flat_map(|s| s.variants.values_mut()) {
             if let Component::Skin { source_uri, .. } = part {
                 let g_path = Path::new(source_uri.as_str());
-                let g_prof = generate_rig_profile(g_path, &asset.bone_map)?;
-                let (g_glb, _, g_res) = rebake_single_glb(g_path, &g_prof, proportions, Some(&joint_deltas))?;
+                let g_prof = generate_rig_profile(g_path, &asset.joint_nodes())?;
+                let (g_glb, _, g_res) = rebake_single_glb(g_path, &g_prof, proportions, Some(&joint_deltas), &[])?;
                 if g_res > IBM_RESIDUAL_MAX {
                     return Err(format!("garment `{}` IBM residual {g_res} exceeds {IBM_RESIDUAL_MAX}", g_path.display()).into());
                 }
+                let cost = glb_cost(&g_glb)?;
+                garments.geometry_bytes += cost.geometry_bytes;
+                garments.texture_bytes += cost.texture_bytes;
+                garments.skinning_bytes += cost.skinning_bytes;
                 let (_, g_blob_path) = blobs.put_bytes(&g_glb, "glb").map_err(|e| RebakeError::Storage(e.to_string()))?;
                 *source_uri = g_blob_path.display().to_string();
             }
         }
     }
 
-    let new_profile = generate_rig_profile(&body_path, &asset.bone_map)?;
+    let new_profile = crate::canonical::generate_scoped_profile(&body_path, &asset.joint_nodes(), asset.source_node.as_deref())?;
     let inspection = crate::ingest::inspect_gltf(&body_path).map_err(|e| e.to_string())?;
-    let body_doc = gltf::Gltf::from_slice(&body_glb).map_err(|e| e.to_string())?;
-    let joints: u64 = body_doc.skins().map(|s| s.joints().count() as u64).sum();
-    let images: u64 = body_doc
-        .images()
-        .filter_map(|i| match i.source() {
-            gltf::image::Source::View { view, .. } => Some(view.length() as u64),
-            _ => None,
-        })
-        .sum();
-
+    let body = glb_cost(&body_glb)?;
     let mut new_asset = asset.clone();
     new_asset.id = rebake_id;
     new_asset.name = format!("{} (h{:.2}_a{:.2}_l{:.2})", asset.name, proportions.height, proportions.arms, proportions.legs);
@@ -266,13 +254,31 @@ pub fn rebake_character(
     new_asset.rig_profile = Some(new_profile);
     new_asset.assembly = rebaked_assembly;
     new_asset.memory_estimate = MemoryEstimate {
-        geometry_bytes: body_doc.buffers().map(|b| b.length() as u64).sum::<u64>().saturating_sub(images),
-        texture_bytes: images,
-        skinning_bytes: joints * 64,
+        geometry_bytes: body.geometry_bytes + garments.geometry_bytes,
+        texture_bytes: body.texture_bytes + garments.texture_bytes,
+        skinning_bytes: body.skinning_bytes + garments.skinning_bytes,
     };
 
     upsert_generated_library(blob_dir, &new_asset)?;
     Ok(RebakeResult { asset: new_asset, ibm_max_residual, cache_hit: false })
+}
+
+fn valid_blob(uri: &str) -> bool {
+    let path = Path::new(uri);
+    std::fs::read(path).is_ok_and(|bytes| path.file_stem().and_then(|s| s.to_str()) == Some(crate::blob::sha256_hex(&bytes).as_str()))
+}
+
+fn glb_cost(bytes: &[u8]) -> Result<MemoryEstimate, String> {
+    let doc = gltf::Gltf::from_slice(bytes).map_err(|e| e.to_string())?;
+    let texture_bytes = doc
+        .images()
+        .filter_map(|i| match i.source() {
+            gltf::image::Source::View { view, .. } => Some(view.length() as u64),
+            _ => None,
+        })
+        .sum();
+    let geometry_bytes = doc.buffers().map(|b| b.length() as u64).sum::<u64>().saturating_sub(texture_bytes);
+    Ok(MemoryEstimate { geometry_bytes, texture_bytes, skinning_bytes: doc.skins().map(|s| s.joints().count() as u64 * 64).sum() })
 }
 
 type RebakeGlbOut = (Vec<u8>, HashMap<String, Mat4>, f32);
@@ -282,6 +288,7 @@ fn rebake_single_glb(
     profile: &RigProfile,
     proportions: Proportions,
     override_deltas_by_name: Option<&HashMap<String, Mat4>>,
+    hidden: &[ragatta_core::assembly::VertexGroup],
 ) -> Result<RebakeGlbOut, String> {
     let (doc, buffers) = load_gltf_with_buffers(path)?;
     let skel = extract_skeleton(path)?;
@@ -624,6 +631,7 @@ fn rebake_single_glb(
         }
     }
 
+    mask_body(&doc, &buffers, &mut json_root, &mut bin_data, hidden)?;
     // Update buffer 0 to be the embedded GLB binary chunk
     if let Some(bufs) = json_root.get_mut("buffers").and_then(|v| v.as_array_mut())
         && let Some(b0) = bufs.first_mut().and_then(|v| v.as_object_mut())
@@ -638,6 +646,44 @@ fn rebake_single_glb(
         return Err(format!("IBM residual {max_ibm_residual} exceeds {IBM_RESIDUAL_MAX}"));
     }
     Ok((glb_bytes, joint_world_deltas, max_ibm_residual))
+}
+
+fn mask_body(
+    doc: &gltf::Gltf,
+    buffers: &[Vec<u8>],
+    root: &mut serde_json::Value,
+    bin: &mut Vec<u8>,
+    groups: &[ragatta_core::assembly::VertexGroup],
+) -> Result<(), String> {
+    let mut masks = std::collections::BTreeMap::<(usize, usize), HashSet<u32>>::new();
+    for g in groups {
+        masks.entry((g.mesh, g.primitive)).or_default().extend(&g.vertices);
+    }
+    for ((mesh, primitive), hidden) in masks {
+        let prim = doc.meshes().nth(mesh).and_then(|m| m.primitives().nth(primitive)).ok_or_else(|| format!("unknown body primitive {mesh}/{primitive}"))?;
+        if prim.mode() != gltf::mesh::Mode::Triangles {
+            return Err("body masks require triangle primitives".into());
+        }
+        let reader = prim.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
+        let count = reader.read_positions().ok_or("body primitive has no positions")?.len() as u32;
+        if hidden.iter().any(|&i| i >= count) {
+            return Err("body region vertex out of range".into());
+        }
+        let indices: Vec<u32> = reader.read_indices().map(|i| i.into_u32().collect()).unwrap_or_else(|| (0..count).collect());
+        let mut visible: Vec<u32> =
+            indices.as_chunks::<3>().0.iter().filter(|triangle| !triangle.iter().all(|i| hidden.contains(i))).flatten().copied().collect();
+        // glTF requires nonempty accessors. A degenerate triangle produces no fragments.
+        if visible.is_empty() {
+            visible.extend([0, 0, 0]);
+        }
+        let bytes: Vec<_> = visible.iter().flat_map(|i| i.to_le_bytes()).collect();
+        let (offset, len) = push_padded_bytes(bin, &bytes);
+        let view = append_buffer_view(root, offset, len, Some(34963));
+        let acc = append_accessor(root, view, visible.len(), "SCALAR", None);
+        root["accessors"][acc]["componentType"] = serde_json::json!(5125);
+        root["meshes"][mesh]["primitives"][primitive]["indices"] = serde_json::json!(acc);
+    }
+    Ok(())
 }
 
 fn blend_lin(m_joints: &[Mat4], joints: [u16; 4], weights: [f32; 4]) -> Mat3 {
@@ -781,5 +827,15 @@ mod tests {
         assert!(res2.cache_hit);
         assert_eq!(res1.asset.id, res2.asset.id);
         assert_eq!(load_generated_library(dir.path()).unwrap().len(), 1);
+
+        let source = gltf::Gltf::open(&asset.source_uri).unwrap();
+        let prim = source.meshes().next().unwrap().primitives().next().unwrap();
+        let indices = prim.reader(|_| source.blob.as_deref()).read_indices().unwrap().into_u32();
+        let count = indices.len();
+        let group = ragatta_core::assembly::VertexGroup { mesh: 0, primitive: 0, vertices: indices.take(3).collect() };
+        let masked = compile(&blobs, dir.path(), &asset, props, None, &[group]).unwrap();
+        assert_ne!(masked.asset.id, res1.asset.id);
+        let glb = gltf::Gltf::open(masked.asset.source_uri).unwrap();
+        assert!(glb.meshes().next().unwrap().primitives().next().unwrap().indices().unwrap().count() < count);
     }
 }

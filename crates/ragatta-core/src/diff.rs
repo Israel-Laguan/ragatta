@@ -9,6 +9,17 @@ use thiserror::Error;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum Diff {
+    ImportCharacter {
+        character: crate::CharacterDef,
+    },
+    UpsertCharacter {
+        character: crate::CharacterDef,
+    },
+    SetPlacementCharacter {
+        scene_id: SceneId,
+        placement_id: PlacementId,
+        character_id: Option<crate::CharacterId>,
+    },
     // Asset Studio
     ImportAsset {
         asset: AssetDef,
@@ -331,7 +342,7 @@ fn validate_transform(t: &Transform3D) -> Result<(), ReconcileError> {
     if t.pos.iter().chain(&t.rot).chain(&t.scale).all(|v| v.is_finite()) { Ok(()) } else { Err(ReconcileError::Invalid("non-finite transform".into())) }
 }
 
-fn validate_morph_weights(weights: &BTreeMap<String, f32>) -> Result<(), ReconcileError> {
+pub(crate) fn validate_morph_weights(weights: &BTreeMap<String, f32>) -> Result<(), ReconcileError> {
     for (name, &weight) in weights {
         if name.trim().is_empty() {
             return Err(ReconcileError::Invalid("morph target name must not be empty".into()));
@@ -371,6 +382,7 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
     if check {
         s.scenes.values().try_for_each(|scene| crate::rig::validate(scene, &s.library))?;
     }
+    s.validate_characters()?;
     Ok((s, fx))
 }
 
@@ -384,6 +396,7 @@ fn needs_rig_check(diff: &Diff) -> bool {
                 | Diff::LoadScene { .. }
                 | Diff::AddPlacement { .. }
                 | Diff::UpsertPlacement { .. }
+                | Diff::SetPlacementCharacter { .. }
                 | Diff::SetPlacementAsset { .. }
                 | Diff::RemovePlacement { .. }
                 | Diff::RemoveGroup { delete_members: true, .. }
@@ -398,7 +411,28 @@ fn needs_rig_check(diff: &Diff) -> bool {
 fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
     let mut s = state.clone();
     let fx = match diff {
-        Diff::ImportAsset { asset } => {
+        Diff::ImportCharacter { character } => {
+            s.characters.insert(character.id.clone(), character);
+            vec![SideEffect::RebuildProjection]
+        }
+        Diff::UpsertCharacter { character } => {
+            let id = s.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;
+            s.scenes.get_mut(&id).ok_or(ReconcileError::NoActiveScene)?.character_overrides.insert(character.id.clone(), character);
+            vec![SideEffect::RebuildProjection]
+        }
+        Diff::SetPlacementCharacter { scene_id, placement_id, character_id } => {
+            let scene = s.scenes.get(&scene_id).ok_or_else(|| ReconcileError::UnknownScene(scene_id.clone()))?;
+            let asset_id = character_id.as_deref().and_then(|id| s.character(scene, id)).map(|c| c.asset_id.clone());
+            let p = placement_mut(&mut s, &scene_id, &placement_id)?;
+            if let Some(id) = asset_id {
+                p.asset_id = id;
+            }
+            p.character_id = character_id;
+            crate::assembly::validate_all_choices(&s)?;
+            vec![SideEffect::SyncPlacement { placement_id }]
+        }
+        Diff::ImportAsset { mut asset } => {
+            asset.upgrade_poses().map_err(ReconcileError::Invalid)?;
             asset.validate_rigging().map_err(ReconcileError::Invalid)?;
             if let Some(rp) = &asset.rig_profile {
                 rp.validate().map_err(ReconcileError::Invalid)?;
@@ -423,6 +457,8 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
             profile.validate().map_err(ReconcileError::Invalid)?;
             let asset = s.library.get_mut(&asset_id).ok_or_else(|| ReconcileError::UnknownAsset(asset_id.clone()))?;
             asset.rig_profile = Some(profile);
+            asset.upgrade_poses().map_err(ReconcileError::Invalid)?;
+            crate::pose::validate_import(&s, &s.library[&asset_id])?;
             vec![SideEffect::LoadAsset { asset_id }]
         }
         Diff::UpsertCanonicalPose { pose } => {
@@ -453,6 +489,13 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
             vec![SideEffect::RebuildProjection]
         }
         Diff::LoadScene { mut scene } => {
+            for (id, poses) in &mut scene.pose_overrides {
+                if let Some(a) = s.library.get(id) {
+                    for pose in poses.values_mut() {
+                        pose.upgrade(a).map_err(ReconcileError::Invalid)?;
+                    }
+                }
+            }
             crate::pose::validate_scene_poses(&scene, &s.library)?;
             crate::assembly::validate_scene(&scene, &s.library)?;
             for p in scene.canonical_poses.values() {
@@ -591,7 +634,9 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
                 assembly.validate(Some(&crate::assembly::allowlist(Some(scene))))?;
             }
             crate::assembly::validate_choices(scene, &asset, &choices)?;
-            scene.placements.get_mut(&placement_id).expect("checked").asset_id = asset_id;
+            let p = scene.placements.get_mut(&placement_id).expect("checked");
+            p.character_id = None;
+            p.asset_id = asset_id;
             vec![SideEffect::SyncPlacement { placement_id }]
         }
         Diff::SetAssemblyChoice { scene_id, placement_id, slot, variant } => {

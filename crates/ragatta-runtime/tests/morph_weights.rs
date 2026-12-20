@@ -104,6 +104,11 @@ fn morph_target_weights_deform_rendered_gltf_geometry() {
     let reset = engine.observe(state_for(&gltf, Some(0.0)), 320, 240).expect("observe reset");
     engine.shutdown();
 
+    for (frame, expected) in [(&wide, 1.5), (&reset, 0.5)] {
+        let landmarks = frame[0].landmarks.as_ref().unwrap();
+        let width = landmarks["mesh.max"].unwrap()[0] - landmarks["mesh.min"].unwrap()[0];
+        assert!((width - expected).abs() < 1e-4, "evaluated width {width}");
+    }
     assert!(base[0].silhouette_px > 0, "base quad is visible");
     assert!(
         wide[0].silhouette_px > base[0].silhouette_px * 2,

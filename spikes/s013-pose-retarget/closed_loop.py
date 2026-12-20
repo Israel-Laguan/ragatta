@@ -228,12 +228,12 @@ def calibrate(rig, ref_image, lib_path, run_dir, args):
 
         apply(best["fit"], best["camera"])
         name = f"t068-{rig.lower()}-{ref_image.stem}"
+        before = mcp.call("get_scene")["scene"]["poseOverrides"][rig]["calib"]
         mcp.call("save_session", {"name": name})
         mcp.call("open_session", {"name": name, "strict": True})
         reopened = mcp.call("get_scene")["scene"]
         placement = reopened["placements"]["actor"]
-        pose = reopened["poseOverrides"][rig]["calib"]["boneOverrides"]
-        same_pose = pose.keys() == best["boneOverrides"].keys() and all(np.allclose(pose[b], v, atol=1e-3) for b, v in best["boneOverrides"].items())
+        same_pose = reopened["poseOverrides"][rig]["calib"] == before
         same_yaw = math.isclose(placement["transform"]["rot"][1], best["rootYawRad"], abs_tol=1e-4)
         same_camera = all(np.allclose(reopened["cuts"][0][anchor]["camera"][k], v, atol=1e-5)
                           for anchor in ("start", "end") for k, v in best["camera"].items())

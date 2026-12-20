@@ -1,5 +1,7 @@
 # Ragatta
 
+Ragatta implementation through M-009 is complete locally. See the [tracker](tracker/BOARD.md) and [il_teatrino seed plan](docs/il-teatrino-seed.md).
+
 **Ragatta** is a native Linux Rust **glTF Scene Compositor & Photo-Mode Studio** built for assembling 3D scenes from reusable rigged/textured glTF models, framing them with a free-moving optical camera across multiple **Cuts**, capturing deterministic photo-mode renders, and exposing an **MCP + REST API** so AI agents can drive scene composition and photography programmatically.
 
 ## Core Goals

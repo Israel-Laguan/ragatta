@@ -94,7 +94,7 @@ pub(crate) fn validate_variation(v: Option<&PoseVariation>) -> Result<(), Reconc
 
 /// Checks a scene pose against its asset the way a library pose is checked (finite values, rig conflicts, clip membership).
 fn check_pose(asset: &AssetDef, pose: &NamedPose) -> Result<(), ReconcileError> {
-    let finite = pose.root_offset.iter().chain(pose.bone_overrides.values().flatten()).chain(pose.sample_time_sec.iter()).all(|v| v.is_finite());
+    let finite = pose.root_offset.iter().chain(pose.legacy_euler.values().flatten()).chain(pose.sample_time_sec.iter()).all(|v| v.is_finite());
     if !finite {
         return Err(ReconcileError::Invalid(format!("pose `{}`: non-finite value", pose.id)));
     }
@@ -130,13 +130,109 @@ fn check_poses(asset: &AssetDef, poses: &BTreeMap<String, NamedPose>) -> Result<
 }
 
 /// `Diff::UpsertPose`: the pose lands in the active scene; the library is never written.
-pub(crate) fn upsert(s: &mut AppState, asset_id: AssetId, pose: NamedPose) -> Result<Vec<SideEffect>, ReconcileError> {
+pub(crate) fn upsert(s: &mut AppState, asset_id: AssetId, mut pose: NamedPose) -> Result<Vec<SideEffect>, ReconcileError> {
     let asset = s.library.get(&asset_id).ok_or_else(|| ReconcileError::UnknownAsset(asset_id.clone()))?;
+    pose.upgrade(asset).map_err(ReconcileError::Invalid)?;
     check_pose(asset, &pose)?;
     let scene_id = s.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;
     let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::NoActiveScene)?;
     scene.pose_overrides.entry(asset_id).or_default().insert(pose.id.clone(), pose);
     Ok(vec![SideEffect::RebuildProjection])
+}
+
+impl AssetDef {
+    pub fn resolve_joint(&self, name: &str) -> Option<crate::CanonicalBone> {
+        let profile = self.rig_profile.as_ref()?;
+        crate::CanonicalBone::from_str_any(name)
+            .filter(|b| profile.bones.contains_key(b))
+            .or_else(|| profile.bones.iter().find(|(_, b)| b.node_name == name).map(|(b, _)| *b))
+    }
+
+    pub fn joint_nodes(&self) -> BTreeMap<String, crate::BoneTarget> {
+        let mut nodes = self.legacy_map.clone();
+        if let Some(profile) = &self.rig_profile {
+            for (&bone, bp) in &profile.bones {
+                nodes.entry(bone.crosswalk_name().into()).or_insert_with(|| crate::BoneTarget::Node(bp.node_name.clone()));
+            }
+        }
+        nodes
+    }
+
+    pub fn upgrade_poses(&mut self) -> Result<(), String> {
+        self.validate_rigging()?;
+        if self.rig_profile.is_none() {
+            return Ok(());
+        }
+        let mut poses = self.poses.clone();
+        for pose in poses.values_mut() {
+            pose.upgrade(self)?;
+        }
+        self.poses = poses;
+        Ok(())
+    }
+}
+
+impl NamedPose {
+    /// A clip layer multiplies the existing joint rotation on the right. Conjugating
+    /// through R_bone converts just that delta, without replacing the underlying clip.
+    pub fn upgrade(&mut self, asset: &AssetDef) -> Result<(), String> {
+        use glam::{EulerRot, Quat};
+        let Some(profile) = &asset.rig_profile else { return Ok(()) };
+        for (name, degrees) in std::mem::take(&mut self.legacy_euler) {
+            self.euler_hints.insert(name.clone(), degrees);
+            let target = asset.legacy_map.get(&name);
+            let node = target.map_or(name.as_str(), |t| t.node());
+            let [x, y, z] = target.map_or(degrees, |t| t.apply(degrees)).map(f32::to_radians);
+            let raw = Quat::from_euler(EulerRot::XYZ, x, y, z);
+            let clash = if let Some(b) = asset.resolve_joint(node) {
+                let r = Quat::from_array(profile.bones[&b].corrected_rest_frame).normalize();
+                self.rotations.insert(b, (r * raw * r.inverse()).normalize().to_array()).is_some()
+            } else {
+                self.node_rotations.insert(node.into(), raw.to_array()).is_some()
+            };
+            if clash {
+                return Err(format!("pose {}: duplicate node {node}", self.id));
+            }
+        }
+        Ok(())
+    }
+
+    /// Recover the original angle convention only while it still describes the stored rotation.
+    pub fn euler_overrides(&self, asset: &AssetDef) -> BTreeMap<String, crate::Vec3Arr> {
+        use glam::{EulerRot, Quat};
+        let mut result = self.legacy_euler.clone();
+        let mut local = self.local_deltas(asset);
+        for (key, &angles) in &self.euler_hints {
+            let target = asset.legacy_map.get(key);
+            let node = target.map_or(key.as_str(), |t| t.node());
+            let resolved = asset.resolve_joint(node).and_then(|b| asset.rig_profile.as_ref()?.bones.get(&b)).map_or(node, |b| b.node_name.as_str());
+            let [x, y, z] = target.map_or(angles, |t| t.apply(angles)).map(f32::to_radians);
+            let q = Quat::from_euler(EulerRot::XYZ, x, y, z);
+            if local.get(resolved).is_some_and(|v| q.dot(Quat::from_array(*v).normalize()).abs() > 0.999999) {
+                local.remove(resolved);
+                result.insert(key.clone(), angles);
+            }
+        }
+        for (node, q) in local {
+            let (x, y, z) = Quat::from_array(q).normalize().to_euler(EulerRot::XYZ);
+            let key = asset.resolve_joint(&node).map_or(node, |b| b.crosswalk_name().to_string());
+            result.insert(key, [x, y, z].map(f32::to_degrees));
+        }
+        result
+    }
+
+    pub fn local_deltas(&self, asset: &AssetDef) -> BTreeMap<String, crate::QuatArr> {
+        let mut nodes = self.node_rotations.clone();
+        if let Some(profile) = &asset.rig_profile {
+            for (b, q) in &self.rotations {
+                if let Some(bp) = profile.bones.get(b) {
+                    let r = glam::Quat::from_array(bp.corrected_rest_frame).normalize();
+                    nodes.insert(bp.node_name.clone(), (r.inverse() * glam::Quat::from_array(*q) * r).normalize().to_array());
+                }
+            }
+        }
+        nodes
+    }
 }
 
 #[cfg(test)]

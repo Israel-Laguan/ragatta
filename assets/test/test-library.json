@@ -1,175 +1,1502 @@
-[
-  {
-    "id": "TEST-RIGGEDFIGURE",
-    "kind": "Character",
-    "name": "RiggedFigure",
-    "sourceUri": "RiggedFigure.glb",
-    "resetToBindPose": true,
-    "boneMap": {
-      "thigh.L": {
-        "node": "leg_joint_L_1",
-        "sign": [
-          -1,
-          1,
-          1
-        ],
-        "axes": [
-          0,
-          1,
-          2
-        ]
-      },
-      "thigh.R": {
-        "node": "leg_joint_R_1",
-        "sign": [
-          -1,
-          1,
-          1
-        ],
-        "axes": [
-          0,
-          1,
-          2
-        ]
-      },
-      "shin.L": {
-        "node": "leg_joint_L_2",
-        "sign": [
-          -1,
-          1,
-          1
-        ],
-        "axes": [
-          0,
-          1,
-          2
-        ]
-      },
-      "shin.R": {
-        "node": "leg_joint_R_2",
-        "sign": [
-          -1,
-          1,
-          1
-        ],
-        "axes": [
-          0,
-          1,
-          2
-        ]
-      },
-      "upper_arm.L": "arm_joint_L_1",
-      "upper_arm.R": {
-        "node": "arm_joint_R_1",
-        "sign": [
-          -1,
-          1,
-          1
-        ],
-        "axes": [
-          0,
-          1,
-          2
-        ]
-      },
-      "forearm.L": "arm_joint_L_2",
-      "forearm.R": {
-        "node": "arm_joint_R_2",
-        "sign": [
-          -1,
-          1,
-          1
-        ],
-        "axes": [
-          0,
-          1,
-          2
-        ]
-      }
-    },
-    "poses": {
-      "seated": {
-        "id": "seated",
-        "label": "Seated",
-        "rootOffset": [
-          0,
-          -0.5,
-          0
-        ],
-        "boneOverrides": {
-          "thigh.L": [
-            -90,
-            0,
-            0
+{
+  "schemaVersion": 2,
+  "assets": [
+    {
+      "id": "TEST-RIGGEDFIGURE",
+      "kind": "Character",
+      "name": "RiggedFigure",
+      "sourceUri": "RiggedFigure.glb",
+      "resetToBindPose": true,
+      "legacyMap": {
+        "thigh.L": {
+          "node": "leg_joint_L_1",
+          "sign": [
+            -1,
+            1,
+            1
           ],
-          "thigh.R": [
-            -90,
+          "axes": [
             0,
-            0
-          ],
-          "shin.L": [
-            90,
-            0,
-            0
-          ],
-          "shin.R": [
-            90,
-            0,
-            0
-          ],
-          "upper_arm.L": [
-            35,
-            0,
-            0
-          ],
-          "upper_arm.R": [
-            35,
-            0,
-            0
-          ],
-          "forearm.L": [
-            70,
-            0,
-            0
-          ],
-          "forearm.R": [
-            70,
-            0,
-            0
+            1,
+            2
           ]
+        },
+        "thigh.R": {
+          "node": "leg_joint_R_1",
+          "sign": [
+            -1,
+            1,
+            1
+          ],
+          "axes": [
+            0,
+            1,
+            2
+          ]
+        },
+        "shin.L": {
+          "node": "leg_joint_L_2",
+          "sign": [
+            -1,
+            1,
+            1
+          ],
+          "axes": [
+            0,
+            1,
+            2
+          ]
+        },
+        "shin.R": {
+          "node": "leg_joint_R_2",
+          "sign": [
+            -1,
+            1,
+            1
+          ],
+          "axes": [
+            0,
+            1,
+            2
+          ]
+        },
+        "upper_arm.L": "arm_joint_L_1",
+        "upper_arm.R": {
+          "node": "arm_joint_R_1",
+          "sign": [
+            -1,
+            1,
+            1
+          ],
+          "axes": [
+            0,
+            1,
+            2
+          ]
+        },
+        "forearm.L": "arm_joint_L_2",
+        "forearm.R": {
+          "node": "arm_joint_R_2",
+          "sign": [
+            -1,
+            1,
+            1
+          ],
+          "axes": [
+            0,
+            1,
+            2
+          ]
+        }
+      },
+      "poses": {
+        "seated": {
+          "id": "seated",
+          "label": "Seated",
+          "sourceClip": null,
+          "sampleTimeSec": null,
+          "eulerHints": {
+            "thigh.L": [
+              -90,
+              0,
+              0
+            ],
+            "thigh.R": [
+              -90,
+              0,
+              0
+            ],
+            "shin.L": [
+              90,
+              0,
+              0
+            ],
+            "shin.R": [
+              90,
+              0,
+              0
+            ],
+            "upper_arm.L": [
+              35,
+              0,
+              0
+            ],
+            "upper_arm.R": [
+              35,
+              0,
+              0
+            ],
+            "forearm.L": [
+              70,
+              0,
+              0
+            ],
+            "forearm.R": [
+              70,
+              0,
+              0
+            ]
+          },
+          "rotations": {
+            "upper_arm.L": [
+              -2.9802326e-08,
+              -0.00676632,
+              -0.30062965,
+              0.953717
+            ],
+            "forearm.L": [
+              5.9604638e-08,
+              0.07663714,
+              -0.5684336,
+              0.819152
+            ],
+            "upper_arm.R": [
+              7.45058e-08,
+              0.038647737,
+              0.29821184,
+              0.95371693
+            ],
+            "forearm.R": [
+              0.0,
+              -0.45940256,
+              -0.34342283,
+              0.8191521
+            ],
+            "thigh.L": [
+              -0.5861043,
+              -8.940697e-08,
+              0.39557785,
+              0.7071068
+            ],
+            "shin.L": [
+              0.70691633,
+              -6.146728e-08,
+              0.016411072,
+              0.7071068
+            ],
+            "thigh.R": [
+              -0.7034974,
+              0.0,
+              -0.07135432,
+              0.7071068
+            ],
+            "shin.R": [
+              0.7057989,
+              0.0,
+              -0.04298751,
+              0.70710677
+            ]
+          },
+          "rootOffset": [
+            0.0,
+            -0.5,
+            0.0
+          ]
+        }
+      },
+      "attribution": {
+        "author": "Cesium",
+        "license": "CC Attribution",
+        "sourceUrl": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/RiggedFigure"
+      },
+      "tags": [
+        "test-fixture"
+      ],
+      "clips": [
+        "clip0"
+      ],
+      "rigProfile": {
+        "version": 1,
+        "modelToCanonicalRot": [
+          -0.0009861081,
+          3.057398e-12,
+          -3.1004677e-09,
+          0.9999995
+        ],
+        "hipHeightM": 0.6861657,
+        "headSizeM": 0.19550705,
+        "soleOffsetLM": 0.08516244,
+        "soleOffsetRM": 0.08516244,
+        "missingCoreBones": [],
+        "bones": {
+          "pelvis": {
+            "nodeName": "torso_joint_1",
+            "nodeIndex": 2,
+            "restWorldRot": [
+              0.7340851,
+              0.0019797983,
+              -0.0021402512,
+              -0.6790512
+            ],
+            "correctedRestFrame": [
+              0.70710385,
+              0.0020615826,
+              -0.002061583,
+              -0.7071037
+            ],
+            "correctedParentFrame": [
+              0.7078037,
+              -2.1945237e-09,
+              2.1901998e-09,
+              -0.70640916
+            ],
+            "tposeCorrectionWorld": [
+              0.03891486,
+              0.0,
+              -4.7190643e-09,
+              0.99924254
+            ],
+            "lengthM": 0.1714936,
+            "restDirectionLocal": [
+              0.005831013,
+              -2.458692e-07,
+              0.999983
+            ],
+            "parentTranslationBasis": [
+              [
+                1.0,
+                -1.2230323e-11,
+                6.200925e-09
+              ],
+              [
+                -6.2009384e-09,
+                -0.0019723342,
+                0.9999979
+              ],
+              [
+                -4.3368087e-19,
+                -0.9999979,
+                -0.0019723342
+              ]
+            ]
+          },
+          "spine": {
+            "nodeName": "torso_joint_2",
+            "nodeIndex": 11,
+            "restWorldRot": [
+              0.0058940356,
+              -3.1625108e-10,
+              -2.7508673e-09,
+              0.9999827
+            ],
+            "correctedRestFrame": [
+              -5.587935e-09,
+              -3.1830297e-10,
+              -3.4719314e-10,
+              1.0
+            ],
+            "correctedParentFrame": [
+              0.70710385,
+              0.0020615826,
+              -0.002061583,
+              -0.7071037
+            ],
+            "tposeCorrectionWorld": [
+              -0.0058940407,
+              0.0,
+              2.4018039e-09,
+              0.99998266
+            ],
+            "lengthM": 0.21801783,
+            "restDirectionLocal": [
+              -6.943867e-10,
+              1.0,
+              1.0244547e-08
+            ]
+          },
+          "chest": {
+            "nodeName": "torso_joint_3",
+            "nodeIndex": 12,
+            "restWorldRot": [
+              -0.6333086,
+              1.7577525e-09,
+              -2.1995867e-09,
+              0.77389944
+            ],
+            "correctedRestFrame": [
+              -0.7071064,
+              1.2134294e-11,
+              -5.0814586e-10,
+              0.70710725
+            ],
+            "correctedParentFrame": [
+              -5.587935e-09,
+              -3.1830297e-10,
+              -3.4719314e-10,
+              1.0
+            ],
+            "tposeCorrectionWorld": [
+              -0.09941216,
+              0.0,
+              2.397323e-09,
+              0.9950464
+            ],
+            "lengthM": 0.052559696,
+            "restDirectionLocal": [
+              -7.3578776e-10,
+              1.2069939e-06,
+              1.0
+            ]
+          },
+          "neck": {
+            "nodeName": "neck_joint_1",
+            "nodeIndex": 19,
+            "restWorldRot": [
+              0.0027730272,
+              2.4420319e-10,
+              -2.747114e-09,
+              0.9999962
+            ],
+            "correctedRestFrame": [
+              5.1222737e-09,
+              2.4324207e-10,
+              -3.469298e-10,
+              1.0
+            ],
+            "correctedParentFrame": [
+              -0.7071064,
+              1.2134294e-11,
+              -5.0814586e-10,
+              0.70710725
+            ],
+            "tposeCorrectionWorld": [
+              -0.002773022,
+              0.0,
+              2.4008602e-09,
+              0.9999962
+            ],
+            "lengthM": 0.066505976,
+            "restDirectionLocal": [
+              -6.9385914e-10,
+              1.0,
+              -1.0244547e-08
+            ]
+          },
+          "head": {
+            "nodeName": "neck_joint_2",
+            "nodeIndex": 20,
+            "restWorldRot": [
+              2.9584057e-09,
+              0.99999607,
+              -0.0028109867,
+              -7.575515e-08
+            ],
+            "correctedRestFrame": [
+              0.013406289,
+              0.99988085,
+              0.0076589757,
+              -3.776082e-05
+            ],
+            "correctedParentFrame": [
+              5.1222737e-09,
+              2.4324207e-10,
+              -3.469298e-10,
+              1.0
+            ],
+            "tposeCorrectionWorld": [
+              0.010469596,
+              0.0,
+              -0.01340634,
+              0.99985534
+            ],
+            "lengthM": 0.19550705,
+            "restDirectionLocal": [
+              0.026808806,
+              0.9995233,
+              0.015317138
+            ],
+            "terminalDirectionLocal": [
+              0.026808806,
+              0.9995233,
+              0.015317138
+            ]
+          },
+          "upper_arm.L": {
+            "nodeName": "arm_joint_L_1",
+            "nodeIndex": 16,
+            "restWorldRot": [
+              -0.58152133,
+              -0.37997675,
+              0.62194186,
+              -0.3614403
+            ],
+            "correctedRestFrame": [
+              -0.4943426,
+              -0.49434263,
+              0.5055941,
+              -0.5055941
+            ],
+            "correctedParentFrame": [
+              -0.7071064,
+              1.2134294e-11,
+              -5.0814586e-10,
+              0.70710725
+            ],
+            "tposeCorrectionWorld": [
+              0.0,
+              -0.026877267,
+              0.23134014,
+              0.97250164
+            ],
+            "lengthM": 0.24452607,
+            "restDirectionLocal": [
+              2.9802315e-08,
+              1.0,
+              2.9802315e-08
+            ]
+          },
+          "forearm.L": {
+            "nodeName": "arm_joint_L_2",
+            "nodeIndex": 17,
+            "restWorldRot": [
+              0.7430616,
+              0.25573838,
+              -0.4117043,
+              0.46147257
+            ],
+            "correctedRestFrame": [
+              0.5323563,
+              0.5323562,
+              -0.46539962,
+              0.46539968
+            ],
+            "correctedParentFrame": [
+              -0.4943426,
+              -0.49434263,
+              0.5055941,
+              -0.5055941
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              0.2532944,
+              0.2362674,
+              0.93809366
+            ],
+            "lengthM": 0.18551679,
+            "restDirectionLocal": [
+              3.6135316e-07,
+              1.0,
+              0.0
+            ]
+          },
+          "hand.L": {
+            "nodeName": "arm_joint_L_3",
+            "nodeIndex": 18,
+            "restWorldRot": [
+              0.79266256,
+              0.20297529,
+              -0.37826395,
+              0.43290108
+            ],
+            "correctedRestFrame": [
+              0.5470119,
+              0.5447437,
+              -0.45715484,
+              0.4416354
+            ],
+            "correctedParentFrame": [
+              0.5323563,
+              0.5323562,
+              -0.46539962,
+              0.46539968
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              0.3016337,
+              0.28991994,
+              0.90827507
+            ],
+            "lengthM": 0.120436795,
+            "restDirectionLocal": [
+              -0.0114723025,
+              0.9997541,
+              -0.018982295
+            ],
+            "terminalDirectionLocal": [
+              -0.0114723025,
+              0.9997541,
+              -0.018982295
+            ]
+          },
+          "upper_arm.R": {
+            "nodeName": "arm_joint_R_1",
+            "nodeIndex": 13,
+            "restWorldRot": [
+              0.65197676,
+              -0.38113156,
+              -0.54763395,
+              -0.3602251
+            ],
+            "correctedRestFrame": [
+              0.53115976,
+              -0.5311601,
+              -0.46676445,
+              -0.4667647
+            ],
+            "correctedParentFrame": [
+              -0.7071064,
+              1.2134294e-11,
+              -5.0814586e-10,
+              0.70710725
+            ],
+            "tposeCorrectionWorld": [
+              0.0,
+              0.026876869,
+              -0.23133819,
+              0.9725021
+            ],
+            "lengthM": 0.24452566,
+            "restDirectionLocal": [
+              1.6391277e-07,
+              1.0,
+              -5.662441e-07
+            ]
+          },
+          "forearm.R": {
+            "nodeName": "arm_joint_R_2",
+            "nodeIndex": 14,
+            "restWorldRot": [
+              0.43193448,
+              0.013397631,
+              0.73148865,
+              0.5274253
+            ],
+            "correctedRestFrame": [
+              0.22307853,
+              -0.22307852,
+              0.67099625,
+              0.67099625
+            ],
+            "correctedParentFrame": [
+              0.53115976,
+              -0.5311601,
+              -0.46676445,
+              -0.4667647
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              -0.253294,
+              -0.2362698,
+              0.9380931
+            ],
+            "lengthM": 0.18551673,
+            "restDirectionLocal": [
+              -2.9802322e-08,
+              1.0,
+              -5.9604645e-08
+            ]
+          },
+          "hand.R": {
+            "nodeName": "arm_joint_R_3",
+            "nodeIndex": 15,
+            "restWorldRot": [
+              0.5720128,
+              -0.010592576,
+              0.6664825,
+              0.4780065
+            ],
+            "correctedRestFrame": [
+              0.31558412,
+              -0.31963256,
+              0.6391278,
+              0.6243055
+            ],
+            "correctedParentFrame": [
+              0.22307853,
+              -0.22307852,
+              0.67099625,
+              0.67099625
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              -0.30143145,
+              -0.29007253,
+              0.9082935
+            ],
+            "lengthM": 0.12038253,
+            "restDirectionLocal": [
+              0.021298587,
+              0.9997639,
+              -0.004300475
+            ],
+            "terminalDirectionLocal": [
+              0.021298587,
+              0.9997639,
+              -0.004300475
+            ]
+          },
+          "thigh.L": {
+            "nodeName": "leg_joint_L_1",
+            "nodeIndex": 7,
+            "restWorldRot": [
+              0.29073328,
+              0.10894126,
+              0.9504563,
+              0.015451996
+            ],
+            "correctedRestFrame": [
+              0.29250935,
+              -5.4948032e-08,
+              0.9562627,
+              -3.7252903e-08
+            ],
+            "correctedParentFrame": [
+              0.70710385,
+              0.0020615826,
+              -0.002061583,
+              -0.7071037
+            ],
+            "tposeCorrectionWorld": [
+              0.10869637,
+              0.0,
+              -0.017090151,
+              0.9939281
+            ],
+            "lengthM": 0.26611236,
+            "restDirectionLocal": [
+              1.0244548e-07,
+              1.0,
+              8.381903e-08
+            ]
+          },
+          "shin.L": {
+            "nodeName": "leg_joint_L_2",
+            "nodeIndex": 8,
+            "restWorldRot": [
+              -0.01153671,
+              -0.10844129,
+              0.99403507,
+              -0.0013209028
+            ],
+            "correctedRestFrame": [
+              -0.011605162,
+              -6.7651854e-08,
+              0.9999327,
+              4.2142347e-08
+            ],
+            "correctedParentFrame": [
+              0.29250935,
+              -5.4948032e-08,
+              0.9562627,
+              -3.7252903e-08
+            ],
+            "tposeCorrectionWorld": [
+              -0.10841859,
+              -0.0,
+              -0.0025793335,
+              0.994102
+            ],
+            "lengthM": 0.27582416,
+            "restDirectionLocal": [
+              -8.614734e-08,
+              1.0,
+              1.4615216e-07
+            ]
+          },
+          "foot.L": {
+            "nodeName": "leg_joint_L_3",
+            "nodeIndex": 9,
+            "restWorldRot": [
+              0.007953735,
+              0.9001506,
+              -0.4351921,
+              0.016534463
+            ],
+            "correctedRestFrame": [
+              0.0022384694,
+              0.5532663,
+              -0.8325909,
+              0.026151367
+            ],
+            "correctedParentFrame": [
+              -0.011605162,
+              -6.7651854e-08,
+              0.9999327,
+              4.2142347e-08
+            ],
+            "tposeCorrectionWorld": [
+              -0.50885105,
+              -0.008744164,
+              0.0,
+              0.8608102
+            ],
+            "lengthM": 0.07183605,
+            "restDirectionLocal": [
+              -0.032664794,
+              -0.92117184,
+              0.38778275
+            ],
+            "terminalDirectionLocal": [
+              -0.032664794,
+              -0.92117184,
+              0.38778275
+            ]
+          },
+          "thigh.R": {
+            "nodeName": "leg_joint_R_1",
+            "nodeIndex": 3,
+            "restWorldRot": [
+              -0.050212894,
+              0.109420486,
+              0.992659,
+              0.011577577
+            ],
+            "correctedRestFrame": [
+              -0.05051964,
+              -4.4412445e-08,
+              0.99872315,
+              0.0
+            ],
+            "correctedParentFrame": [
+              0.70710385,
+              0.0020615826,
+              -0.002061583,
+              -0.7071037
+            ],
+            "tposeCorrectionWorld": [
+              0.10869592,
+              0.0,
+              0.01709068,
+              0.99392813
+            ],
+            "lengthM": 0.26611224,
+            "restDirectionLocal": [
+              -3.7252903e-09,
+              1.0,
+              1.0617077e-07
+            ]
+          },
+          "shin.R": {
+            "nodeName": "leg_joint_R_2",
+            "nodeIndex": 4,
+            "restWorldRot": [
+              0.030231465,
+              -0.108446725,
+              0.9936423,
+              -0.0007187846
+            ],
+            "correctedRestFrame": [
+              0.030410826,
+              -1.00139005e-07,
+              0.9995375,
+              3.259629e-09
+            ],
+            "correctedParentFrame": [
+              -0.05051964,
+              -4.4412445e-08,
+              0.99872315,
+              0.0
+            ],
+            "tposeCorrectionWorld": [
+              -0.10841832,
+              0.0,
+              0.002579496,
+              0.994102
+            ],
+            "lengthM": 0.2758242,
+            "restDirectionLocal": [
+              2.3283062e-10,
+              1.0,
+              2.1469893e-07
+            ]
+          },
+          "foot.R": {
+            "nodeName": "leg_joint_R_3",
+            "nodeIndex": 5,
+            "restWorldRot": [
+              0.017913511,
+              0.90000755,
+              -0.43548748,
+              -0.0040233876
+            ],
+            "correctedRestFrame": [
+              0.013659535,
+              0.5531018,
+              -0.83299875,
+              -0.0022177156
+            ],
+            "correctedParentFrame": [
+              0.030410826,
+              -1.00139005e-07,
+              0.9995375,
+              3.259629e-09
+            ],
+            "tposeCorrectionWorld": [
+              -0.5088515,
+              0.008743995,
+              0.0,
+              0.8608099
+            ],
+            "lengthM": 0.07183599,
+            "restDirectionLocal": [
+              -0.020303506,
+              -0.9215268,
+              0.38778362
+            ],
+            "terminalDirectionLocal": [
+              -0.020303506,
+              -0.9215268,
+              0.38778362
+            ]
+          }
         }
       }
     },
-    "attribution": {
-      "author": "Cesium",
-      "license": "CC Attribution",
-      "sourceUrl": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/RiggedFigure"
-    },
-    "tags": [
-      "test-fixture"
-    ],
-    "clips": [
-      "clip0"
-    ]
-  },
-  {
-    "id": "TEST-CESIUMMAN",
-    "kind": "Character",
-    "name": "CesiumMan",
-    "sourceUri": "CesiumMan.glb",
-    "resetToBindPose": true,
-    "boneMap": {},
-    "poses": {},
-    "attribution": {
-      "author": "Cesium",
-      "license": "CC Attribution",
-      "sourceUrl": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/CesiumMan"
-    },
-    "tags": [
-      "test-fixture"
-    ],
-    "clips": [
-      "clip0"
-    ]
-  }
-]
+    {
+      "id": "TEST-CESIUMMAN",
+      "kind": "Character",
+      "name": "CesiumMan",
+      "sourceUri": "CesiumMan.glb",
+      "resetToBindPose": true,
+      "poses": {},
+      "attribution": {
+        "author": "Cesium",
+        "license": "CC Attribution",
+        "sourceUrl": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/CesiumMan"
+      },
+      "tags": [
+        "test-fixture"
+      ],
+      "clips": [
+        "clip0"
+      ],
+      "rigProfile": {
+        "version": 1,
+        "modelToCanonicalRot": [
+          -0.008315909,
+          1.9414065e-07,
+          -1.0161635e-05,
+          0.9999654
+        ],
+        "hipHeightM": 0.68010217,
+        "headSizeM": 0.1553037,
+        "soleOffsetLM": 0.08691814,
+        "soleOffsetRM": 0.08691719,
+        "missingCoreBones": [],
+        "bones": {
+          "pelvis": {
+            "nodeName": "Skeleton_torso_joint_1",
+            "nodeIndex": 3,
+            "restWorldRot": [
+              0.48504135,
+              0.48503146,
+              0.5145339,
+              -0.51452345
+            ],
+            "correctedRestFrame": [
+              0.5000452,
+              0.5000008,
+              0.5000009,
+              -0.4999533
+            ],
+            "correctedParentFrame": [
+              0.50414586,
+              0.50413555,
+              0.49582973,
+              -0.49581972
+            ],
+            "tposeCorrectionWorld": [
+              -0.029538132,
+              0.0,
+              -3.5852016e-05,
+              0.9995637
+            ],
+            "lengthM": 0.14541693,
+            "restDirectionLocal": [
+              9.179114e-05,
+              -9.193829e-05,
+              1.0
+            ],
+            "parentTranslationBasis": [
+              [
+                4.380674e-07,
+                0.9999999,
+                2.0319338e-05
+              ],
+              [
+                0.016631357,
+                -2.0323812e-05,
+                0.9998616
+              ],
+              [
+                0.9998615,
+                -1.0006865e-07,
+                -0.01663136
+              ]
+            ]
+          },
+          "spine": {
+            "nodeName": "Skeleton_torso_joint_2",
+            "nodeIndex": 12,
+            "restWorldRot": [
+              0.027247693,
+              0.027247066,
+              0.70658875,
+              -0.70657444
+            ],
+            "correctedRestFrame": [
+              -0.000102618724,
+              -0.00010318123,
+              0.7071059,
+              -0.7071078
+            ],
+            "correctedParentFrame": [
+              0.5000452,
+              0.5000008,
+              0.5000009,
+              -0.4999533
+            ],
+            "tposeCorrectionWorld": [
+              0.03867903,
+              -0.0,
+              1.1348114e-05,
+              0.9992517
+            ],
+            "lengthM": 0.2505169,
+            "restDirectionLocal": [
+              -1.0,
+              2.476387e-06,
+              -0.00029104206
+            ]
+          },
+          "chest": {
+            "nodeName": "torso_joint_3",
+            "nodeIndex": 13,
+            "restWorldRot": [
+              0.46131507,
+              0.46130565,
+              0.5359092,
+              -0.5358982
+            ],
+            "correctedRestFrame": [
+              0.49998194,
+              0.49999985,
+              0.49999952,
+              -0.5000188
+            ],
+            "correctedParentFrame": [
+              -0.000102618724,
+              -0.00010318123,
+              0.7071059,
+              -0.7071078
+            ],
+            "tposeCorrectionWorld": [
+              -0.07457512,
+              0.0,
+              2.8747472e-05,
+              0.9972154
+            ],
+            "lengthM": 0.06483621,
+            "restDirectionLocal": [
+              -3.650784e-05,
+              3.714859e-05,
+              1.0
+            ]
+          },
+          "neck": {
+            "nodeName": "Skeleton_neck_joint_1",
+            "nodeIndex": 20,
+            "restWorldRot": [
+              0.007727202,
+              0.007727123,
+              -0.7070718,
+              0.70705736
+            ],
+            "correctedRestFrame": [
+              1.810991e-05,
+              1.802541e-05,
+              -0.70710707,
+              0.7071066
+            ],
+            "correctedParentFrame": [
+              0.49998194,
+              0.49999985,
+              0.49999952,
+              -0.5000188
+            ],
+            "tposeCorrectionWorld": [
+              -0.010902308,
+              0.0,
+              9.839031e-06,
+              0.9999406
+            ],
+            "lengthM": 0.05204019,
+            "restDirectionLocal": [
+              -1.0,
+              -7.0652453e-07,
+              -5.1104456e-05
+            ]
+          },
+          "head": {
+            "nodeName": "Skeleton_neck_joint_2",
+            "nodeIndex": 21,
+            "restWorldRot": [
+              0.7070452,
+              0.7070308,
+              -0.009866587,
+              0.009866318
+            ],
+            "correctedRestFrame": [
+              0.7178267,
+              0.69461566,
+              0.033258844,
+              -0.033583697
+            ],
+            "correctedParentFrame": [
+              1.810991e-05,
+              1.802541e-05,
+              -0.70710707,
+              0.7071066
+            ],
+            "tposeCorrectionWorld": [
+              0.061196007,
+              0.0,
+              -0.016404117,
+              0.99799097
+            ],
+            "lengthM": 0.1553037,
+            "restDirectionLocal": [
+              0.9949934,
+              -0.032762595,
+              0.094418794
+            ],
+            "terminalDirectionLocal": [
+              0.9949934,
+              -0.032762595,
+              0.094418794
+            ]
+          },
+          "upper_arm.L": {
+            "nodeName": "Skeleton_arm_joint_L__4_",
+            "nodeIndex": 17,
+            "restWorldRot": [
+              0.49241424,
+              0.49240428,
+              -0.50748235,
+              0.50747204
+            ],
+            "correctedRestFrame": [
+              0.3746645,
+              0.5828054,
+              -0.36472112,
+              0.62204736
+            ],
+            "correctedParentFrame": [
+              0.49998194,
+              0.49999985,
+              0.49999952,
+              -0.5000188
+            ],
+            "tposeCorrectionWorld": [
+              0.0,
+              -0.021083103,
+              0.23308757,
+              0.9722272
+            ],
+            "lengthM": 0.24200904,
+            "restDirectionLocal": [
+              0.05463274,
+              0.8904606,
+              0.451769
+            ]
+          },
+          "forearm.L": {
+            "nodeName": "Skeleton_arm_joint_L__3_",
+            "nodeIndex": 18,
+            "restWorldRot": [
+              0.52728283,
+              0.52727216,
+              -0.47115067,
+              0.471141
+            ],
+            "correctedRestFrame": [
+              0.2507728,
+              0.73890215,
+              -0.45000353,
+              0.4343196
+            ],
+            "correctedParentFrame": [
+              0.3746645,
+              0.5828054,
+              -0.36472112,
+              0.62204736
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              0.23824982,
+              0.24999973,
+              0.93847597
+            ],
+            "lengthM": 0.18779145,
+            "restDirectionLocal": [
+              -0.49695906,
+              0.76148385,
+              0.416142
+            ]
+          },
+          "hand.L": {
+            "nodeName": "Skeleton_arm_joint_L__2_",
+            "nodeIndex": 19,
+            "restWorldRot": [
+              0.5377697,
+              0.53775877,
+              -0.4591449,
+              0.45913547
+            ],
+            "correctedRestFrame": [
+              0.19124404,
+              0.78274775,
+              -0.4655788,
+              0.36601633
+            ],
+            "correctedParentFrame": [
+              0.2507728,
+              0.73890215,
+              -0.45000353,
+              0.4343196
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              0.3251242,
+              0.2723856,
+              0.90559393
+            ],
+            "lengthM": 0.05978292,
+            "restDirectionLocal": [
+              -0.6589155,
+              0.6402107,
+              0.39491862
+            ],
+            "terminalDirectionLocal": [
+              -0.6589155,
+              0.6402107,
+              0.39491862
+            ]
+          },
+          "upper_arm.R": {
+            "nodeName": "Skeleton_arm_joint_R",
+            "nodeIndex": 14,
+            "restWorldRot": [
+              0.593034,
+              0.593022,
+              -0.38512453,
+              0.3851166
+            ],
+            "correctedRestFrame": [
+              0.7066605,
+              0.44645855,
+              -0.47669107,
+              0.2721607
+            ],
+            "correctedParentFrame": [
+              0.49998194,
+              0.49999985,
+              0.49999952,
+              -0.5000188
+            ],
+            "tposeCorrectionWorld": [
+              0.0,
+              0.021083027,
+              -0.233066,
+              0.9722324
+            ],
+            "lengthM": 0.24200806,
+            "restDirectionLocal": [
+              -0.14688094,
+              -0.8904623,
+              0.43070054
+            ]
+          },
+          "forearm.R": {
+            "nodeName": "Skeleton_arm_joint_R__2_",
+            "nodeIndex": 15,
+            "restWorldRot": [
+              0.6082905,
+              0.60827816,
+              0.3605452,
+              -0.36053798
+            ],
+            "correctedRestFrame": [
+              0.6370272,
+              0.5046952,
+              0.57341677,
+              -0.10330759
+            ],
+            "correctedParentFrame": [
+              0.7066605,
+              0.44645855,
+              -0.47669107,
+              0.2721607
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              -0.23824887,
+              -0.2499799,
+              0.9384815
+            ],
+            "lengthM": 0.18779217,
+            "restDirectionLocal": [
+              0.16704778,
+              -0.76148564,
+              -0.62628645
+            ]
+          },
+          "hand.R": {
+            "nodeName": "Skeleton_arm_joint_R__3_",
+            "nodeIndex": 16,
+            "restWorldRot": [
+              0.6995808,
+              0.6995666,
+              0.102941126,
+              -0.10293913
+            ],
+            "correctedRestFrame": [
+              0.78718454,
+              0.5122918,
+              0.31878564,
+              0.12756756
+            ],
+            "correctedParentFrame": [
+              0.6370272,
+              0.5046952,
+              0.57341677,
+              -0.10330759
+            ],
+            "tposeCorrectionWorld": [
+              -0.0,
+              -0.2839595,
+              -0.23824601,
+              0.9287658
+            ],
+            "lengthM": 0.06674018,
+            "restDirectionLocal": [
+              -0.2718658,
+              -0.7252028,
+              -0.6325899
+            ],
+            "terminalDirectionLocal": [
+              -0.2718658,
+              -0.7252028,
+              -0.6325899
+            ]
+          },
+          "thigh.L": {
+            "nodeName": "leg_joint_L_1",
+            "nodeIndex": 8,
+            "restWorldRot": [
+              0.29173654,
+              0.29173052,
+              0.6441273,
+              -0.64411426
+            ],
+            "correctedRestFrame": [
+              0.23602647,
+              0.2260538,
+              0.67919505,
+              -0.65717983
+            ],
+            "correctedParentFrame": [
+              0.5000452,
+              0.5000008,
+              0.5000009,
+              -0.4999533
+            ],
+            "tposeCorrectionWorld": [
+              0.09222988,
+              0.0,
+              -0.017079726,
+              0.9955913
+            ],
+            "lengthM": 0.2661128,
+            "restDirectionLocal": [
+              0.78599715,
+              0.03402882,
+              -0.6172929
+            ]
+          },
+          "shin.L": {
+            "nodeName": "leg_joint_L_2",
+            "nodeIndex": 9,
+            "restWorldRot": [
+              0.09353033,
+              0.09352854,
+              -0.7009011,
+              0.7008868
+            ],
+            "correctedRestFrame": [
+              0.0055245887,
+              0.0050453506,
+              -0.70887405,
+              0.70529544
+            ],
+            "correctedParentFrame": [
+              0.23602647,
+              0.2260538,
+              0.67919505,
+              -0.65717983
+            ],
+            "tposeCorrectionWorld": [
+              -0.12485806,
+              -0.0,
+              -0.002542926,
+              0.9921714
+            ],
+            "lengthM": 0.27582455,
+            "restDirectionLocal": [
+              0.9998755,
+              0.005065804,
+              0.014945982
+            ]
+          },
+          "foot.L": {
+            "nodeName": "leg_joint_L_3",
+            "nodeIndex": 10,
+            "restWorldRot": [
+              0.6382607,
+              0.6382477,
+              -0.3043576,
+              0.30435127
+            ],
+            "correctedRestFrame": [
+              0.38749272,
+              0.38206297,
+              -0.58753806,
+              0.5988959
+            ],
+            "correctedParentFrame": [
+              0.0055245887,
+              0.0050453506,
+              -0.70887405,
+              0.70529544
+            ],
+            "tposeCorrectionWorld": [
+              -0.52302885,
+              -0.008896481,
+              0.0,
+              0.8522686
+            ],
+            "lengthM": 0.07183606,
+            "restDirectionLocal": [
+              -0.9129654,
+              0.015182508,
+              0.40775436
+            ],
+            "terminalDirectionLocal": [
+              -0.9129654,
+              0.015182508,
+              0.40775436
+            ]
+          },
+          "thigh.R": {
+            "nodeName": "leg_joint_R_1",
+            "nodeIndex": 4,
+            "restWorldRot": [
+              0.0037839902,
+              0.0037839846,
+              -0.7071039,
+              0.7070895
+            ],
+            "correctedRestFrame": [
+              0.06892463,
+              0.06905495,
+              -0.69158536,
+              0.7156749
+            ],
+            "correctedParentFrame": [
+              0.5000452,
+              0.5000008,
+              0.5000009,
+              -0.4999533
+            ],
+            "tposeCorrectionWorld": [
+              0.092239834,
+              0.0,
+              0.017044263,
+              0.9955909
+            ],
+            "lengthM": 0.2661116,
+            "restDirectionLocal": [
+              0.9803814,
+              -0.033918217,
+              0.19417004
+            ]
+          },
+          "shin.R": {
+            "nodeName": "leg_joint_R_2",
+            "nodeIndex": 5,
+            "restWorldRot": [
+              0.07031542,
+              0.070314065,
+              -0.7036092,
+              0.7035949
+            ],
+            "correctedRestFrame": [
+              -0.018268172,
+              -0.017902039,
+              -0.7050326,
+              0.7087136
+            ],
+            "correctedParentFrame": [
+              0.06892463,
+              0.06905495,
+              -0.69158536,
+              0.7156749
+            ],
+            "tposeCorrectionWorld": [
+              -0.12485662,
+              0.0,
+              0.0026257813,
+              0.99217135
+            ],
+            "lengthM": 0.275825,
+            "restDirectionLocal": [
+              0.9986782,
+              -0.0051907264,
+              -0.051136836
+            ]
+          },
+          "foot.R": {
+            "nodeName": "leg_joint_R_3",
+            "nodeIndex": 6,
+            "restWorldRot": [
+              0.6448591,
+              0.644846,
+              -0.29011536,
+              0.2901094
+            ],
+            "correctedRestFrame": [
+              0.39531657,
+              0.40038952,
+              -0.59018224,
+              0.5788765
+            ],
+            "correctedParentFrame": [
+              -0.018268172,
+              -0.017902039,
+              -0.7050326,
+              0.7087136
+            ],
+            "tposeCorrectionWorld": [
+              -0.5230262,
+              0.008767526,
+              0.0,
+              0.8522715
+            ],
+            "lengthM": 0.07183597,
+            "restDirectionLocal": [
+              -0.93016976,
+              -0.014926568,
+              0.36682612
+            ],
+            "terminalDirectionLocal": [
+              -0.93016976,
+              -0.014926568,
+              0.36682612
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "characters": []
+}

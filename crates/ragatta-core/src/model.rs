@@ -98,8 +98,17 @@ pub struct NamedPose {
     #[serde(default)]
     pub sample_time_sec: Option<f32>,
     /// Joint name -> local Euler XYZ rotation in degrees, applied on top of the bind pose.
-    #[serde(default)]
-    pub bone_overrides: BTreeMap<String, Vec3Arr>,
+    #[serde(default, alias = "boneOverrides", skip_serializing_if = "BTreeMap::is_empty")]
+    pub legacy_euler: BTreeMap<String, Vec3Arr>,
+    /// Original Euler branch for additive variation and v1 responses. Quaternions remain authoritative.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub euler_hints: BTreeMap<String, Vec3Arr>,
+    /// Canonical quaternion deltas over the sampled clip or bind pose.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub rotations: BTreeMap<crate::CanonicalBone, crate::QuatArr>,
+    /// Non-humanoid nodes and joints outside the canonical set.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub node_rotations: BTreeMap<String, crate::QuatArr>,
     /// Translation added to the model root (asset units), e.g. to drop hips to seat height.
     #[serde(default)]
     pub root_offset: Vec3Arr,
@@ -172,7 +181,7 @@ impl AssetDef {
     /// and poses whose bone names resolve to the same node (the later rotation would overwrite the earlier one).
     pub fn validate_rigging(&self) -> Result<(), String> {
         let mut targets: BTreeMap<&str, &str> = BTreeMap::new();
-        for (bone, t) in &self.bone_map {
+        for (bone, t) in &self.legacy_map {
             if let BoneTarget::Mapped { axes, sign, .. } = t {
                 let mut a = *axes;
                 a.sort_unstable();
@@ -195,8 +204,21 @@ impl AssetDef {
                 return Err(format!("pose `{}`: sourceClip `{c}` is not one of the asset's clips", pose.id));
             }
             let mut seen: BTreeMap<&str, &str> = BTreeMap::new();
-            for bone in pose.bone_overrides.keys() {
-                let node = self.bone_map.get(bone).map_or(bone.as_str(), BoneTarget::node);
+            for q in pose.rotations.values().chain(pose.node_rotations.values()) {
+                let len = glam::Quat::from_array(*q).length_squared();
+                if !len.is_finite() || len < 1e-6 {
+                    return Err(format!("pose {}: invalid rotation", pose.id));
+                }
+            }
+            for bone in pose.rotations.keys() {
+                let bp =
+                    self.rig_profile.as_ref().and_then(|p| p.bones.get(bone)).ok_or_else(|| format!("pose {}: unmapped {}", pose.id, bone.crosswalk_name()))?;
+                if let Some(other) = seen.insert(&bp.node_name, bone.crosswalk_name()) {
+                    return Err(format!("pose {}: {other} and {} drive {}", pose.id, bone.crosswalk_name(), bp.node_name));
+                }
+            }
+            for bone in pose.legacy_euler.keys().chain(pose.node_rotations.keys()) {
+                let node = self.legacy_map.get(bone).map_or(bone.as_str(), BoneTarget::node);
                 if let Some(other) = seen.insert(node, bone) {
                     return Err(format!("pose `{}`: bones `{other}` and `{bone}` resolve to the same node `{node}`", pose.id));
                 }
@@ -259,7 +281,8 @@ pub struct AssetDef {
     pub poses: BTreeMap<String, NamedPose>,
     /// Canonical (Rigify-style) bone name -> this rig's node, so one pose table serves rigs that name joints differently.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub bone_map: BTreeMap<String, BoneTarget>,
+    #[serde(alias = "boneMap")]
+    pub legacy_map: BTreeMap<String, BoneTarget>,
     /// Start from the skin's bind pose instead of the joint nodes' stored transforms (for exports that leave an animation frame there).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reset_to_bind_pose: bool,
@@ -288,6 +311,8 @@ pub struct AssetDef {
 pub struct Placement {
     pub id: PlacementId,
     pub asset_id: AssetId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub character_id: Option<crate::CharacterId>,
     #[serde(default)]
     pub name: String,
     #[serde(default)]
@@ -528,7 +553,10 @@ pub struct SceneDoc {
     /// Free-text note for humans (JSON has no comments); written back on save.
     #[serde(rename = "$comment", default, skip_serializing_if = "Option::is_none")]
     pub comment: Option<String>,
+    #[serde(deserialize_with = "crate::scene_version")]
     pub schema_version: u32,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub character_overrides: BTreeMap<crate::CharacterId, crate::CharacterDef>,
     pub id: SceneId,
     pub name: String,
     #[serde(default = "default_fps")]
@@ -607,6 +635,11 @@ pub struct AppState {
     pub schema_version: u32,
     pub mode: StudioMode,
     pub library: BTreeMap<AssetId, AssetDef>,
+    #[serde(default)]
+    pub characters: BTreeMap<crate::CharacterId, crate::CharacterDef>,
+    /// Derived for the active scene by the compiler. Never save local cache paths into a session.
+    #[serde(skip)]
+    pub compiled: BTreeMap<PlacementId, AssetDef>,
     pub scenes: BTreeMap<SceneId, SceneDoc>,
     pub active_scene_id: Option<SceneId>,
     pub active_cut_id: Option<CutId>,
@@ -638,6 +671,7 @@ impl AppState {
             .values()
             .map(|p| {
                 let mut p = p.clone();
+                self.apply_character(scene, &mut p);
                 if let Some(o) = anchor.and_then(|a| a.placements.get(&p.id)) {
                     if let Some(v) = o.visible {
                         p.visible = v;
@@ -652,7 +686,13 @@ impl AppState {
                         p.anim_time_sec = Some(time);
                     }
                     if let Some(m) = &o.morph_weights {
-                        p.morph_weights = m.clone();
+                        if p.character_id.is_some() {
+                            if let Some(asset) = self.library.get(&p.asset_id) {
+                                p.morph_weights.extend(crate::sequence::canonical_morph_weights(m, &asset.morph_targets));
+                            }
+                        } else {
+                            p.morph_weights = m.clone();
+                        }
                     }
                     o.apply_rig(&mut p);
                 }

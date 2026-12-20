@@ -114,6 +114,13 @@ pub struct RebakeCharacterTool {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct SetCharacterTool {
+    pub id: String,
+    #[serde(flatten)]
+    pub req: SetCharacterReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct SetPlacementAssetTool {
     pub id: String,
     #[serde(flatten)]
@@ -438,6 +445,21 @@ impl RagattaMcp {
         self.blocking(move |s| s.rebake_character(r.id, r.req)).await
     }
 
+    #[tool(description = "List reusable characters with active scene edits applied.")]
+    async fn list_characters(&self) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.list_characters())
+    }
+
+    #[tool(description = "Create or replace a scene-local character definition shadowing the library identity. Undoable.")]
+    async fn upsert_character(&self, Parameters(r): Parameters<ragatta_core::CharacterDef>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.upsert_character(r)).await
+    }
+
+    #[tool(description = "Assign a reusable character to a placement, or detach with null. Undoable.")]
+    async fn set_placement_character(&self, Parameters(r): Parameters<SetCharacterTool>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.set_placement_character(r.id, r.req)).await
+    }
+
     #[tool(description = "Switch a placement to another library asset (e.g. a rebaked character) (T-093). Undoable.")]
     async fn set_placement_asset(&self, Parameters(r): Parameters<SetPlacementAssetTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.set_placement_asset(r.id, r.req))
@@ -472,7 +494,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Open a saved session (name) as the active scene. Set strict=true to reject unresolved library IDs or model files without changing the active session. One undoable LoadScene."
+        description = "Open a saved session (name) as the active scene. Set strict=true to reject unresolved library IDs, models, worn garments or their side files without changing the active session. One undoable LoadScene."
     )]
     async fn open_session(&self, Parameters(r): Parameters<OpenSessionReq>) -> Result<CallToolResult, ErrorData> {
         self.blocking(move |s| s.open_session_with_options(r.name, r.strict)).await

@@ -4,6 +4,8 @@ pub mod action;
 pub mod assembly;
 pub mod beat;
 pub mod canonical;
+pub mod character;
+pub use character::{CharacterDef, CharacterId, Proportions};
 pub mod diff;
 pub mod group;
 pub mod history;
@@ -73,11 +75,46 @@ pub fn attribution_notice(assets: &[AssetDef]) -> String {
     out
 }
 
-/// Load a library file: a JSON array of `AssetDef`. Relative `sourceUri`s resolve against the file's directory.
+pub const SCHEMA_VERSION: u32 = 2;
+fn scene_version<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    match <u32 as serde::Deserialize>::deserialize(d)? {
+        1 | 2 => Ok(SCHEMA_VERSION),
+        other => Err(serde::de::Error::custom(format!("unsupported schemaVersion {other}"))),
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LibraryDoc {
+    #[serde(deserialize_with = "scene_version")]
+    pub schema_version: u32,
+    pub assets: Vec<AssetDef>,
+    #[serde(default)]
+    pub characters: Vec<CharacterDef>,
+}
+
+impl LibraryDoc {
+    pub fn parse(bytes: &[u8]) -> Result<Self, serde_json::Error> {
+        if bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'[') {
+            Ok(Self { schema_version: SCHEMA_VERSION, assets: serde_json::from_slice(bytes)?, characters: Vec::new() })
+        } else {
+            serde_json::from_slice(bytes)
+        }
+    }
+}
+
+/// Compatibility helper for asset-only consumers such as attribution generation.
 pub fn load_library_file(path: &std::path::Path) -> Result<Vec<AssetDef>, LoadError> {
-    let mut assets: Vec<AssetDef> = read_json(path)?;
+    Ok(load_library_document(path)?.assets)
+}
+
+pub fn load_library_document(path: &std::path::Path) -> Result<LibraryDoc, LoadError> {
+    let p = path.display().to_string();
+    let bytes = std::fs::read(path).map_err(|source| LoadError::Io { path: p.clone(), source })?;
+    let mut doc = LibraryDoc::parse(&bytes).map_err(|source| LoadError::Json { path: p, source })?;
+    let assets = &mut doc.assets;
     let base = path.parent().unwrap_or(std::path::Path::new("."));
-    for a in &mut assets {
+    for a in assets {
         if !a.source_uri.starts_with("builtin:") && std::path::Path::new(&a.source_uri).is_relative() {
             let joined = base.join(&a.source_uri);
             a.source_uri = joined.canonicalize().unwrap_or(joined).display().to_string();
@@ -88,7 +125,7 @@ pub fn load_library_file(path: &std::path::Path) -> Result<Vec<AssetDef>, LoadEr
             *uri = joined.canonicalize().unwrap_or(joined).display().to_string();
         }
     }
-    Ok(assets)
+    Ok(doc)
 }
 
 /// Load several library files in order (T-050). An asset id defined by two of them is an error, never a silent override.

@@ -133,7 +133,7 @@ impl Service {
 
     /// A blank scene (id and name = the session name), written to disk and made active.
     pub fn new_session(&self, name: String) -> ApiResult {
-        let scene: SceneDoc = serde_json::from_value(json!({ "schemaVersion": 1, "id": name, "name": name })).expect("a minimal scene parses");
+        let scene: SceneDoc = serde_json::from_value(json!({ "schemaVersion": 2, "id": name, "name": name })).expect("a minimal scene parses");
         let _transition = self.transition.lock().unwrap();
         self.flush_locked()?;
         let written = self.sessions.create_snapshot(&name, &scene)?;
