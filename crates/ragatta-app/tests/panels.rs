@@ -87,6 +87,26 @@ fn outliner_with_shortcuts() -> Harness<'static, World> {
 }
 
 #[test]
+fn emergency_blocks_clone_and_its_shortcut_but_allows_deleting() {
+    use egui_kittest::kittest::NodeT;
+    let mut h = outliner_with_shortcuts();
+    h.get_by_label_contains("pl_subject_desk_top").click();
+    h.state_mut().1.resources.pressure_level = ragatta_core::PressureLevel::Emergency;
+    h.run();
+    let clone = h.get_by_label("Clone");
+    assert!(clone.accesskit_node().is_disabled());
+    clone.hover();
+    h.run_steps(45);
+    h.get_by_label_contains("Emergency pressure");
+    h.key_combination_modifiers(egui::Modifiers::COMMAND, &[egui::Key::D]);
+    h.run();
+    assert_eq!(placements(&h), 15);
+    h.get_by_label("Delete").click();
+    h.run();
+    assert_eq!(placements(&h), 14);
+}
+
+#[test]
 fn ctrl_d_clones_the_selection_as_one_undo_step() {
     let mut h = outliner_with_shortcuts();
     h.get_by_label_contains("pl_subject_desk_top").click();

@@ -45,6 +45,23 @@ fn service(fake: Fake) -> (Service, tempfile::TempDir) {
     (svc, d)
 }
 
+#[test]
+fn builder_dispatch_tracks_failures_and_recovery() {
+    use ragatta_core::{OperationKind::AgentEdit, OperationStatus, ReconcileError};
+    let (svc, _dir) = service(Fake::default());
+    let status = || svc.operation_statuses().get(AgentEdit);
+    assert!(svc.dispatch_with(|_| Err(ReconcileError::NoActiveScene)).is_err());
+    assert!(matches!(status(), OperationStatus::Failed { .. }));
+    svc.dispatch_with(|_| {
+        assert!(status().is_active());
+        Ok(Diff::Undo)
+    })
+    .unwrap();
+    assert_eq!(status(), OperationStatus::Completed);
+    assert!(svc.dispatch_with(|_| Ok(Diff::Batch { diffs: vec![] })).is_err());
+    assert!(matches!(status(), OperationStatus::Failed { .. }));
+}
+
 fn with_scene(svc: &Service) {
     let scene = json!({ "schemaVersion": 1, "id": "S", "name": "s", "renderWidth": 640, "renderHeight": 360 });
     svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();

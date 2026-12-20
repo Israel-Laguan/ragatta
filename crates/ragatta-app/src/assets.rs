@@ -4,7 +4,7 @@
 use crate::viewport::LiveScene;
 use bevy::prelude::*;
 use bevy_egui::egui;
-use ragatta_capture::{blob::BlobStore, ingest::asset_from_gltf};
+use ragatta_capture::{blob::BlobStore, ingest::prepare_import};
 use ragatta_core::{AssetDef, AssetKind, BoneTag, Diff};
 use std::path::Path;
 
@@ -15,6 +15,7 @@ pub struct AssetPanel {
     pub blobs: BlobStore,
     filter: String,
     import_path: String,
+    preview: Option<Result<Diff, String>>,
     import_kind: AssetKind,
     selected: Option<String>,
     /// Inspector edits not yet applied; `None` until an asset is selected.
@@ -32,6 +33,7 @@ impl AssetPanel {
             blobs,
             filter: String::new(),
             import_path: String::new(),
+            preview: None,
             import_kind: AssetKind::Prop,
             selected: None,
             draft: None,
@@ -55,8 +57,15 @@ impl AssetPanel {
 
     /// Imports the file at the path field and selects the new asset.
     pub fn import(&mut self, live: &mut LiveScene) -> Result<(), String> {
-        let mut asset = asset_from_gltf(Path::new(self.import_path.trim()), &self.blobs).map_err(|e| e.to_string())?;
-        asset.kind = self.import_kind;
+        ragatta_core::can_edit(&live.state, &live.statuses)?;
+        ragatta_core::ResourcePolicy::can_allocate(&live.resources).map_err(|e| e.to_string())?;
+        let mut prepared = prepare_import(Path::new(self.import_path.trim()), &self.blobs, None).map_err(|e| e.to_string())?;
+        prepared.asset.kind = self.import_kind;
+        let diff = Diff::ImportAsset { asset: prepared.asset.clone() };
+        let gate = live.gate(&diff);
+        self.preview = Some(Ok(diff));
+        gate?;
+        let asset = prepared.commit(&self.blobs).map_err(|e| e.to_string())?;
         let id = asset.id.clone();
         live.dispatch(Diff::ImportAsset { asset })?;
         self.select(live, Some(id));
@@ -90,10 +99,20 @@ impl AssetPanel {
     pub fn library_ui(&mut self, ui: &mut egui::Ui, live: &mut LiveScene) {
         self.refresh(live);
         ui.add_enabled_ui(live.can_edit(), |ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.import_path).hint_text("model.glb / model.gltf to import").desired_width(f32::INFINITY));
+            let field = ui.add(egui::TextEdit::singleline(&mut self.import_path).hint_text("model.glb / model.gltf to import").desired_width(f32::INFINITY));
+            if field.changed() || field.gained_focus() {
+                self.preview = None;
+            }
             ui.horizontal(|ui| {
                 kind_combo(ui, "import_kind", &mut self.import_kind);
-                if ui.button("Import").clicked() {
+                let gate = ragatta_core::ResourcePolicy::can_allocate(&live.resources).map_err(|e| e.to_string()).and_then(|()| {
+                    let path = Path::new(self.import_path.trim());
+                    let preview = self.preview.get_or_insert_with(|| {
+                        prepare_import(path, &self.blobs, None).map(|p| Diff::ImportAsset { asset: p.asset }).map_err(|e| e.to_string())
+                    });
+                    live.gate(preview.as_ref().map_err(Clone::clone)?)
+                });
+                if crate::pressure::button(ui, "Import", gate).clicked() {
                     let r = self.import(live);
                     self.report("Imported", r);
                 }
@@ -136,10 +155,11 @@ impl AssetPanel {
             ui.strong("Stale asset — live definition changed or was removed.");
         }
         let (id, modified) = (draft.id.clone(), live.state.library.get(&draft.id) != Some(draft));
+        let gate = if modified && exists { live.gate(&Diff::ImportAsset { asset: draft.clone() }) } else { Err("No applicable changes".into()) };
         ui.add_enabled_ui(live.can_edit(), |ui| {
             ui.horizontal(|ui| {
                 ui.strong(&id);
-                if ui.add_enabled(modified && exists, egui::Button::new(if stale { "Reapply" } else { "Apply" })).clicked() {
+                if crate::pressure::button(ui, if stale { "Reapply" } else { "Apply" }, gate).clicked() {
                     let r = self.apply(live);
                     self.report("Applied", r);
                 }
@@ -301,8 +321,14 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let mut panel = AssetPanel::new(BlobStore::open(d.path()).unwrap());
         let mut live = LiveScene::new(AppState::default());
+        live.finish_loading();
         panel.import_path = FIXTURE.into();
         panel.import_kind = AssetKind::Character;
+        live.resources.ram_total_mb = 100;
+        live.resources.ram_available_mb = 15;
+        assert!(panel.import(&mut live).unwrap_err().contains("RAM"));
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 0);
+        live.resources = default();
         panel.import(&mut live).unwrap();
         let id = panel.selected.clone().unwrap();
         assert_eq!(live.state.library[&id].kind, AssetKind::Character);

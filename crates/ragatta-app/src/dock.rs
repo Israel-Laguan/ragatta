@@ -100,6 +100,7 @@ impl TabViewer for Viewer<'_> {
                         );
                     }
                 }
+                crate::hud::pressure(ui, rect, self.live.resources.pressure_level);
                 if let Some(e) = &self.live.error {
                     ui.colored_label(egui::Color32::LIGHT_RED, e);
                 }

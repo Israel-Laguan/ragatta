@@ -70,6 +70,17 @@ pub enum ResourceBlockReason {
     VramHeadroom { projected_ratio: f64, limit: f64, estimate_mb: f64 },
 }
 
+impl std::fmt::Display for ResourceBlockReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (kind, projected, limit, mb) = match *self {
+            Self::EmergencyFreeze => return f.write_str("Emergency pressure freezes new allocations and scene loads"),
+            Self::RamHeadroom { projected_ratio, limit, estimate_mb } => ("RAM", projected_ratio, limit, estimate_mb),
+            Self::VramHeadroom { projected_ratio, limit, estimate_mb } => ("VRAM", projected_ratio, limit, estimate_mb),
+        };
+        write!(f, "{kind} would reach {:.1}% (+{mb:.2} MiB), above the {:.0}% limit", projected * 100., limit * 100.)
+    }
+}
+
 pub struct ResourcePolicy;
 
 impl ResourcePolicy {
@@ -105,6 +116,9 @@ impl ResourcePolicy {
 
     /// A batch allocates the sum of its members, each estimated against the state the earlier ones leave behind.
     fn estimate_batch(state: &AppState, diffs: &[Diff]) -> Option<(u64, u64)> {
+        if let [only] = diffs {
+            return Self::estimate(state, only);
+        }
         let mut state = state.clone();
         let mut total: Option<(u64, u64)> = None;
         for d in diffs {
@@ -119,11 +133,14 @@ impl ResourcePolicy {
         total
     }
 
+    /// The shared freeze check is sufficient for LoadScene, whose estimated cost is zero.
+    pub fn can_allocate(snap: &ResourceSnapshot) -> Result<(), ResourceBlockReason> {
+        if snap.pressure_level == PressureLevel::Emergency { Err(ResourceBlockReason::EmergencyFreeze) } else { Ok(()) }
+    }
+
     pub fn can_accept_diff(state: &AppState, diff: &Diff, snap: &ResourceSnapshot) -> Result<(), ResourceBlockReason> {
         let Some((ram, vram)) = Self::estimate(state, diff) else { return Ok(()) };
-        if snap.pressure_level == PressureLevel::Emergency {
-            return Err(ResourceBlockReason::EmergencyFreeze);
-        }
+        Self::can_allocate(snap)?;
         if snap.ram_total_mb > 0 {
             let projected = (snap.ram_used_mb() as f64 + ram as f64 / MB) / snap.ram_total_mb as f64;
             if ram > 0 && projected > SAFE_HEADROOM {

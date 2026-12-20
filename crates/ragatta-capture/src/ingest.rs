@@ -74,6 +74,26 @@ pub fn asset_from_gltf(path: &Path, blobs: &BlobStore) -> Result<AssetDef, Inges
 
 /// As `asset_from_gltf`, validating an optional named source node before copying the source into the blob store.
 pub fn asset_from_gltf_selecting(path: &Path, blobs: &BlobStore, source_node: Option<&str>) -> Result<AssetDef, IngestError> {
+    prepare_import(path, blobs, source_node)?.commit(blobs)
+}
+
+/// Parsed import. A desktop preflight can inspect the definition without publishing a blob.
+pub struct PreparedImport {
+    pub asset: AssetDef,
+    glb: Option<Vec<u8>>,
+}
+
+impl PreparedImport {
+    pub fn commit(mut self, blobs: &BlobStore) -> Result<AssetDef, IngestError> {
+        if let Some(bytes) = self.glb {
+            let (_, path) = blobs.put_bytes(&bytes, "glb").map_err(|e| IngestError::Io(e.to_string()))?;
+            self.asset.source_uri = path.display().to_string();
+        }
+        Ok(self.asset)
+    }
+}
+
+pub fn prepare_import(path: &Path, blobs: &BlobStore, source_node: Option<&str>) -> Result<PreparedImport, IngestError> {
     let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
     if ext != "glb" && ext != "gltf" {
         return Err(IngestError::Invalid("only .glb / .gltf files can be imported".into()));
@@ -88,7 +108,8 @@ pub fn asset_from_gltf_selecting(path: &Path, blobs: &BlobStore, source_node: Op
         return Err(IngestError::Invalid(format!("source_node `{name}` is not a unique named node in the glTF")));
     }
     let (hash, source_uri) = if ext == "glb" {
-        let (hash, p) = blobs.put_bytes(&bytes, "glb").map_err(|e| IngestError::Io(e.to_string()))?;
+        let hash = crate::blob::sha256_hex(&bytes);
+        let p = blobs.path_for(&hash, "glb");
         (hash, p.display().to_string())
     } else {
         let abs = path.canonicalize().map_err(|e| IngestError::Invalid(e.to_string()))?;
@@ -103,7 +124,7 @@ pub fn asset_from_gltf_selecting(path: &Path, blobs: &BlobStore, source_node: Op
             _ => None,
         })
         .sum();
-    Ok(AssetDef {
+    let asset = AssetDef {
         id: format!("ASSET-{}", &hash[..12]),
         kind: Default::default(),
         name: path.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
@@ -133,7 +154,8 @@ pub fn asset_from_gltf_selecting(path: &Path, blobs: &BlobStore, source_node: Op
         attribution: None,
         assembly: None,
         tags: doc.scenes().flat_map(|s| s.nodes().filter_map(|n| n.name().map(str::to_owned)).collect::<Vec<_>>()).collect(),
-    })
+    };
+    Ok(PreparedImport { asset, glb: (ext == "glb").then_some(bytes) })
 }
 
 /// Reads rendered scene-0 geometry bounds and hierarchy metadata using glTF accessor bounds; absent accessor bounds stay unknown.

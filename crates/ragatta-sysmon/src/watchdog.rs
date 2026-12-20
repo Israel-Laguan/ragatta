@@ -12,11 +12,12 @@ pub const DEFAULT_STALL: Duration = Duration::from_millis(2500);
 pub struct Heartbeat {
     epoch: Instant,
     last_ms: Arc<AtomicU64>,
+    grace_ms: Arc<AtomicU64>,
 }
 
 impl Heartbeat {
     pub fn new() -> Self {
-        Self { epoch: Instant::now(), last_ms: Arc::new(AtomicU64::new(0)) }
+        Self { epoch: Instant::now(), last_ms: Arc::default(), grace_ms: Arc::default() }
     }
 
     fn now_ms(&self) -> u64 {
@@ -24,7 +25,13 @@ impl Heartbeat {
     }
 
     pub fn beat(&self) {
+        self.beat_with_grace(Duration::ZERO);
+    }
+
+    /// Extend only this frame. A normal beat immediately restores the standard timeout.
+    pub fn beat_with_grace(&self, extra: Duration) {
         self.last_ms.store(self.now_ms(), Ordering::Release);
+        self.grace_ms.store(extra.as_millis() as u64, Ordering::Release);
     }
 
     pub fn since_last(&self) -> Duration {
@@ -52,17 +59,18 @@ impl Watchdog {
         let handle = std::thread::Builder::new()
             .name("ragatta-watchdog".into())
             .spawn(move || {
-                let mut fired = false;
+                let mut fired = None;
                 while !s.load(Ordering::Relaxed) {
                     std::thread::park_timeout(poll);
-                    let since = hb.since_last();
-                    if since > timeout {
-                        if !fired {
-                            fired = true;
-                            on_stall(since);
-                        }
-                    } else {
-                        fired = false;
+                    if s.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let grace = Duration::from_millis(hb.grace_ms.load(Ordering::Acquire));
+                    let beat = hb.last_ms.load(Ordering::Acquire);
+                    let since = Duration::from_millis(hb.now_ms().saturating_sub(beat));
+                    if since > timeout.saturating_add(grace) && fired != Some(beat) {
+                        fired = Some(beat);
+                        on_stall(since);
                     }
                 }
             })

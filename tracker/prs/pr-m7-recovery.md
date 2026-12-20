@@ -1,8 +1,8 @@
-# PR plan: m7-recovery (planned)
+# PR plan: m7-recovery (implemented locally)
 
 Close M-007: surface resource pressure in the app (`F-027`) and add the recovery path — Soft restart, Reload session, Restore checkpoint — with the `ragatta-sysmon` watchdog wired to a UI overlay when the app stalls (`F-028`). This PR closes milestone `M-007` when both items land.
 
-Branch from main after M-006 closes and m7-reactive merges. Use F-025 gates, F-026 projection and the session store shipped in #10.
+Built on #29 with the F-025 gates, F-026 projection and #10 session store. Includes the F-025 fix for API builder dispatches and #29 tracker closeout.
 
 `tracker/items.json` is the source of truth for item status; edit it only with `tracker/tracker.py`. This plan file and `tracker/prs/README.md` are hand-maintained.
 
@@ -11,7 +11,7 @@ Branch from main after M-006 closes and m7-reactive merges. Use F-025 gates, F-0
 - `docs/architecture.md` already specifies the resource ladder (`Normal` → `Soft` → `Hard` → `Emergency`), a 2 Hz `Monitor`, an `AtomicU64` watchdog heartbeat with a ~2.5 s stall timeout, and an atomic checkpoint. `ragatta-core` already has `Diff::RestoreCheckpoint`, `PressureLevel` and `ResourcePolicy::can_accept_diff`. This PR wires those pieces into the app; it does not redesign them.
 - `F-027` adds a HUD banner for `PressureLevel` and disables any action that `can_accept_diff` would block, with the `ResourceBlockReason` as the tooltip. The gate result comes from the F-025 pure `can_*` helpers plus the current `ResourceSnapshot`; no panel invents its own policy.
 - `F-028` Recovery menu has exactly three actions from the tracker item: **Soft restart** (re-project from `AppState`), **Reload session** (from disk via the F-022 session store), and **Restore checkpoint** (`Diff::RestoreCheckpoint`). A full reset / clean-slate action is out of scope.
-- The watchdog overlay appears when the UI stalls. The existing `Watchdog` callback in `ragatta-sysmon` only counts; this PR adds a bounded notification channel/subscriber to the app. **Gate:** owner confirms the 2.5 s timeout and how to avoid false positives during legitimate llvmpipe captures (pause or extend the heartbeat around capture work).
+- Owner decision (2026-12-20). Use 2.5 s normally and 10 s during capture or pipeline warm-up. Write the last settled AppState atomically to `.ragatta/checkpoint.json` on stall. Restore keeps autosave attached only for matching active scene IDs, even across different session names.
 - Estimates are from the current crate layout, not from a design. Shared files are counted once. Changed lines means additions + deletions, including tests, docs, tracker and lockfiles.
 
 ## Items and order
@@ -35,7 +35,7 @@ This PR has the most headroom under 1000 lines. If it lands below 25 files, fold
 
 ## Gates before build or commit
 
-1. Owner confirms the watchdog timeout and capture-stall handling before wiring the overlay.
+1. Owner confirmed the watchdog settings and checkpoint behavior above.
 2. Disabled actions use the same pure `can_*`/`can_accept_diff` result that dispatch will use; the UI must not be more permissive than the bus.
 3. Reload session uses the F-022 store and goes through the bus as one `LoadScene` `Diff` — policy, log and undo still apply.
 4. Restore checkpoint uses the existing `Diff::RestoreCheckpoint`; no new checkpoint format or serialization version in this PR.
@@ -53,14 +53,14 @@ This PR has the most headroom under 1000 lines. If it lands below 25 files, fold
 
 ## Out of scope
 
-- OperationStatus definitions and bus subscribers (`m7-reactive`); visual polish/UX/renderer spikes (`m6-visual`); JSON sessions (#10); AI API coverage (`m6-ai-api`); `T-027`.
-- A Full Reset / clean-slate recovery tier, even though `docs/architecture.md` mentions one in the degradation ladder.
+- New operation kinds, bus subscribers, visual polish, JSON session redesign, additional API endpoints and T-027.
+- A Full Reset / clean-slate recovery tier.
 - New checkpoint formats, automatic checkpoint restore without user action, or automatic reloading of a session file after a failed restore.
 
 ## Definition of done
 
 - HUD shows the current `PressureLevel`; actions that policy would block are visibly disabled with the concrete `ResourceBlockReason` tooltip.
 - Recovery menu offers Soft restart, Reload session and Restore checkpoint; each is one undoable bus action where applicable.
-- Checkpoint on stall (`docs/architecture.md`) is deferred: this PR only shows the overlay and recovers. Add the checkpoint write to F-028 if it should land here.
-- Watchdog stall fires a dismissable overlay and is covered by a short-timeout test; no false overlay during a normal llvmpipe capture test.
+- Checkpoint on stall uses the existing JSON and atomic writer. Report success or failure without blocking the UI.
+- A short-timeout test covers the dismissible stall overlay. Normal llvmpipe captures must leave it hidden.
 - `F-027`, `F-028` and `M-007` statuses are updated with `tracker.py`; final diff is within 25–100 files and ≤1000 changed lines.

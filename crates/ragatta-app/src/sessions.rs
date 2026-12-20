@@ -97,19 +97,49 @@ impl Sessions {
         self.listing = None;
     }
 
+    /// Deliberately skip flush: recovery must read the file before a pending edit overwrites it.
+    pub fn reload(&mut self, live: &mut LiveScene) -> Outcome {
+        self.detach_if_undone();
+        let name = self.current().ok_or("No attached session")?.to_owned();
+        ragatta_core::can_reload_session(&live.state, &live.statuses)?;
+        live.load_gate()?;
+        live.set_status(OperationKind::SessionReload, OperationStatus::InProgress { progress: 0.0 });
+        let result = (|| {
+            let path = self.store.path(&name).map_err(|e| e.to_string())?;
+            self.load_attached(&name, live)?;
+            live.announce_reloaded(path.display().to_string());
+            Ok(format!("Reloaded session {name}"))
+        })();
+        Self::finish_reload(live, result)
+    }
+
+    fn finish_reload(live: &mut LiveScene, result: Outcome) -> Outcome {
+        let status = match &result {
+            Ok(_) => OperationStatus::Completed,
+            Err(message) => OperationStatus::Failed { message: message.clone() },
+        };
+        live.set_status(OperationKind::SessionReload, status);
+        result
+    }
+
     pub fn open(&mut self, name: &str, live: &mut LiveScene) -> Outcome {
         let flushed = self.flush(live);
         if let Some(Err(e)) = flushed {
             return Err(format!("could not save the current session first: {e}"));
         }
-        let (scene, stamp) = self.store.load_stamped(name).map_err(|e| e.to_string())?;
-        live.dispatch(Diff::LoadScene { scene: scene.clone() })?;
-        let active = live.state.active_scene().cloned().ok_or_else(|| "loaded session has no active scene".to_owned())?;
-        self.attach(name, active, stamp, live.watch_undo());
+        self.load_attached(name, live)?;
         Ok(match flushed {
             Some(Ok(saved)) => format!("{saved}; opened session {name}"),
             _ => format!("Opened session {name}"),
         })
+    }
+
+    fn load_attached(&mut self, name: &str, live: &mut LiveScene) -> Result<(), String> {
+        let (scene, stamp) = self.store.load_stamped(name).map_err(|e| e.to_string())?;
+        live.dispatch(Diff::LoadScene { scene })?;
+        let active = live.state.active_scene().cloned().ok_or("loaded session has no active scene")?;
+        self.attach(name, active, stamp, live.watch_undo());
+        Ok(())
     }
 
     /// A blank scene (id and name = the session name), written to disk and made active.
@@ -204,14 +234,7 @@ impl Sessions {
                         Err(format!("could not apply the outside change to {name}: {e}"))
                     }
                 };
-                live.set_status(
-                    OperationKind::SessionReload,
-                    match &result {
-                        Ok(_) => OperationStatus::Completed,
-                        Err(message) => OperationStatus::Failed { message: message.clone() },
-                    },
-                );
-                Some(result)
+                Some(Self::finish_reload(live, result))
             }
             Synced::Failed(message) if live.state.active_scene().is_some_and(|s| a.sync.is_synced(s)) => {
                 live.set_status(OperationKind::SessionReload, OperationStatus::Failed { message: message.clone() });
@@ -235,7 +258,7 @@ impl Sessions {
         let mut outcome = None;
         ui.add(egui::TextEdit::singleline(&mut self.name).hint_text("session name").desired_width(160.0));
         ui.horizontal(|ui| {
-            if ui.button("New").clicked() {
+            if crate::pressure::button(ui, "New", live.load_gate()).clicked() {
                 outcome = Some(self.create(live));
             }
             if ui.button("Save").clicked() {
@@ -256,7 +279,7 @@ impl Sessions {
             Ok(names) => {
                 for name in names {
                     let label = if self.current() == Some(&name) { format!("{name} (current)") } else { name.clone() };
-                    if ui.button(label).clicked() {
+                    if crate::pressure::button(ui, &label, live.load_gate()).clicked() {
                         outcome = Some(self.open(&name, live));
                     }
                 }

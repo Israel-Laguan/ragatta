@@ -59,6 +59,22 @@ pub fn compute(
     hud.text = text;
 }
 
+pub fn pressure(ui: &mut egui::Ui, rect: egui::Rect, level: ragatta_core::PressureLevel) {
+    use egui::Color32;
+    use ragatta_core::PressureLevel::*;
+    let color = match level {
+        Normal => Color32::LIGHT_GREEN,
+        Soft => Color32::YELLOW,
+        Hard => Color32::ORANGE,
+        Emergency => Color32::LIGHT_RED,
+    };
+    let painter = ui.painter().with_clip_rect(rect);
+    let text = painter.layout_no_wrap(format!("Pressure · {level:?}"), egui::FontId::proportional(13.0), color);
+    let at = rect.left_top() + egui::vec2(10., 10.);
+    painter.rect_filled(egui::Rect::from_min_size(at, text.size()).expand(5.), 3., Color32::from_black_alpha(210));
+    painter.galley(at, text, color);
+}
+
 /// Draws the HUD inside the Viewport tab: the readout and the toggles.
 pub fn draw(ui: &mut egui::Ui, rect: egui::Rect, hud: &mut Hud) {
     let painter = ui.painter().with_clip_rect(rect);

@@ -12,6 +12,7 @@ use camera::SceneCamera;
 use clap::Parser;
 use dock::{Dock, Viewer, ViewportRect};
 use egui_dock::DockArea;
+use ragatta_app::recovery::{self, Recovery};
 use ragatta_app::sessions::Sessions;
 use ragatta_app::{Panels, assets, camera, dock, hud, shell, viewport, viewport_helpers};
 use ragatta_core::{AppState, Diff, load_libraries, load_scene_file, reconcile};
@@ -87,7 +88,10 @@ fn main() -> Result<(), String> {
         .insert_resource(shell)
         .insert_resource(Panels { assets: assets::AssetPanel::new(blobs), scene: default(), cuts: default(), photo: default() })
         .add_systems(Startup, setup)
-        .add_systems(Update, (shell::session_sync, ragatta_app::refresh, camera::input, camera::apply, viewport::sync).chain())
+        .add_systems(
+            Update,
+            (shell::session_sync, ragatta_app::refresh, camera::input, camera::apply, recovery::prepare, viewport::sync, recovery::publish).chain(),
+        )
         .add_systems(Last, (shell::flush_on_exit, save_prefs_on_exit))
         .add_systems(EguiPrimaryContextPass, (hud::compute, dock_ui, viewport_helpers::sync_blur, fit_camera_to_viewport).chain())
         .run();
@@ -95,6 +99,7 @@ fn main() -> Result<(), String> {
 }
 
 fn setup(mut commands: Commands, mut egui: ResMut<EguiGlobalSettings>) {
+    commands.init_resource::<Recovery>();
     // The primary egui context goes on its own UI camera, so the scene camera can be resized freely.
     egui.auto_create_primary_context = false;
     // Same sky colour as captures; the scene's own lights come from the projection.
@@ -128,6 +133,7 @@ fn dock_ui(
     mut live: ResMut<LiveScene>,
     mut shell: ResMut<Shell>,
     mut hud: ResMut<hud::Hud>,
+    mut recovery: ResMut<Recovery>,
     mut panels: ResMut<Panels>,
     mut prefs: ResMut<ragatta_app::prefs::AppPrefs>,
     prefs_path: Res<PrefsPath>,
@@ -170,6 +176,7 @@ fn dock_ui(
         .show_leaf_close_all_buttons(false)
         .show_leaf_collapse_buttons(false)
         .show_inside(&mut root, &mut Viewer { viewport: &mut rect.0, live: &mut live, panels: &mut panels, prefs: &prefs, overlay: shell.fade, hud: &mut hud });
+    recovery.overlay(ctx, &live);
     let focus = std::mem::take(&mut panels.assets.focus_inspector) | std::mem::take(&mut panels.scene.focus_inspector);
     if focus && let Some(tab) = dock.0.find_tab(&dock::Tab::Inspector) {
         let _ = dock.0.set_active_tab(tab);

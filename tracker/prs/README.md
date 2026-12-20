@@ -33,6 +33,8 @@ A plan file (items, order, file estimate) lives here only while its PR is planne
 | [#25](https://github.com/Israel-Laguan/ragatta/pull/25) | m6-visual | S-008, T-043, S-007, T-067, T-073 | open: 22 files, about 612 changed lines (+413 / −199). |
 | [#26](https://github.com/Israel-Laguan/ragatta/pull/26) | m6-motion-followup | T-068, T-070, combined motion and retest regressions | merged 2026-12-19 |
 | [#27](https://github.com/Israel-Laguan/ragatta/pull/27) | m6-retest-fixes | S-010, S-012, T-081..T-084, M-006 closeout prep | merged 2026-12-19 |
+| [#28](https://github.com/Israel-Laguan/ragatta/pull/28) | m6-closeout | M-006, F-025 | merged 2026-12-19 |
+| [#29](https://github.com/Israel-Laguan/ragatta/pull/29) | m7-reactive | F-026, F-025 desktop follow-up | merged 2026-12-20. 27 files, 965 changed lines (+870 / −95). |
 
 ## Planned PRs
 
@@ -40,8 +42,7 @@ Estimates include tests, docs and mechanical changes. Each row owns its listed i
 
 | Plan | Branch | Items in order | Dependencies and estimates |
 |---|---|---|---|
-| [Plan](pr-m7-reactive.md) | m7-reactive | F-026 | Implemented locally after #28, including desktop capture and session reload tracking for F-025. Awaiting PR closeout. |
-| [Plan](pr-m7-recovery.md) | m7-recovery | F-027, F-028 | After m7-reactive. 25–32 files, 700–950 lines. Closes M-007. |
+| [Plan](pr-m7-recovery.md) | m7-recovery | F-027, F-028, F-025 API follow-up | Implemented locally after #29. Closes M-007. |
 | [Plan](pr-m8-canonical-rig.md) | m8-canonical-rig | T-090, T-091, T-092, T-093, T-094, F-036, S-018 | M-008 independent of M-007; likely split at T-092\|T-093 into m8-canonical-rig and m8-rebake. |
 | [Plan](pr-m9-teatrino-prep.md) | m9-teatrino-prep | T-095, T-072, T-071, F-035, T-096, T-097, F-037, T-098 | M-009 after M-008 closes; expect split after T-095 migration. |
 
