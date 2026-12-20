@@ -1,6 +1,6 @@
 # Ragatta
 
-Ragatta implementation through M-009 is complete locally. See the [tracker](tracker/BOARD.md) and [il_teatrino seed plan](docs/il-teatrino-seed.md).
+Ragatta implementation through M-009 is complete. Development of the shot editor continues in [Il Teatrino](https://github.com/Israel-Laguan/il_teatrino), a [Jackdaw](https://github.com/jbuehler23/jackdaw) extension. See the [closeout and editor decision](docs/jackdaw-closeout.md) and the [tracker](tracker/BOARD.md).
 
 **Ragatta** is a native Linux Rust **glTF Scene Compositor & Photo-Mode Studio** built for assembling 3D scenes from reusable rigged/textured glTF models, framing them with a free-moving optical camera across multiple **Cuts**, capturing deterministic photo-mode renders, and exposing an **MCP + REST API** so AI agents can drive scene composition and photography programmatically.
 
@@ -53,6 +53,7 @@ For a single evaluated frame without switching cuts, call [`capture_still`](docs
 | [docs/proposal.md](docs/proposal.md) | Vision, native Linux Rust rationale, `Create3D` extraction plan, and phased roadmap. |
 | [docs/architecture.md](docs/architecture.md) | Cargo workspace (`ragatta-core`, `ragatta-bus`, `ragatta-sysmon`, `ragatta-runtime`, `ragatta-api`, `ragatta-app`, `ragatta-cli`), `State + Diff + reconcile()`, Runtime Directors, and Linux PSI/VRAM governance. |
 | [docs/app.md](docs/app.md) | The desktop app: layout, panels, viewport controls and limits. |
+| [docs/jackdaw-closeout.md](docs/jackdaw-closeout.md) | Why the follow-on editor uses Jackdaw, evidence, tradeoffs and the boundary with Ragatta. |
 | [docs/ai-api.md](docs/ai-api.md) | **MCP Tools & Local REST API** specification for AI-driven scene composition, camera movement, and photo-mode capture. |
 | [docs/references.md](docs/references.md) | Evaluated Rust & 3D ecosystem references (`Create3D`, `super-terrain`, `Pascal`, `awplanet`, Bevy/wgpu/MCP crates). |
 | [docs/schemas/scene-manifest.example.json](docs/schemas/scene-manifest.example.json) | Example Ragatta scene manifest demonstrating library placements, optical cameras, cuts, and photo-mode capture settings. |

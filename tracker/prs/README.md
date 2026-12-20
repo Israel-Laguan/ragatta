@@ -42,7 +42,7 @@ A plan file (items, order, file estimate) lives here only while its PR is planne
 
 ## Completion
 
-No planned work remains in Ragatta. T-027 was dropped by owner decision. The [il_teatrino seed plan](../../docs/il-teatrino-seed.md) describes work for a separate repository. The local row has no assigned PR number.
+No planned work remains in Ragatta. T-027 was dropped by owner decision. The [Jackdaw closeout](../../docs/jackdaw-closeout.md) records the decision to continue the editor in [Il Teatrino](https://github.com/Israel-Laguan/il_teatrino); the earlier [seed plan](../../docs/il-teatrino-seed.md) is historical. The local row above records the status when that plan was written; it was subsequently merged as [#33](https://github.com/Israel-Laguan/ragatta/pull/33).
 
 ## Sizing and completion
 

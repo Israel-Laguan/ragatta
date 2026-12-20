@@ -1,5 +1,7 @@
 # Seeding il_teatrino from Ragatta
 
+**Historical proposal.** The later Jackdaw exploration changed the editor direction: [Il Teatrino](https://github.com/Israel-Laguan/il_teatrino) is now a Jackdaw extension, not the headless workspace described below. See the [closeout and decision](jackdaw-closeout.md). This cut list remains useful as an inventory of possible Ragatta capabilities and attribution requirements; it is not a record that those crates were copied or integrated.
+
 Start a separate repository from a recorded, tested M-009 revision. Record its commit and the copied paths in the new NOTICE. This cut list applies to the new repository only. Keep Ragatta able to read existing projects.
 
 ## Workspace cut
