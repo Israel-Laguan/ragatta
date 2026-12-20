@@ -1243,7 +1243,18 @@ fn cut_authoring_clone_patch_and_scene_reads_are_scoped() {
 
     let summary = svc.get_scene_summary().unwrap();
     assert_eq!(summary["sceneId"], "classroom_demo");
-    assert_eq!(summary["counts"], json!({ "placements": 15, "groups": 1, "cuts": 3, "lights": 1, "actions": 0 }));
+    assert_eq!(
+        summary["counts"],
+        json!({
+            "placements": 15,
+            "groups": 1,
+            "cuts": 3,
+            "lights": 1,
+            "actions": 0,
+            "canonicalPoses": 0,
+            "canonicalClips": 0
+        })
+    );
     let scoped = svc
         .inspect_scene(InspectSceneReq {
             placement_ids: vec!["pl_subject".into()],
