@@ -29,11 +29,11 @@ fn make_outfit_fixture(source: &Path, directory: &Path) -> Result<PathBuf, Strin
     let mut json: serde_json::Value = serde_json::to_value(doc.as_json()).map_err(|error| error.to_string())?;
     let nodes = json["nodes"].as_array_mut().ok_or("CITIZEN-M glTF has no nodes")?;
     for (index, node) in nodes.iter_mut().enumerate() {
-        if index != clothing_node {
-            if let Some(object) = node.as_object_mut() {
-                object.remove("mesh");
-                object.remove("skin");
-            }
+        if index != clothing_node
+            && let Some(object) = node.as_object_mut()
+        {
+            object.remove("mesh");
+            object.remove("skin");
         }
     }
 
@@ -111,7 +111,7 @@ fn skinned_surface(path: &Path, mesh_name: &str) -> Result<MeshSurface, String> 
         .iter()
         .zip(joints.iter().zip(weights))
         .map(|(&position, (&joint_ids, joint_weights))| {
-            let point = Vec3::from(position);
+            let point = position;
             let (mut out, mut total) = (Vec3::ZERO, 0.0_f32);
             for (joint_id, weight) in joint_ids.into_iter().zip(joint_weights) {
                 if weight > 0.0 {
@@ -125,11 +125,11 @@ fn skinned_surface(path: &Path, mesh_name: &str) -> Result<MeshSurface, String> 
         .collect::<Option<Vec<_>>>()
         .ok_or_else(|| format!("mesh `{mesh_name}` has vertices with no resolvable skin weights"))?;
     let indices: Vec<u32> = reader.read_indices().map(|indices| indices.into_u32().collect()).unwrap_or_else(|| (0..vertices.len() as u32).collect());
-    if indices.len() % 3 != 0 {
+    let (triangles, remainder) = indices.as_chunks::<3>();
+    if !remainder.is_empty() {
         return Err(format!("mesh `{mesh_name}` has an incomplete triangle"));
     }
-    let triangles = indices.chunks_exact(3).map(|triangle| [triangle[0], triangle[1], triangle[2]]).collect();
-    Ok(MeshSurface { vertices, triangles })
+    Ok(MeshSurface { vertices, triangles: triangles.to_vec() })
 }
 
 fn point_triangle_distance(point: Vec3, a: Vec3, b: Vec3, c: Vec3) -> f32 {
