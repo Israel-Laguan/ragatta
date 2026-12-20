@@ -31,6 +31,8 @@ A plan file (items, order, file estimate) lives here only while its PR is planne
 | [#22](https://github.com/Israel-Laguan/ragatta/pull/22) | m6-characters | T-069 (T-068 moved to m6-motion) | merged 2026-12-19. 29 files, about 1,250 changed lines (+1,170 / −80) after review fixes; 1,016 at first review. Owner waived the 16-line overage; the review fixes (about 200 lines, mostly tests) are not covered by that waiver. |
 | [#23](https://github.com/Israel-Laguan/ragatta/pull/23) | m6-motion | T-055, T-061, T-068 | merged 2026-12-19: 38 files, about 1,940 changed lines (+1,565 / −374). Owner waiver granted 2026-12-19 for one bundled PR over the line cap. T-055 and T-061 done; T-068 calibration built but not converged, so T-068 stays open and S-012 blocked. |
 | [#25](https://github.com/Israel-Laguan/ragatta/pull/25) | m6-visual | S-008, T-043, S-007, T-067, T-073 | open: 22 files, about 612 changed lines (+413 / −199). |
+| [#26](https://github.com/Israel-Laguan/ragatta/pull/26) | m6-motion-followup | T-068, T-070, combined motion and retest regressions | merged 2026-12-19 |
+| [#27](https://github.com/Israel-Laguan/ragatta/pull/27) | m6-retest-fixes | S-010, S-012, T-081..T-084, M-006 closeout prep | merged 2026-12-19 |
 
 ## Planned PRs
 
@@ -38,8 +40,7 @@ Estimates include tests, docs and mechanical changes. Each row owns its listed i
 
 | Plan | Branch | Items in order | Dependencies and estimates |
 |---|---|---|---|
-| [Motion](pr-m6-motion.md) and [retests](pr-m6-retests.md) | m6-motion-followup | T-068, T-070, combined motion and retest regressions, S-010 and S-012 | Owner approved one combined branch over 1,000 changed lines on 2026-12-19. T-070 done. This Codex session lacks direct Ragatta MCP access for S-010. Any authorized client with access may proceed. T-068 is complete against its original retargeting and MCP persistence scope. S-012 remains blocked on its scene retest and direct-agent prerequisites. See the motion plan for measured size. |
-| [Plan](pr-m7-reactive.md) | m7-reactive | F-025, F-026 | After M-006 closes. 28–36 files, 850–1,000 lines. |
+| [Plan](pr-m7-reactive.md) | m7-reactive | F-026 | After M-006 closes (`F-025` folded into M-006 closeout PR). 16–22 files, 450–500 lines. |
 | [Plan](pr-m7-recovery.md) | m7-recovery | F-027, F-028 | After m7-reactive. 25–32 files, 700–950 lines. Closes M-007. |
 | [Plan](pr-m8-canonical-rig.md) | m8-canonical-rig | T-090, T-091, T-092, T-093, T-094, F-036, S-018 | M-008 independent of M-007; likely split at T-092\|T-093 into m8-canonical-rig and m8-rebake. |
 | [Plan](pr-m9-teatrino-prep.md) | m9-teatrino-prep | T-095, T-072, T-071, F-035, T-096, T-097, F-037, T-098 | M-009 after M-008 closes; expect split after T-095 migration. |

@@ -20,7 +20,7 @@ fn live() -> LiveScene {
     let scene = load_scene_file(&root().join("docs/schemas/scene-manifest.example.json")).unwrap();
     s = reconcile(&s, Diff::LoadScene { scene }).unwrap().0;
     let mut live = LiveScene::new(s);
-    live.loading = false;
+    live.finish_loading();
     live
 }
 
@@ -106,7 +106,7 @@ fn ctrl_d_after_a_scene_swap_in_the_same_frame_clones_nothing() {
     let scene = load_scene_file(&root().join("docs/schemas/scene-manifest.example.json")).unwrap();
     let (panel, live) = h.state_mut();
     live.dispatch(Diff::LoadScene { scene }).unwrap();
-    live.loading = false;
+    live.finish_loading();
     panel.clone_selected(live); // the shortcut runs before the outliner has pruned the old selection
     assert_eq!(live.state.active_scene().unwrap().placements.len(), 15);
 }
@@ -119,7 +119,7 @@ fn ctrl_d_does_nothing_while_loading_or_without_a_selection() {
     assert_eq!(placements(&h), 15, "nothing selected");
     h.get_by_label_contains("pl_subject_desk_top").click();
     h.run();
-    h.state_mut().1.loading = true;
+    h.state_mut().1.set_status(ragatta_core::OperationKind::SceneLoad, ragatta_core::OperationStatus::InProgress { progress: 0.0 });
     h.key_combination_modifiers(egui::Modifiers::COMMAND, &[egui::Key::D]);
     h.run();
     assert_eq!(placements(&h), 15, "edits wait for the load");
@@ -152,7 +152,7 @@ fn add_light_puts_a_new_light_in_the_scene() {
 fn a_loading_scene_blocks_edits() {
     let mut h = outliner();
     let before = h.state().1.state.active_scene().unwrap().lights.len();
-    h.state_mut().1.loading = true;
+    h.state_mut().1.set_status(ragatta_core::OperationKind::SceneLoad, ragatta_core::OperationStatus::InProgress { progress: 0.0 });
     h.run();
     h.get_by_label("Add light").click();
     h.run();
@@ -556,7 +556,7 @@ fn selection_drops_what_undo_removed() {
 fn the_delete_key_is_ignored_while_a_scene_loads() {
     let mut h = both();
     pick(&mut h, &DESKS);
-    h.state_mut().1.loading = true;
+    h.state_mut().1.set_status(ragatta_core::OperationKind::SceneLoad, ragatta_core::OperationStatus::InProgress { progress: 0.0 });
     h.key_press(egui::Key::Delete);
     h.run();
     assert_eq!(placements(&h), 15);
@@ -689,4 +689,86 @@ fn undoing_an_open_does_not_carry_a_draft_into_the_restored_scene() {
     h.run();
     h.run();
     assert_eq!(h.state().0.selection_len(), 0);
+}
+
+#[test]
+fn frame_cut_anchor_update_keeps_viewport_camera_and_undo_redo_works() {
+    let mut live_scene = live();
+    let mut cut = live_scene.state.active_scene().unwrap().cuts.first().expect("example scene has a cut").clone();
+    let original_end_cam = cut.end.camera.clone();
+    let viewport_cam = ragatta_core::CameraDef { pos: [12.0, 4.0, -9.0], target: [0.0, 1.0, 0.0], focal_length_mm: 50.0, ..Default::default() };
+    live_scene.state.active_camera = viewport_cam.clone();
+
+    let framed_end_cam = ragatta_core::CameraDef { pos: [3.5, 1.6, 4.2], target: [0.0, 1.2, 0.0], focal_length_mm: 35.0, ..Default::default() };
+    cut.end.camera = framed_end_cam.clone();
+    let cut_id = cut.id.clone();
+
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(700.0, 450.0))
+        .build_ui_state(|ui, (panel, live): &mut (CutsPanel, LiveScene)| panel.ui(ui, live), (CutsPanel::default(), live_scene));
+    h.run();
+
+    h.state_mut().1.dispatch(Diff::UpsertCut { cut }).unwrap();
+    h.run();
+    // Updating the cut's end anchor camera must not move the live viewport camera.
+    assert_eq!(h.state().1.state.active_camera, viewport_cam);
+
+    // Switching to the cut's End anchor shows the newly framed camera.
+    h.state_mut().1.dispatch(Diff::SwitchCut { cut_id: cut_id.clone(), anchor: ragatta_core::CutAnchorMode::End, hard_cut: true }).unwrap();
+    h.run();
+    assert_eq!(h.state().1.state.active_camera, framed_end_cam);
+
+    // Undo SwitchCut, then undo UpsertCut: the cut's end camera reverts to its original value.
+    h.state_mut().1.dispatch(Diff::Undo).unwrap();
+    h.state_mut().1.dispatch(Diff::Undo).unwrap();
+    h.run();
+    let reverted = h.state().1.state.active_scene().unwrap().cuts.iter().find(|c| c.id == cut_id).unwrap();
+    assert_eq!(reverted.end.camera, original_end_cam);
+
+    // Redo restores the framed end camera.
+    h.state_mut().1.dispatch(Diff::Redo).unwrap();
+    h.run();
+    let redone = h.state().1.state.active_scene().unwrap().cuts.iter().find(|c| c.id == cut_id).unwrap();
+    assert_eq!(redone.end.camera, framed_end_cam);
+}
+
+#[test]
+fn bulk_cut_overrides_undo_and_redo_in_one_step_in_app() {
+    let mut live_scene = live();
+    let cut = live_scene.state.active_scene().unwrap().cuts.first().expect("example scene has a cut").clone();
+    let cut_id = cut.id.clone();
+    let mut ids = live_scene.state.active_scene().unwrap().placements.keys().filter(|id| !cut.end.placements.contains_key(*id)).cloned();
+    let p1 = ids.next().unwrap();
+    let p2 = ids.next().unwrap();
+
+    let diffs = vec![
+        Diff::SetCutOverride {
+            cut_id: cut_id.clone(),
+            anchor: ragatta_core::CutAnchorMode::End,
+            placement_id: p1.clone(),
+            ovr: Some(ragatta_core::PlacementOverride { visible: Some(false), ..Default::default() }),
+        },
+        Diff::SetCutOverride {
+            cut_id: cut_id.clone(),
+            anchor: ragatta_core::CutAnchorMode::End,
+            placement_id: p2.clone(),
+            ovr: Some(ragatta_core::PlacementOverride { visible: Some(false), ..Default::default() }),
+        },
+    ];
+    live_scene.dispatch(Diff::Batch { diffs }).unwrap();
+    let end_overrides = &live_scene.state.active_scene().unwrap().cuts.iter().find(|c| c.id == cut_id).unwrap().end.placements;
+    assert_eq!(end_overrides.get(&p1).and_then(|o| o.visible), Some(false));
+    assert_eq!(end_overrides.get(&p2).and_then(|o| o.visible), Some(false));
+
+    // One undo reverts both overrides.
+    live_scene.dispatch(Diff::Undo).unwrap();
+    let end_overrides = &live_scene.state.active_scene().unwrap().cuts.iter().find(|c| c.id == cut_id).unwrap().end.placements;
+    assert!(!end_overrides.contains_key(&p1));
+    assert!(!end_overrides.contains_key(&p2));
+
+    // One redo reapplies both overrides.
+    live_scene.dispatch(Diff::Redo).unwrap();
+    let end_overrides = &live_scene.state.active_scene().unwrap().cuts.iter().find(|c| c.id == cut_id).unwrap().end.placements;
+    assert_eq!(end_overrides.get(&p1).and_then(|o| o.visible), Some(false));
+    assert_eq!(end_overrides.get(&p2).and_then(|o| o.visible), Some(false));
 }

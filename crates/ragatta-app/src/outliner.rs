@@ -105,13 +105,13 @@ impl ScenePanel {
         };
         self.prune_selection(live);
         // The delete question belongs to the selection it was asked for, and not to a scene that is loading.
-        if self.confirm_delete.as_ref().is_some_and(|t| *t != self.selection) || live.loading {
+        if self.confirm_delete.as_ref().is_some_and(|t| *t != self.selection) || !live.can_edit() {
             self.confirm_delete = None;
         }
         let sid = scene.id.clone();
         let order = row_order(&scene);
         let sel = self.selection.clone();
-        let editable = !live.loading;
+        let editable = live.can_edit();
         ui.add_enabled_ui(editable, |ui| {
             self.add_row(ui, live, &scene);
             ui.horizontal(|ui| {
@@ -247,7 +247,7 @@ impl ScenePanel {
         self.prune_selection(live);
         let Some(scene) = live.state.active_scene().cloned() else { return };
         let chosen: Vec<&Placement> = placements_of(&scene, &self.selection).collect();
-        if chosen.is_empty() || live.loading {
+        if chosen.is_empty() || !live.can_edit() {
             return;
         }
         // Each clone keeps its group and sits 0.5 m aside; ids are unique across the whole batch.
@@ -266,7 +266,7 @@ impl ScenePanel {
 
     /// Ctrl+D clones the selection, unless a text field has the keyboard.
     pub fn shortcuts(&mut self, ctx: &egui::Context, live: &mut LiveScene) {
-        if live.loading || ctx.egui_wants_keyboard_input() {
+        if !live.can_edit() || ctx.egui_wants_keyboard_input() {
             return;
         }
         if ctx.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::D))) {

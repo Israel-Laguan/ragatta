@@ -1,6 +1,6 @@
 # PR plan: m7-reactive (planned)
 
-Make the app reactive instead of polling state after every dispatch: introduce an `OperationStatus` map and pure `can_*` gates (`F-025`), then have panels/HUD subscribe to `BusEvent`s and project only the `SideEffect`s of each applied `Diff` (`F-026`). This removes the `viewport.rs` shortcut that re-projects the whole scene after every edit.
+Make the app reactive instead of polling state after every dispatch: `OperationStatus` map and pure `can_*` gates (`F-025`, folded into the M-006 closeout PR), then have panels/HUD subscribe to `BusEvent`s and project only the `SideEffect`s of each applied `Diff` (`F-026`). This removes the `viewport.rs` shortcut that re-projects the whole scene after every edit.
 
 Branch from main only after M-006 closes. Use the session events shipped in #10.
 

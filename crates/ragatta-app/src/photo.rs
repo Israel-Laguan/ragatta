@@ -117,10 +117,10 @@ impl PhotoPanel {
             self.out_dir = "renders".into();
         }
         let (mut w, mut h) = self.size.unwrap_or((scene.render_width, scene.render_height));
-        let busy = self.running.is_some() || live.loading;
+        let busy = self.running.is_some() || !live.can_capture();
 
         // State edits wait while a scene loads, as in the other panels.
-        ui.add_enabled_ui(!live.loading, |ui| {
+        ui.add_enabled_ui(live.can_edit(), |ui| {
             let cam = &mut live.state.active_camera;
             ui.horizontal(|ui| {
                 // Optics edit the live camera like navigation does: committed with the next edit, reverted by Undo.

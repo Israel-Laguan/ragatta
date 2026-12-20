@@ -363,6 +363,8 @@ pub struct Service {
     transition: Mutex<()>,
     /// Protect writes through preview readback and contact sheet assembly.
     capture_write: Mutex<()>,
+    /// Operation statuses for scene load, capture, session reload, and agent edits (F-025).
+    statuses: Mutex<ragatta_core::OperationStatusMap>,
 }
 
 impl Service {
@@ -377,7 +379,12 @@ impl Service {
             sync: Mutex::new(None),
             transition: Mutex::new(()),
             capture_write: Mutex::new(()),
+            statuses: Mutex::new(ragatta_core::OperationStatusMap::new()),
         })
+    }
+
+    pub fn operation_statuses(&self) -> ragatta_core::OperationStatusMap {
+        self.statuses.lock().unwrap().clone()
     }
 
     pub fn with_sessions_dir(mut self, dir: PathBuf) -> Self {
@@ -424,10 +431,17 @@ impl Service {
 
     /// Applies a Diff while the caller holds the transition lock.
     fn dispatch_locked(&self, mut diff: Diff) -> Result<Vec<SideEffect>, ApiError> {
+        self.statuses.lock().unwrap().set(ragatta_core::OperationKind::AgentEdit, ragatta_core::OperationStatus::InProgress { progress: 0.0 });
         if let Diff::ImportAsset { asset } = &mut diff {
             hydrate_asset_nodes(asset);
         }
-        Ok(self.bus.dispatch(diff, &self.snapshot())?)
+        let res = self.bus.dispatch(diff, &self.snapshot());
+        let status = match &res {
+            Ok(_) => ragatta_core::OperationStatus::Completed,
+            Err(e) => ragatta_core::OperationStatus::Failed { message: e.to_string() },
+        };
+        self.statuses.lock().unwrap().set(ragatta_core::OperationKind::AgentEdit, status);
+        Ok(res?)
     }
 
     pub fn list_assets(&self) -> ApiResult {

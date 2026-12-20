@@ -1,6 +1,6 @@
 # M-006 motion and retest evidence, 2026-12-19
 
-S-010 awaits a direct Codex MCP connection. S-012 does not depend on RTMW3D matching the Matrix film pose. [T-068](013-pose.md#motion-follow-up-2026-12-19) is closed against its original retargeting and MCP persistence scope. S-012 remains blocked on its own remaining retest and real-agent prerequisites. These results cover scripted regressions using isolated sessions, local assets and software Vulkan on Linux. Neither spike has real-agent acceptance.
+S-010 and S-012 acceptance checks are complete as of 2026-12-19 (see [010](010-mcp-composition-retest.md#vision-capable-real-agent-pov--inline-preview-retest-2026-12-19) and [Post-T-084 closeout recheck](#post-t-084-closeout-recheck-2026-12-19) below). [T-068](013-pose.md#motion-follow-up-2026-12-19) is closed against its original retargeting and MCP persistence scope.
 
 ## Reproduction
 
@@ -149,4 +149,16 @@ Request schemas were checked in `crates/ragatta-api/src/rest.rs` and `service/{f
 
 *Warm cut switching and B-015:* one `--rest` process held both libraries. Over three rounds it opened `forest-retest` and activated its cuts five times, loaded `scene-4-agent`, activated AGENT-ASK → AGENT-GUN → FREEZE → AGENT-3SHOT → AGENT-ASK → AGENT-GUN with a photo after each, then loaded `scene-3-red` and switched among its cuts. Every photo, still and mask hash was the same in all 3 rounds, and the dancers, `agent`, `neo` and `gun` stayed visible. A cold process rendering AGENT-GUN and AGENT-3SHOT first produced the **same** pbr and mask hashes (`e7a3bb4f…`/`7df1e606…` and `d5e14fcc…`/`43423b68…`). In AGENT-GUN the agent is visibly posed and aiming, not in bind pose. **B-015 was not reproduced** and stays in backlog with `milestone: null`.
 
-*ragatta-app:* `DISPLAY=:0.0` was set, but this session had no desktop-automation (computer-use) tools, so the operator could not drive the viewport or the cuts panel. **Pending:** the interactive checks that `frame_cut` leaves the live viewport camera alone, that the cuts panel shows the new anchor camera, and that app-side undo/redo works. The API-side equivalents above pass.
+*ragatta-app:* `DISPLAY=:0.0` was set, but this session had no desktop-automation (computer-use) tools, so the operator could not drive the viewport or the cuts panel. **Resolved in closeout:** headless `egui_kittest` tests in `crates/ragatta-app/tests/panels.rs` now verify `frame_cut` anchor camera updates preserve the live viewport camera, `CutsPanel` exposes the updated anchor camera, and `Diff::Batch` bulk cut overrides undo/redo in one step.
+
+## Post-T-084 closeout recheck, 2026-12-19
+
+**Visual comparison (`960×402`, start anchor, `overlay: true`, filtered `overlay_placements`, llvmpipe):**
+- **`BUMP-OTS`** (`sha256: bfc3a4de154d3e20ddd8ae4e6541d6c8291d964793e05ce6b9e182ec6a040dc5`): `bump_a` is clearly visible and unclipped on the left with Neo's over-the-shoulder foreground on the right, matching the film's passer-by staging. **Pass.**
+- **`RED-POV`** (`sha256: 02e4b0f3…`): `red` (woman in red) is centered on the crosshair and clearly distinguishable in the crowd, matching ref shot 10. **Pass.**
+- **`AGENT-3SHOT`** (`sha256: 2997f268…`): `neo` is unclipped (`headClipped: false`) and the agent's gun is aimed at Neo's head height rather than Morpheus' chest, matching ref shot 16. **Pass.**
+- Filtered `overlay_placements` (T-083) kept all three crowd overlays readable.
+
+**`ragatta-app` headless UI checks (`crates/ragatta-app/tests/panels.rs`):**
+- `frame_cut_anchor_update_keeps_viewport_camera_and_undo_redo_works`: passed (live viewport camera preserved on `UpsertCut`, `SwitchCut` loads the framed anchor camera, undo/redo reverts and restores it).
+- `bulk_cut_overrides_undo_and_redo_in_one_step_in_app`: passed (`Diff::Batch` of `SetCutOverride` reverts and reapplies in a single undo/redo step).

@@ -12,7 +12,7 @@ type World = (Shell, LiveScene);
 
 fn harness(dir: &std::path::Path) -> Harness<'static, World> {
     let mut live = LiveScene::new(AppState::default());
-    live.loading = false;
+    live.finish_loading();
     let shell = Shell { sessions: Sessions::new(SessionStore::new(dir)), ..Default::default() };
     let mut h = Harness::builder().with_size(egui::vec2(700.0, 400.0)).build_ui_state(|ui, (shell, live): &mut World| shell.menu_bar(ui, live), (shell, live));
     h.run();
@@ -36,7 +36,7 @@ fn type_name(h: &mut Harness<'_, World>, name: &str) {
 fn click_action(h: &mut Harness<'_, World>, label: &str) {
     h.get_by_label(label).click();
     h.step();
-    h.state_mut().1.loading = false;
+    h.state_mut().1.finish_loading();
     h.run();
 }
 
@@ -102,7 +102,7 @@ mod sync {
 
     fn world(dir: &std::path::Path) -> World {
         let mut live = LiveScene::new(AppState::default());
-        live.loading = false;
+        live.finish_loading();
         (Shell { sessions: Sessions::new(SessionStore::new(dir)), ..Default::default() }, live)
     }
 
@@ -160,7 +160,7 @@ mod sync {
         let (mut shell, mut live) = world(d.path());
         shell.sessions.name = "a".into();
         shell.sessions.create(&mut live).unwrap();
-        live.loading = false;
+        live.finish_loading();
         let scene = serde_json::json!({ "schemaVersion": 1, "id": "other", "name": "other" });
         std::fs::write(d.path().join("other.scene"), scene.to_string()).unwrap();
         shell.path = d.path().join("other.scene").display().to_string();
@@ -172,7 +172,7 @@ mod sync {
         h.get_by_label("Open").click();
         h.step();
         let (shell, live) = h.state_mut();
-        live.loading = false;
+        live.finish_loading();
         assert_eq!(live.state.active_scene().unwrap().id, "other");
         assert_eq!(shell.sessions.current(), None);
         let t0 = Instant::now();

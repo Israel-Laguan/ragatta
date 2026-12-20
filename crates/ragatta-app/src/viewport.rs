@@ -3,7 +3,7 @@
 
 use bevy::prelude::*;
 use ragatta_bus::DiffBus;
-use ragatta_core::{AppState, Diff};
+use ragatta_core::{AppState, Diff, OperationKind, OperationStatus, OperationStatusMap};
 use ragatta_runtime::live::{Resident, apply_ready_gltfs, face_sprites, project};
 use std::path::Path;
 
@@ -24,8 +24,8 @@ pub struct LiveScene {
     pending: bool,
     /// The last projection error, shown in the UI; cleared by the next successful projection.
     pub error: Option<String>,
-    /// A scene load (startup or Open) whose projection has not finished: the UI shows the loader and blocks edits.
-    pub loading: bool,
+    /// Operation statuses keyed by `OperationKind` (replaces `loading` bool).
+    pub statuses: OperationStatusMap,
     /// Counts successful scene loads: a reload of the same scene id is still a different scene instance.
     pub loads: u64,
     settle: u32,
@@ -44,13 +44,41 @@ impl LiveScene {
             dirty: true,
             pending: false,
             error: None,
-            loading: true,
+            statuses: {
+                let mut m = OperationStatusMap::new();
+                m.set(OperationKind::SceneLoad, OperationStatus::Pending);
+                m
+            },
             loads: 0,
             settle: SETTLE_FRAMES,
             pending_since: None,
             timed_out: false,
             resident: Resident::default(),
         }
+    }
+
+    pub fn is_loading(&self) -> bool {
+        self.statuses.is_active(OperationKind::SceneLoad)
+    }
+
+    pub fn can_edit(&self) -> bool {
+        ragatta_core::can_edit(&self.state, &self.statuses).is_ok()
+    }
+
+    pub fn can_capture(&self) -> bool {
+        ragatta_core::can_capture(&self.state, &self.statuses).is_ok()
+    }
+
+    pub fn can_reload_session(&self) -> bool {
+        ragatta_core::can_reload_session(&self.state, &self.statuses).is_ok()
+    }
+
+    pub fn set_status(&mut self, kind: OperationKind, status: OperationStatus) {
+        self.statuses.set(kind, status);
+    }
+
+    pub fn finish_loading(&mut self) {
+        self.statuses.set(OperationKind::SceneLoad, OperationStatus::Completed);
     }
 
     /// Applies `diff` through the bus. Camera navigation since the last edit is committed first as one `SetActiveCamera`,
@@ -67,7 +95,9 @@ impl LiveScene {
         };
         // shortcut: every edit re-projects the whole scene (residency keeps glTFs loaded); diff by SideEffect if edits feel slow.
         (self.state, self.dirty) = (self.bus.state(), true);
-        self.loading |= load && result.is_ok();
+        if load && result.is_ok() {
+            self.statuses.set(OperationKind::SceneLoad, OperationStatus::InProgress { progress: 0.0 });
+        }
         self.loads += (load && result.is_ok()) as u64;
         result.map(|_| ()).map_err(|e| e.to_string())
     }
@@ -134,7 +164,18 @@ pub fn sync(world: &mut World) {
         } else {
             live.settle = live.settle.saturating_sub(1);
         }
-        live.loading &= waiting || live.settle > 0;
+        if live.is_loading() {
+            if waiting || live.settle > 0 {
+                let progress = if waiting { 0.0 } else { 1.0 - (live.settle as f32 / SETTLE_FRAMES as f32) };
+                live.set_status(OperationKind::SceneLoad, OperationStatus::InProgress { progress });
+            } else if live.timed_out
+                && let Some(msg) = &live.error
+            {
+                live.set_status(OperationKind::SceneLoad, OperationStatus::Failed { message: msg.clone() });
+            } else {
+                live.finish_loading();
+            }
+        }
     });
 }
 
@@ -171,14 +212,14 @@ mod tests {
     #[test]
     fn only_scene_loads_raise_the_loader() {
         let mut live = loaded();
-        assert!(live.loading, "a load shows the loader until sync finishes it");
-        live.loading = false; // as sync does once the projection is done
+        assert!(live.is_loading(), "a load shows the loader until sync finishes it");
+        live.finish_loading(); // as sync does once the projection is done
         live.dispatch(Diff::SetRenderPass { pass: RenderPassMode::Depth }).unwrap();
-        assert!(!live.loading, "ordinary edits re-project without the loader");
+        assert!(!live.is_loading(), "ordinary edits re-project without the loader");
         let mut bad = load_scene_file(Path::new(EXAMPLE)).unwrap();
         bad.cuts[0].start.camera.focal_length_mm = -1.0;
         assert!(live.dispatch(Diff::LoadScene { scene: bad }).is_err());
-        assert!(!live.loading, "a rejected load does not block the UI");
+        assert!(!live.is_loading(), "a rejected load does not block the UI");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Spike 010: Real-Agent MCP Composition Retest
 
-Status: real-agent acceptance run complete 2026-12-19; follow-ups T-081, T-082 | Tracker: S-010 | Milestone: M-006
+Status: real-agent acceptance passed 2026-12-19 (Claude Code vision+POV retest + retest-2 persistence); follow-ups T-081, T-082 | Tracker: S-010 | Milestone: M-006
 
 ## Gate
 
@@ -85,3 +85,22 @@ For `renders/dancing-forest/library.json` (untracked):
 **`frame_report` / `overlay`.** `bounds`, `visibleFraction` and silhouette height were enough to catch a foot clipped at the bottom of cut-2 and lowered hands at the end of cut-3. The agent fixed both. Head-specific fields were `missingBone` on these rigs. `overlay: true` was readable for this 2–12 placement scene. Its boxes matched the frame-report bounds the operator checked.
 
 **Status.** The real-agent run completed, but S-010 acceptance is partial. The estimated male-eye viewpoint does not pass the evaluated POV check, and the run does not establish that the agent inspected the inline image previews. Keep S-010 blocked until those two checks pass with mapped eye/head landmarks and a client that can verify preview use. The remaining run checks and operator verifications are recorded above; limitations are filed as T-081 and T-082. B-015 was not reproduced (see [012](012-motion-retests.md#retest-2-operator-qa-2026-12-19)).
+
+## Vision-capable real-agent POV & inline preview retest, 2026-12-19
+
+**Client & transport.** `Claude Code 2.1.332` (`claude-sonnet-5-5`), stdio MCP (`ragatta-api --mcp-stdio --software`, llvmpipe), built-in tools disabled (`--tools ""`, `--allowedTools "mcp__ragatta__*"`), isolated fixture under `/tmp/ragatta-m006-closeout/s010/` with T-082 `boneMap` entries (`head`, `eye.L`, `eye.R`, `hand.L`, `hand.R` on `DANCER`; `head`, `hand.L`, `hand.R` on `DANCER_FEMALE`).
+
+**Run.** 35 Ragatta MCP calls, creating and saving session `forest-pov-retest` with `cut1`, `cut2`, and `cut3` sharing the same two dancer placements (`male` and `female`).
+
+**Evaluated POV check (`cut3`).**
+- `frame_cut` with `pov_placement_id: "male"` returned `eyeSource: "eyes"`.
+- Saved `cut3` start `camera.pos`: `[-0.7325065, 1.5558369, 0.023037102]`.
+- Independent `frame_report` evaluated `(eye.L + eye.R) / 2` midpoint: `[-0.73255, 1.55585, 0.02305]`.
+- Euclidean distance: **`0.000047 m` (`0.0047 cm`)** (well within the `1 cm` requirement).
+
+**Inline preview inspection & visual correction.**
+- `cut1_a.png` → `cut1_b.png`: Agent observed a large grey cube (`GROUND` at default 1 m) between the dancers, scaled `ground` to `[60, 0.1, 60]`, and re-rendered to verify it was gone.
+- `cut3_a.png` → `cut3_d.png`: Agent observed the female dancer's arms hanging and hands cropped in the initial POV render, authored a `hands_up` pose on `upperarm_l_06` / `upperarm_r_027`, fixed asymmetric arm rotation, and adjusted her position to `x=1.6` so both raised hands are clearly visible above her head.
+- All 8 captured `768×432` PNGs (`cut1_a/b/c`, `cut2_a`, `cut3_a/b/c/d`) matched their server-reported SHA-256 digests (`c4155df8…`, `7ff0a0f7…`, `b7707874…`, `637f2455…`, `7c687fb0…`, `5f0f73f4…`, `f4fda9f9…`).
+
+**Status.** Passed. Combined with the preserved retest-2 save/reopen, strict-open, stale-revision 409, portable export, and capture-hash evidence above, S-010 is complete.

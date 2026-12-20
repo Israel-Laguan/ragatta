@@ -86,7 +86,7 @@ impl TabViewer for Viewer<'_> {
                     let painter = ui.painter();
                     let dim = if self.hud.blur { 110.0 } else { 200.0 };
                     painter.rect_filled(rect, 0.0, egui::Color32::from_black_alpha((self.overlay * dim) as u8));
-                    if self.live.loading {
+                    if self.live.is_loading() {
                         egui::Spinner::new()
                             .size(36.0)
                             .paint_at(ui, egui::Rect::from_center_size(rect.center() - egui::vec2(0.0, 14.0), egui::vec2(36.0, 36.0)));
