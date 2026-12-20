@@ -163,7 +163,23 @@ pub(super) fn spawn(
             canonical_pose,
             canonical_root_delta,
         },
-        Placed { landmarks: observed_landmarks().map(|b| (b, a.bone_map.get(b).map_or(b, |t| t.node()).to_string())).collect(), ..placed },
+        Placed {
+            landmarks: observed_landmarks()
+                .map(|name| {
+                    let node = a
+                        .bone_map
+                        .get(name)
+                        .map(|target| target.node())
+                        .or_else(|| {
+                            ragatta_core::CanonicalBone::from_str_any(name)
+                                .and_then(|bone| a.rig_profile.as_ref()?.bones.get(&bone).map(|profile| profile.node_name.as_str()))
+                        })
+                        .unwrap_or(name);
+                    (name, node.to_string())
+                })
+                .collect(),
+            ..placed
+        },
         Projected,
     ));
     Ok(())

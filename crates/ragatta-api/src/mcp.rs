@@ -107,6 +107,20 @@ pub struct FacePlacementTool {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct RebakeCharacterTool {
+    pub id: String,
+    #[serde(flatten)]
+    pub req: RebakeCharacterReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SetPlacementAssetTool {
+    pub id: String,
+    #[serde(flatten)]
+    pub req: SetPlacementAssetReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct UpsertCanonicalPoseTool {
     pub id: String,
     #[serde(flatten)]
@@ -417,6 +431,16 @@ impl RagattaMcp {
     #[tool(description = "Import a glTF animation into a reusable canonical clip in the active scene (T-092). Undoable.")]
     async fn import_canonical_clip(&self, Parameters(r): Parameters<ImportCanonicalClipReq>) -> Result<CallToolResult, ErrorData> {
         self.blocking(move |s| s.import_canonical_clip(r)).await
+    }
+
+    #[tool(description = "Rebake a profiled character and its skinned garments to new height/arms/legs proportions (T-093).")]
+    async fn rebake_character(&self, Parameters(r): Parameters<RebakeCharacterTool>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.rebake_character(r.id, r.req)).await
+    }
+
+    #[tool(description = "Switch a placement to another library asset (e.g. a rebaked character) (T-093). Undoable.")]
+    async fn set_placement_asset(&self, Parameters(r): Parameters<SetPlacementAssetTool>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.set_placement_asset(r.id, r.req))
     }
 
     #[tool(

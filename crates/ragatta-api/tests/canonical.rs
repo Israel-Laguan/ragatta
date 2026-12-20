@@ -112,3 +112,26 @@ fn canonical_service_fk_check_and_session_roundtrip() {
     let s1 = state_at(&state, &cut_id, 1).unwrap();
     assert!(s1.active_scene().unwrap().placements[&pid].anim_time_sec.unwrap() > 0.0);
 }
+
+#[test]
+fn rebake_and_set_placement_asset_roundtrip() {
+    let (dir, svc) = setup_service();
+    let cesium_id = svc.bus.state().library.values().find(|a| a.source_uri.contains("CesiumMan")).unwrap().id.clone();
+    svc.generate_rig_profile(cesium_id.clone()).unwrap();
+
+    let r1 = svc.rebake_character(cesium_id.clone(), ragatta_api::service::RebakeCharacterReq { height: Some(1.1), arms: Some(0.9), legs: Some(1.2) }).unwrap();
+    assert_eq!(r1["cacheHit"], json!(false));
+    let rebake_id = r1["asset"]["id"].as_str().unwrap().to_string();
+
+    let r2 = svc.rebake_character(cesium_id.clone(), ragatta_api::service::RebakeCharacterReq { height: Some(1.1), arms: Some(0.9), legs: Some(1.2) }).unwrap();
+    assert_eq!(r2["cacheHit"], json!(true));
+
+    let pid = svc.bus.state().active_scene().unwrap().placements.keys().next().unwrap().clone();
+    let orig_asset = svc.bus.state().active_scene().unwrap().placements[&pid].asset_id.clone();
+    svc.set_placement_asset(pid.clone(), ragatta_api::service::SetPlacementAssetReq { asset_id: rebake_id.clone() }).unwrap();
+    assert_eq!(svc.bus.state().active_scene().unwrap().placements[&pid].asset_id, rebake_id);
+    svc.undo().unwrap();
+    assert_eq!(svc.bus.state().active_scene().unwrap().placements[&pid].asset_id, orig_asset);
+
+    assert_eq!(ragatta_capture::rebake::load_generated_library(&dir.path().join("blobs")).unwrap().len(), 1);
+}

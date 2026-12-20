@@ -122,6 +122,16 @@ pub fn router(svc: Arc<Service>) -> Router {
             post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| blocking(s, move |s| s.import_canonical_clip(r)).await) }),
         )
         .route(
+            "/api/v1/assets/{id}/rebake",
+            post(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move {
+                with_body!(b, |r| blocking(s, move |s| s.rebake_character(id, r)).await)
+            }),
+        )
+        .route(
+            "/api/v1/placements/{id}/asset",
+            put(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.set_placement_asset(id, r))) }),
+        )
+        .route(
             "/api/v1/assets/{id}/assembly",
             put(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r: Value| reply(s.upsert_assembly(id, r))) }),
         )

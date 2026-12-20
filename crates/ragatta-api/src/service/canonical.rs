@@ -2,6 +2,7 @@
 
 use super::{ApiError, ApiResult, Service};
 use ragatta_capture::canonical::{check_canonical_fk, extract_skeleton, generate_rig_profile, import_canonical_clip};
+use ragatta_capture::rebake::{Proportions, rebake_character};
 use ragatta_core::canonical::{CanonicalPose, FkCheckReport};
 use ragatta_core::{Diff, ReconcileError};
 use schemars::JsonSchema;
@@ -41,6 +42,18 @@ pub struct ImportCanonicalClipReq {
 
 fn yes() -> bool {
     true
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct RebakeCharacterReq {
+    pub height: Option<f32>,
+    pub arms: Option<f32>,
+    pub legs: Option<f32>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SetPlacementAssetReq {
+    pub asset_id: String,
 }
 
 impl Service {
@@ -153,5 +166,32 @@ impl Service {
             .map_err(ApiError::bad)?;
         self.dispatch(Diff::UpsertCanonicalClip { clip: clip.clone() })?;
         Ok(json!({ "clip": clip }))
+    }
+
+    pub fn rebake_character(&self, asset_id: String, r: RebakeCharacterReq) -> ApiResult {
+        let state = self.bus.state();
+        let asset = state
+            .library
+            .get(&asset_id)
+            .ok_or_else(|| ApiError::from(ragatta_bus::DispatchError::Rejected(ReconcileError::UnknownAsset(asset_id.clone()))))?
+            .clone();
+        let asm_ovr = state.active_scene().and_then(|s| s.assembly_overrides.get(&asset_id)).cloned();
+        let proportions = Proportions { height: r.height.unwrap_or(1.0), arms: r.arms.unwrap_or(1.0), legs: r.legs.unwrap_or(1.0) };
+        let res = rebake_character(&self.blobs, self.blobs.root(), &asset, proportions, asm_ovr.as_ref()).map_err(|error| match error {
+            ragatta_capture::rebake::RebakeError::Invalid(message) => ApiError::bad(message),
+            ragatta_capture::rebake::RebakeError::Storage(message) => ApiError::new(500, "rebakeStorage", message),
+        })?;
+        self.dispatch(Diff::ImportAsset { asset: res.asset.clone() })?;
+        Ok(json!({
+            "asset": res.asset,
+            "ibmMaxResidual": res.ibm_max_residual,
+            "cacheHit": res.cache_hit,
+        }))
+    }
+
+    pub fn set_placement_asset(&self, placement_id: String, r: SetPlacementAssetReq) -> ApiResult {
+        let scene_id = self.bus.state().active_scene_id.clone().ok_or_else(|| ApiError::new(409, "noActiveScene", "load a scene first"))?;
+        self.dispatch(Diff::SetPlacementAsset { scene_id, placement_id: placement_id.clone(), asset_id: r.asset_id.clone() })?;
+        Ok(json!({ "placementId": placement_id, "assetId": r.asset_id }))
     }
 }

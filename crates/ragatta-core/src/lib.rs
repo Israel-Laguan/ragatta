@@ -28,7 +28,7 @@ pub use model::*;
 pub use particles::Particle;
 pub use policy::{PressureLevel, ResourceBlockReason, ResourcePolicy, ResourceSnapshot};
 pub use pose::PoseVariation;
-pub use rig::{AimAt, LookAt, RigTarget, Socket};
+pub use rig::{AimAt, ContactConstraint, ContactLimb, LookAt, RigTarget, Socket, SocketOffsetMode, solve_two_bone_ik};
 pub use sequence::{state_at, state_at_anchor};
 pub use status::{OperationKind, OperationStatus, OperationStatusMap, can_capture, can_edit, can_load_scene, can_reload_session, can_start};
 

@@ -78,7 +78,7 @@ mod sheet;
 pub use actions::UpsertActionReq;
 pub use assembly::{SetAssemblyChoiceReq, SetLicenseAllowlistReq};
 pub use authoring::*;
-pub use canonical::{CheckCanonicalFkReq, ImportCanonicalClipReq, UpsertCanonicalPoseReq};
+pub use canonical::{CheckCanonicalFkReq, ImportCanonicalClipReq, RebakeCharacterReq, SetPlacementAssetReq, UpsertCanonicalPoseReq};
 pub use capture::CaptureStillReq;
 pub(crate) use capture::Shot;
 pub use cuts::{BulkCutOverrideReq, OverrideField, SetCutOverrideReq};
@@ -272,6 +272,7 @@ fn placement_patch_diffs(state: &AppState, scene_id: &str, id: &str, r: UpdatePl
             sockets: r.sockets.unwrap_or_else(|| placement.sockets.clone()),
             look_at: r.look_at.unwrap_or_else(|| placement.look_at.clone()),
             aim_at: r.aim_at.unwrap_or_else(|| placement.aim_at.clone()),
+            contacts: placement.contacts.clone(),
         });
     }
     for (slot, value) in r.material_overrides {
@@ -731,6 +732,7 @@ impl Service {
             sockets: vec![],
             look_at: None,
             aim_at: None,
+            contacts: vec![],
         };
         let effects = self.dispatch_with(|state| {
             let scene_id = state.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;

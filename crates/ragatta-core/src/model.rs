@@ -323,6 +323,9 @@ pub struct Placement {
     /// One limb bone aimed at a target after the pose (T-062).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aim_at: Option<crate::rig::AimAt>,
+    /// Persistent hand/foot contact constraints solved via grounding + 2-bone IK (F-036).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contacts: Vec<crate::rig::ContactConstraint>,
 }
 
 /// A named transform that holds placements (one level deep: groups do not nest).
@@ -416,6 +419,9 @@ pub struct PlacementOverride {
     /// aimAt at this anchor; `null` removes the base aimAt here, omitted falls back to it.
     #[serde(default, deserialize_with = "crate::rig::present", skip_serializing_if = "Option::is_none")]
     pub aim_at: Option<Option<crate::rig::AimAt>>,
+    /// Contacts at this anchor; `[]` removes the base contacts here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contacts: Option<Vec<crate::rig::ContactConstraint>>,
     /// Morph target weights at this anchor; omitted falls back to the base placement, `{}` clears them here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub morph_weights: Option<BTreeMap<String, f32>>,

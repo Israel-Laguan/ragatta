@@ -203,6 +203,7 @@ impl Service {
                 sockets: r.sockets.or(old.sockets.filter(|_| keep(OverrideField::Sockets))),
                 look_at: r.look_at.or(old.look_at.filter(|_| keep(OverrideField::LookAt))),
                 aim_at: r.aim_at.or(old.aim_at.filter(|_| keep(OverrideField::AimAt))),
+                contacts: old.contacts,
                 morph_weights: r.morph_weights.or(old.morph_weights.filter(|_| keep(OverrideField::MorphWeights))),
             };
             // Validate the merged result, so an unset selection or an unset frozen pose is judged by what remains.

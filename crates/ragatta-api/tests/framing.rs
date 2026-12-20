@@ -62,6 +62,8 @@ impl Capturer for Fake {
                 }
                 PlacementObservation {
                     id: p.id,
+                    world_position: None,
+                    contacts: None,
                     visible_px: area,
                     silhouette_px: area,
                     bounds,
