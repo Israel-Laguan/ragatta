@@ -12,6 +12,8 @@ pub mod inspector_multi;
 pub mod outliner;
 pub mod photo;
 pub mod prefs;
+mod pressure;
+pub mod recovery;
 pub mod scene;
 pub mod sessions;
 pub mod shell;

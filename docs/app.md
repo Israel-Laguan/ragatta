@@ -27,7 +27,17 @@ The Photo tab tracks capture progress even while hidden. You can continue editin
 | **Cuts** | Switch the view to a cut's start/end, add/duplicate/remove/edit cuts (**Duplicate cut** copies anchors, beats and clip samples and orders the copy last), save the current camera into an anchor, a frame timeline of the cut's beats and a JSON beat editor (any beat kind). |
 | **Photo** | Focal length (presets 24-135 mm) and roll, render pass, output size and folder; **Capture photo** (current view), **Export sequence** (every frame of a cut), **Contact sheet** (start and end of every cut + `contact-sheet.png/.html`). Captures run on the headless capture engine in the background with a progress bar; file names match the CLI. |
 
-Menu bar: **File > Sessions**, scene path, **Open**, **Save** (writes the manifest), **Undo**, **Redo**.
+The menu bar includes **File > Sessions**, **Recovery**, the scene path, **Open**, **Save**, **Undo** and **Redo**.
+
+## Pressure and recovery
+
+The viewport shows **Normal**, **Soft**, **Hard** or **Emergency** pressure. Hover over a disabled import, placement edit, clone or scene load to see the reason. Even under Emergency pressure you can still delete objects, undo and save.
+
+If the interface stalls for more than 2.5 seconds (10 seconds during capture or pipeline warm-up), the watchdog tries to save the last settled state to `.ragatta/checkpoint.json`. When the interface responds again, a dismissible notice reports whether the write succeeded. You can also use **Recovery** after restarting the app.
+
+- **Soft restart** rebuilds the viewport from the current state. It keeps drafts, history and the current session.
+- **Reload session** reads the attached session from disk without first saving pending edits. Undo brings back the previous state and detaches the session.
+- **Restore checkpoint** restores the saved application state in one undo step. It leaves session files untouched until a normal save or autosave. **Matching scene IDs keep autosave attached, even if the checkpoint came from a different session name.** A different ID detaches the session and clears the scene path.
 
 ## Sessions
 

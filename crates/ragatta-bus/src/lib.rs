@@ -36,7 +36,7 @@ pub enum BusEvent {
 #[derive(Debug, Clone, thiserror::Error, Serialize, PartialEq)]
 #[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
 pub enum DispatchError {
-    #[error("blocked by resource policy: {0:?}")]
+    #[error("blocked by resource policy: {0}")]
     Blocked(ResourceBlockReason),
     #[error(transparent)]
     Rejected(ReconcileError),

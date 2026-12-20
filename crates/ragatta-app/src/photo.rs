@@ -319,14 +319,20 @@ mod tests {
         let cuts = state.active_scene().unwrap().cuts.clone();
         let mut panel = PhotoPanel::default();
         let mut live = LiveScene::new(state.clone());
+        live.finish_loading();
         panel.submit(24, out.sheet(&state, &cuts), &mut live);
+        // Poll more slowly than the ordinary test timeout to exercise the capture grace period.
+        let mut recovery = crate::recovery::Recovery::spawn(d.path().join("checkpoint.json"), std::time::Duration::from_millis(20));
+        recovery.beat(&live);
         assert!(live.statuses.is_active(OperationKind::Capture));
         let start = std::time::Instant::now();
         while panel.running.is_some() {
             assert!(start.elapsed().as_secs() < 120, "capture job did not finish");
             std::thread::sleep(std::time::Duration::from_millis(50));
+            recovery.beat(&live);
             panel.poll(&mut live);
         }
+        assert!(!recovery.stalled());
         if panel.status.contains("render engine unavailable") {
             return eprintln!("SKIP: {}", panel.status);
         }

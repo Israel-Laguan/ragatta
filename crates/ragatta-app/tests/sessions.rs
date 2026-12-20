@@ -45,6 +45,23 @@ fn scene_id(h: &Harness<'_, World>) -> Option<String> {
 }
 
 #[test]
+fn recovery_menu_remains_available_under_pressure() {
+    use egui_kittest::kittest::NodeT;
+    let d = tempfile::tempdir().unwrap();
+    let mut h = harness(d.path());
+    h.state_mut().1.resources.pressure_level = ragatta_core::PressureLevel::Emergency;
+    h.run();
+    assert!(h.get_by_label("Open").accesskit_node().is_disabled());
+    h.get_by_label("Recovery").click();
+    h.run();
+    assert!(h.get_by_label("Reload session").accesskit_node().is_disabled());
+    h.get_by_label("Restore checkpoint");
+    h.get_by_label("Soft restart").click();
+    h.step();
+    assert!(h.state().1.is_loading());
+}
+
+#[test]
 fn new_save_duplicate_and_open_through_the_menu() {
     let d = tempfile::tempdir().unwrap();
     let mut h = harness(d.path());
@@ -111,6 +128,39 @@ mod sync {
             serde_json::from_value(serde_json::json!({ "id": "L", "kind": "point", "colorHex": "#ffffff", "intensity": intensity, "pos": [0, 1, 0] })).unwrap();
         let scene_id = live.state.active_scene().unwrap().id.clone();
         live.dispatch(Diff::UpsertLight { scene_id, light }).unwrap();
+    }
+
+    #[test]
+    fn manual_reload_reads_disk_before_autosave_and_undo_detaches() {
+        let d = tempfile::tempdir().unwrap();
+        let (mut shell, mut live) = world(d.path());
+        let sessions = &mut shell.sessions;
+        sessions.name = "a".into();
+        sessions.create(&mut live).unwrap();
+        live.finish_loading();
+        edit_light(&mut live, 2.);
+        let edited = live.state.clone();
+        let mut rx = live.subscribe();
+        live.resources.pressure_level = ragatta_core::PressureLevel::Emergency;
+        assert!(sessions.reload(&mut live).is_err());
+        live.resources = Default::default();
+        let path = d.path().join("a.json");
+        let original = std::fs::read(&path).unwrap();
+        std::fs::write(&path, "{").unwrap();
+        assert!(sessions.reload(&mut live).is_err());
+        assert_eq!(live.state, edited);
+        assert_eq!(sessions.current(), Some("a"));
+        std::fs::write(&path, original).unwrap();
+        sessions.reload(&mut live).unwrap();
+        assert!(live.state.active_scene().unwrap().lights.is_empty());
+        assert!(matches!(rx.try_recv(), Ok(BusEvent::Applied { op, .. }) if op == "loadScene"));
+        assert!(matches!(rx.try_recv(), Ok(BusEvent::SessionReloaded { .. })));
+        assert!(rx.try_recv().is_err());
+        live.dispatch(Diff::Undo).unwrap();
+        assert_eq!(live.state, edited);
+        assert!(sessions.flush(&live).is_none());
+        assert!(sessions.current().is_none());
+        assert!(sessions.store.load("a").unwrap().lights.is_empty());
     }
 
     #[test]

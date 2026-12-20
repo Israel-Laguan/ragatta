@@ -18,6 +18,7 @@ const READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 #[derive(Resource)]
 pub struct LiveScene {
     pub state: AppState,
+    pub resources: ragatta_core::ResourceSnapshot,
     pub(crate) events: crate::events::Events,
     committed_camera: ragatta_core::CameraDef,
     /// glTF placements spawned but not yet posed/materialised.
@@ -43,6 +44,7 @@ impl LiveScene {
             events: crate::events::Events::new(bus.subscribe()),
             committed_camera: state.active_camera.clone(),
             bus,
+            resources: default(),
             state,
             pending: false,
             error: None,
@@ -57,6 +59,20 @@ impl LiveScene {
             timed_out: false,
             resident: Resident::default(),
         }
+    }
+
+    pub(crate) fn settling(&self) -> bool {
+        self.pending || self.settle > 0
+    }
+
+    pub(crate) fn restart_projection(&mut self) {
+        self.events.effects = vec![ragatta_core::SideEffect::RebuildProjection];
+        self.events.rebuild_on_edit = false;
+        self.pending = false;
+        self.pending_since = None;
+        self.timed_out = false;
+        self.settle = SETTLE_FRAMES;
+        self.set_status(OperationKind::SceneLoad, OperationStatus::Pending);
     }
 
     pub fn is_loading(&self) -> bool {
@@ -80,6 +96,7 @@ impl LiveScene {
     }
 
     pub fn finish_loading(&mut self) {
+        self.settle = 0;
         self.statuses.set(OperationKind::SceneLoad, OperationStatus::Completed);
     }
 
@@ -88,7 +105,7 @@ impl LiveScene {
     pub fn dispatch(&mut self, diff: Diff) -> Result<(), String> {
         let snapshot = ragatta_sysmon::sample();
         let undo_redo = matches!(diff, Diff::Undo | Diff::Redo);
-        let load = matches!(diff, Diff::LoadScene { .. });
+        let load = matches!(diff, Diff::LoadScene { .. } | Diff::RestoreCheckpoint { .. });
         let camera = self.state.active_camera.clone();
         if !undo_redo && camera != self.committed_camera {
             self.bus.dispatch(Diff::SetActiveCamera { camera: camera.clone() }, &snapshot).map_err(|e| e.to_string())?;
@@ -156,10 +173,14 @@ pub fn sync(world: &mut World) {
             match apply_ready_gltfs(world) {
                 Ok(done) => live.pending = !done,
                 // The failed placement stops being pending; keep polling so the others still finish.
-                Err(e) => live.error = Some(e.to_string()),
+                Err(e) => {
+                    live.events.rebuild_on_edit = true;
+                    live.error = Some(e.to_string());
+                }
             }
             if live.pending && !live.timed_out && live.pending_since.is_some_and(|t| t.elapsed() > READY_TIMEOUT) {
                 live.timed_out = true;
+                live.events.rebuild_on_edit = true;
                 // An asset error already reported for this projection is the more useful message.
                 live.error.get_or_insert_with(|| format!("some glTF placements were not ready after {} s (missing sourceNode?)", READY_TIMEOUT.as_secs()));
             }
@@ -213,7 +234,16 @@ mod tests {
         world.insert_resource(live);
         sync(&mut world);
         let root = |world: &mut World| world.query_filtered::<Entity, With<Placed>>().single(world).unwrap();
+        let original = root(&mut world);
+        let mut live = world.resource_mut::<LiveScene>();
+        let state = live.state.clone();
+        let mut rx = live.subscribe();
+        live.restart_projection();
+        sync(&mut world);
         let first = root(&mut world);
+        assert_ne!(first, original);
+        assert_eq!(world.resource::<LiveScene>().state, state);
+        assert!(rx.try_recv().is_err());
         let mut live = world.resource_mut::<LiveScene>();
         live.dispatch(Diff::SetRenderPass { pass: RenderPassMode::Depth }).unwrap();
         assert!(live.dispatch(Diff::Batch { diffs: vec![] }).is_err());

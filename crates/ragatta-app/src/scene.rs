@@ -53,6 +53,7 @@ pub struct ScenePanel {
     origin: Option<Draft>,
     pub(crate) multi: MultiEdit,
     pub(crate) add_asset: String,
+    pub(crate) clone_gate: Option<(ragatta_core::ResourceSnapshot, Result<(), String>)>,
     pub(crate) status: String,
     /// The "delete group: with contents or ungroup?" question is open.
     pub(crate) confirm_delete: Option<Vec<Sel>>,
@@ -75,6 +76,7 @@ impl ScenePanel {
     }
 
     pub fn deselect(&mut self) {
+        self.clone_gate = None;
         (self.selection, self.anchor, self.draft, self.confirm_delete) = (vec![], None, None, None);
         self.stale = false;
         self.multi_origin.clear();
@@ -97,6 +99,7 @@ impl ScenePanel {
         self.focus_inspector |= !selection.is_empty();
         // A selection set by an action (clone, ungroup, ...) restarts Shift ranges from its last row.
         self.anchor = selection.last().cloned();
+        self.clone_gate = None;
         self.selection = selection;
         self.multi_origin = self.selected_placements(live);
     }
@@ -126,6 +129,7 @@ impl ScenePanel {
             return;
         }
         self.revision = revision;
+        self.clone_gate = None;
         // A different scene was opened: ids may repeat there, but the draft and pending edits are the old scene's.
         if self.loads != live.loads || self.scene_id != live.state.active_scene_id {
             self.deselect();
@@ -238,16 +242,15 @@ impl ScenePanel {
                     Sel::Light(id) => format!("Light {id}"),
                     Sel::Group(id) => format!("Group {id}"),
                 });
-                if ui.add_enabled(modified && exists, egui::Button::new(if self.stale { "Reapply" } else { "Apply" })).clicked() {
-                    let diff = match self.draft.as_ref() {
-                        Some(Draft::Placement(p)) => Diff::UpsertPlacement { scene_id: sid.clone(), placement: p.clone() },
-                        Some(Draft::Light(l)) => Diff::UpsertLight { scene_id: sid.clone(), light: l.clone() },
-                        Some(Draft::Group(g)) => Diff::UpsertGroup { scene_id: sid.clone(), group: g.clone() },
-                        None => return,
-                    };
-                    if self.run(live, "Applied", diff) {
-                        self.origin = self.draft.clone(); // the scene now matches the draft: it is clean again
-                    }
+                let diff = match self.draft.as_ref() {
+                    Some(Draft::Placement(p)) => Diff::UpsertPlacement { scene_id: sid.clone(), placement: p.clone() },
+                    Some(Draft::Light(l)) => Diff::UpsertLight { scene_id: sid.clone(), light: l.clone() },
+                    Some(Draft::Group(g)) => Diff::UpsertGroup { scene_id: sid.clone(), group: g.clone() },
+                    None => return,
+                };
+                let gate = if modified && exists { live.gate(&diff) } else { Err("No applicable changes".into()) };
+                if crate::pressure::button(ui, if self.stale { "Reapply" } else { "Apply" }, gate).clicked() && self.run(live, "Applied", diff) {
+                    self.origin = self.draft.clone();
                 }
                 if ui.add_enabled(modified, egui::Button::new("Revert")).clicked() {
                     if exists {

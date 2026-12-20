@@ -426,16 +426,22 @@ impl Service {
     /// Builds the Diff from the state under the bus lock (see `DiffBus::dispatch_with`).
     pub fn dispatch_with(&self, build: impl FnOnce(&AppState) -> Result<Diff, ReconcileError>) -> Result<Vec<SideEffect>, ApiError> {
         let _transition = self.transition.lock().unwrap();
-        Ok(self.bus.dispatch_with(build, &self.snapshot())?)
+        self.track_edit(|| self.bus.dispatch_with(build, &self.snapshot()))
     }
 
     /// Applies a Diff while the caller holds the transition lock.
     fn dispatch_locked(&self, mut diff: Diff) -> Result<Vec<SideEffect>, ApiError> {
-        self.statuses.lock().unwrap().set(ragatta_core::OperationKind::AgentEdit, ragatta_core::OperationStatus::InProgress { progress: 0.0 });
-        if let Diff::ImportAsset { asset } = &mut diff {
-            hydrate_asset_nodes(asset);
-        }
-        let res = self.bus.dispatch(diff, &self.snapshot());
+        self.track_edit(|| {
+            if let Diff::ImportAsset { asset } = &mut diff {
+                hydrate_asset_nodes(asset);
+            }
+            self.bus.dispatch(diff, &self.snapshot())
+        })
+    }
+
+    fn track_edit(&self, run: impl FnOnce() -> Result<Vec<SideEffect>, DispatchError>) -> Result<Vec<SideEffect>, ApiError> {
+        self.statuses.lock().unwrap().set(OperationKind::AgentEdit, OperationStatus::InProgress { progress: 0.0 });
+        let res = run();
         let status = match &res {
             Ok(_) => ragatta_core::OperationStatus::Completed,
             Err(e) => ragatta_core::OperationStatus::Failed { message: e.to_string() },

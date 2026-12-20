@@ -112,11 +112,12 @@ impl Shell {
                     });
                 });
             });
+            self.recovery_menu(ui, live);
             ui.label("Scene");
             ui.add(egui::TextEdit::singleline(&mut self.path).hint_text("path/to/scene.json").desired_width(360.0));
             // Blocked while a scene loads; unblocked once the projection reports it finished.
             ui.add_enabled_ui(live.can_edit(), |ui| {
-                if ui.button("Open").clicked() {
+                if crate::pressure::button(ui, "Open", live.load_gate()).clicked() {
                     self.open(live);
                 }
                 if ui.button("Save").on_hover_text("Ctrl+S").clicked() {

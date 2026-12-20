@@ -1089,13 +1089,15 @@
       "id": "M-007",
       "type": "milestone",
       "title": "M7: Reactive runtime + recovery: OperationStatus and pure can_*() gates, BusEvent subscribers, per-SideEffect projection, pressure UI, Recovery menu, watchdog",
-      "status": "backlog",
+      "status": "done",
       "milestone": null,
       "notes": [
-        "2026-12-16: Start m7-reactive only after M-006 closes, then m7-recovery."
+        "2026-12-16: Start m7-reactive only after M-006 closes, then m7-recovery.",
+        "2026-12-20: Closed on m7-recovery: F-025 (#28 + #29 + API builder fix), F-026 (#29), F-027, and F-028 are done; T-074 and T-076 retained in backlog outside M-007. Workspace fmt, strict clippy, and tests passed.",
+        "2026-12-20: F-025 through F-028 complete locally on m7-recovery, building on #28 and #29. Formatting, strict workspace Clippy and workspace tests passed. All four llvmpipe fixture PNGs matched main byte for byte. Both cold editor/watcher pairs reproduced the prior mask hash. T-074 and T-076 remain separate backlog tasks."
       ],
       "created": "2026-11-30",
-      "updated": "2026-12-16"
+      "updated": "2026-12-20"
     },
     {
       "id": "F-021",
@@ -1171,7 +1173,9 @@
       "milestone": "M-007",
       "notes": [
         "2026-12-19: Implemented OperationStatusMap (Idle, Pending, InProgress, Completed, Failed) and pure can_* gates in ragatta-core::status; replaced live.loading across ragatta-app and tracked statuses in ragatta-api. Folded into M-006 closeout PR to meet the 25-file minimum.",
-        "2026-12-20: Completed desktop capture and session watcher status wiring on m7-reactive. Tests cover progress, worker disconnect, completion, malformed external JSON and recovery. Existing operation kinds and pure gates retained."
+        "2026-12-20: Completed desktop capture and session watcher status wiring on m7-reactive. Tests cover progress, worker disconnect, completion, malformed external JSON and recovery. Existing operation kinds and pure gates retained.",
+        "2026-12-20: PR #29 merged. On m7-recovery, direct and builder-based API dispatches now share AgentEdit status updates. Regression coverage includes builder and reconcile errors, in-progress tracking and successful recovery.",
+        "2026-12-20: m7-recovery follow-up: Service::dispatch_with now tracks OperationKind::AgentEdit failures and recovery (crates/ragatta-api/tests/service.rs)."
       ],
       "created": "2026-11-30",
       "updated": "2026-12-20"
@@ -1192,21 +1196,27 @@
       "id": "F-027",
       "type": "feature",
       "title": "Pressure UI: HUD banner for PressureLevel, actions that can_accept_diff would block are disabled with the reason as a tooltip",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-007",
-      "notes": [],
+      "notes": [
+        "2026-12-20: m7-recovery adds the 2 Hz pressure HUD and shared policy previews for loading, imports, placement edits and cloning. Headless tests cover RAM, VRAM, aggregate batches, emergency tooltips, Ctrl+D and permitted deletion.",
+        "2026-12-20: Implemented HUD PressureLevel banner, Display formatting for ResourceBlockReason, and shared pure can_*/ResourcePolicy preflight gates with disabled-button tooltips across Library, Outliner, Inspector, Sessions, Shell, and Recovery. Verified by crates/ragatta-app/tests/pressure.rs, panels.rs, and sessions.rs."
+      ],
       "created": "2026-11-30",
-      "updated": "2026-11-30"
+      "updated": "2026-12-20"
     },
     {
       "id": "F-028",
       "type": "feature",
       "title": "Recovery menu and watchdog: Soft restart (re-project from state), Reload session (from disk), Restore checkpoint (RestoreCheckpoint Diff); wire ragatta-sysmon Watchdog to an overlay when the UI stalls",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-007",
-      "notes": [],
+      "notes": [
+        "2026-12-20: Owner approved 2.5 s normally and 10 s per capture or warm-up frame, atomic .ragatta/checkpoint.json writes on stall, and retaining autosave on matching scene IDs. Tested restart, unflushed reload, checkpoint validation, undo, detach, autosave and overlay dismissal.",
+        "2026-12-20: Implemented Recovery menu (Soft restart, Reload session, Restore checkpoint with disk validation and matching-scene-ID autosave retention) and ragatta-sysmon Watchdog grace-period supervision (2.5 s normal / 10 s busy) writing atomic .ragatta/checkpoint.json on stall with a dismissible overlay. Verified by recovery.rs, supervision.rs, photo.rs capture-grace test, and crates/ragatta-sysmon/tests/watchdog.rs."
+      ],
       "created": "2026-11-30",
-      "updated": "2026-11-30"
+      "updated": "2026-12-20"
     },
     {
       "id": "S-006",
@@ -1976,13 +1986,14 @@
       "type": "task",
       "title": "P1 App: transform gizmos (translate/rotate/scale) in the viewport; needs owner approval for transform-gizmo-bevy or hand-rolled gizmos (S-008 follow-up)",
       "status": "backlog",
-      "milestone": "M-007",
+      "milestone": null,
       "notes": [
         "Priority 1",
-        "2026-12-19: Moved to M-007 (app UI follow-up; M-006 focuses on AI control)."
+        "2026-12-19: Moved to M-007 (app UI follow-up; M-006 focuses on AI control).",
+        "2026-12-20: Cleared M-007 assignment at M-007 closeout; retained in backlog as optional S-008 UI polish pending dependency approval."
       ],
       "created": "2026-12-19",
-      "updated": "2026-12-19"
+      "updated": "2026-12-20"
     },
     {
       "id": "T-075",
@@ -2002,13 +2013,14 @@
       "type": "task",
       "title": "P2 App: library thumbnails and drag-and-drop import; egui_extras needs owner approval (S-008 follow-up)",
       "status": "backlog",
-      "milestone": "M-007",
+      "milestone": null,
       "notes": [
         "Priority 2",
-        "2026-12-19: Moved to M-007 (app UI follow-up; M-006 focuses on AI control)."
+        "2026-12-19: Moved to M-007 (app UI follow-up; M-006 focuses on AI control).",
+        "2026-12-20: Cleared M-007 assignment at M-007 closeout; retained in backlog as optional S-008 UI polish pending dependency approval."
       ],
       "created": "2026-12-19",
-      "updated": "2026-12-19"
+      "updated": "2026-12-20"
     },
     {
       "id": "T-077",

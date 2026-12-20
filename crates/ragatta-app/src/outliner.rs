@@ -222,20 +222,24 @@ impl ScenePanel {
                     ui.selectable_value(&mut self.add_asset, id.clone(), &a.name);
                 }
             });
-            if ui.add_enabled(live.state.library.contains_key(&self.add_asset), egui::Button::new("Add")).clicked() {
+            if let Some(asset) = live.state.library.get(&self.add_asset) {
                 let id = fresh_id("pl_", |id| scene.placements.contains_key(id));
                 let target = live.state.active_camera.target;
                 // Serde defaults (visible, no overrides) for everything not set here.
                 let mut placement: Placement = serde_json::from_value(serde_json::json!({ "id": id, "assetId": self.add_asset })).expect("minimal placement");
-                placement.name = live.state.library[&self.add_asset].name.clone();
+                placement.name = asset.name.clone();
                 // On the ground under the camera's target, so it lands in view.
                 placement.transform.pos = [target[0], 0.0, target[2]];
-                if self.run(live, "Added", Diff::AddPlacement { scene_id: sid.clone(), placement }) {
+                let diff = Diff::AddPlacement { scene_id: sid, placement };
+                if crate::pressure::button(ui, "Add", live.gate(&diff)).clicked() && self.run(live, "Added", diff) {
                     self.select(live, Sel::Placement(id));
                 }
+            } else {
+                ui.add_enabled(false, egui::Button::new("Add"));
             }
-            let chosen: Vec<&Placement> = placements_of(scene, &self.selection).collect();
-            if !chosen.is_empty() && ui.button("Clone").on_hover_text("Ctrl+D").clicked() {
+            if placements_of(scene, &self.selection).next().is_some()
+                && crate::pressure::button(ui, "Clone", self.clone_preflight(live, scene)).on_hover_text("Ctrl+D").clicked()
+            {
                 self.clone_selected(live);
             }
         });
@@ -245,23 +249,37 @@ impl ScenePanel {
     pub fn clone_selected(&mut self, live: &mut LiveScene) {
         // A scene change (e.g. Undo of an Open) in the same frame as Ctrl+D must not clone through the old scene's selection.
         self.prune_selection(live);
-        let Some(scene) = live.state.active_scene().cloned() else { return };
-        let chosen: Vec<&Placement> = placements_of(&scene, &self.selection).collect();
-        if chosen.is_empty() || !live.can_edit() {
-            return;
+        let Some((taken, diff)) = live.state.active_scene().and_then(|s| self.clones(s)) else { return };
+        if live.gate(&diff).is_ok() && self.run(live, "Cloned", diff) {
+            self.set_selection(live, taken.into_iter().map(Sel::Placement).collect());
         }
+    }
+
+    // Batch estimation reconciles each member. Only repeat it on selection, revision or telemetry changes.
+    fn clone_preflight(&mut self, live: &LiveScene, scene: &SceneDoc) -> Result<(), String> {
+        ragatta_core::can_edit(&live.state, &live.statuses)?;
+        if let Some((snapshot, result)) = &self.clone_gate
+            && snapshot == &live.resources
+        {
+            return result.clone();
+        }
+        let (_, diff) = self.clones(scene).ok_or("No placements selected")?;
+        let result = live.gate(&diff);
+        self.clone_gate = Some((live.resources.clone(), result.clone()));
+        result
+    }
+
+    fn clones(&self, scene: &SceneDoc) -> Option<(Vec<String>, Diff)> {
         // Each clone keeps its group and sits 0.5 m aside; ids are unique across the whole batch.
         let mut taken: Vec<String> = vec![];
         let mut diffs = vec![];
-        for p in chosen {
+        for p in placements_of(scene, &self.selection) {
             let id = fresh_id(&format!("{}_", p.id), |id| scene.placements.contains_key(id) || taken.iter().any(|t| t == id));
             let placement = scene.placement_copy(p, id);
             taken.push(placement.id.clone());
             diffs.push(Diff::AddPlacement { scene_id: scene.id.clone(), placement });
         }
-        if self.run(live, "Cloned", Diff::Batch { diffs }) {
-            self.set_selection(live, taken.into_iter().map(Sel::Placement).collect());
-        }
+        (!taken.is_empty()).then_some((taken, Diff::Batch { diffs }))
     }
 
     /// Ctrl+D clones the selection, unless a text field has the keyboard.
