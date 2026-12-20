@@ -9,8 +9,25 @@ use crate::model::{AssetDef, AssetId, Placement, PlacementId, PlacementOverride,
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// How a socket's `offset_m` is interpreted (T-094).
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum SocketOffsetMode {
+    #[default]
+    Metric,
+    BoneLength,
+    HeadSize,
+}
+
+impl SocketOffsetMode {
+    pub fn is_default(&self) -> bool {
+        *self == Self::Metric
+    }
+}
+
 /// Attach placement `placement_id` to `joint` of the placement holding this socket. `offset_m` is in metres along the joint's
-/// axes (independent of the rig's scale); `rot_deg` is Euler XYZ degrees after the joint's rotation.
+/// axes (independent of the rig's scale) or scaled by canonical bone length / head size; `rot_deg` is Euler XYZ degrees after the joint's rotation.
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -22,6 +39,97 @@ pub struct Socket {
     pub offset_m: Vec3Arr,
     #[serde(default)]
     pub rot_deg: Vec3Arr,
+    #[serde(default, skip_serializing_if = "SocketOffsetMode::is_default")]
+    pub offset_mode: SocketOffsetMode,
+}
+
+/// Limb for analytic 2-bone IK and grounding (F-036).
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+pub enum ContactLimb {
+    LeftHand,
+    RightHand,
+    LeftFoot,
+    RightFoot,
+}
+
+impl ContactLimb {
+    /// `(upper_bone, mid_bone, end_bone)` canonical crosswalk names.
+    pub fn chain_bones(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Self::LeftHand => ("upper_arm.L", "forearm.L", "hand.L"),
+            Self::RightHand => ("upper_arm.R", "forearm.R", "hand.R"),
+            Self::LeftFoot => ("thigh.L", "shin.L", "foot.L"),
+            Self::RightFoot => ("thigh.R", "shin.R", "foot.R"),
+        }
+    }
+
+    pub fn is_foot(self) -> bool {
+        matches!(self, Self::LeftFoot | Self::RightFoot)
+    }
+}
+
+/// Persistent hand/foot contact constraint solved via grounding + analytic 2-bone IK (F-036).
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ContactConstraint {
+    pub limb: ContactLimb,
+    pub target: RigTarget,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pole: Option<Vec3Arr>,
+    #[serde(default = "one")]
+    pub weight: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub floor_y: Option<f32>,
+}
+
+/// Analytic 2-bone IK solver. Returns `(upper_world_delta, mid_world_delta, clamped, degenerate)`.
+pub fn solve_two_bone_ik(
+    root_pos: glam::Vec3,
+    mid_pos: glam::Vec3,
+    end_pos: glam::Vec3,
+    target_pos: glam::Vec3,
+    pole_dir: glam::Vec3,
+) -> (glam::Quat, glam::Quat, bool, bool) {
+    use glam::Quat;
+    let u = mid_pos - root_pos;
+    let l = end_pos - mid_pos;
+    let l1 = u.length();
+    let l2 = l.length();
+    if l1 < 1e-4 || l2 < 1e-4 {
+        return (Quat::IDENTITY, Quat::IDENTITY, false, true);
+    }
+    let to_target = target_pos - root_pos;
+    let raw_dist = to_target.length();
+    if raw_dist < 1e-4 {
+        return (Quat::IDENTITY, Quat::IDENTITY, true, true);
+    }
+    let min_reach = (l1 - l2).abs() + 1e-4;
+    let max_reach = l1 + l2 - 1e-4;
+    let (dist, clamped) = if raw_dist < min_reach {
+        (min_reach, true)
+    } else if raw_dist > max_reach {
+        (max_reach, true)
+    } else {
+        (raw_dist, false)
+    };
+
+    let dir = to_target / raw_dist;
+    let pole = (pole_dir - dir * pole_dir.dot(dir)).normalize_or_zero();
+    let bend_normal = if pole.length_squared() > 1e-6 { dir.cross(pole).normalize() } else { dir.any_orthonormal_vector() };
+
+    let cos_a = ((l1 * l1 + dist * dist - l2 * l2) / (2.0 * l1 * dist)).clamp(-1.0, 1.0);
+    let sin_a = (1.0 - cos_a * cos_a).max(0.0).sqrt();
+    let bend_perp = bend_normal.cross(dir).normalize();
+    let desired_mid = root_pos + dir * (l1 * cos_a) + bend_perp * (l1 * sin_a);
+    let desired_end = root_pos + dir * dist;
+
+    let upper_delta = Quat::from_rotation_arc(u.normalize(), (desired_mid - root_pos).normalize()).normalize();
+    let rotated_l = upper_delta * l;
+    let mid_delta = Quat::from_rotation_arc(rotated_l.normalize(), (desired_end - desired_mid).normalize()).normalize();
+    (upper_delta, mid_delta, clamped, false)
 }
 
 /// A world point `[x, y, z]`, or `"placement:bone"`: a bone of another placement, evaluated at the rendered frame.
@@ -105,6 +213,9 @@ impl PlacementOverride {
         if let Some(a) = &self.aim_at {
             p.aim_at = a.clone();
         }
+        if let Some(c) = &self.contacts {
+            p.contacts = c.clone();
+        }
     }
 }
 
@@ -119,7 +230,7 @@ pub fn order<'a>(placements: impl IntoIterator<Item = &'a Placement>) -> Result<
                 n.insert(id);
             }
         }
-        let targets = p.look_at.iter().map(|l| &l.target).chain(p.aim_at.iter().map(|a| &a.target));
+        let targets = p.look_at.iter().map(|l| &l.target).chain(p.aim_at.iter().map(|a| &a.target)).chain(p.contacts.iter().map(|c| &c.target));
         for (target, _) in targets.filter_map(RigTarget::bone) {
             if all.contains_key(target) {
                 needs.get_mut(id).expect("every id").insert(target);
@@ -145,7 +256,9 @@ pub fn order<'a>(placements: impl IntoIterator<Item = &'a Placement>) -> Result<
 }
 
 fn has_joint(asset: &AssetDef, joint: &str) -> bool {
-    asset.bone_map.contains_key(joint) || asset.nodes.iter().any(|n| n.name == joint)
+    asset.bone_map.contains_key(joint)
+        || asset.nodes.iter().any(|n| n.name == joint)
+        || asset.rig_profile.as_ref().is_some_and(|rp| crate::canonical::CanonicalBone::from_str_any(joint).is_some_and(|b| rp.bones.contains_key(&b)))
 }
 
 /// Checks one placement set: every reference resolves, values are in range, and there is no cycle.
@@ -235,7 +348,7 @@ pub(crate) fn validate(scene: &SceneDoc, library: &BTreeMap<AssetId, AssetDef>) 
 
 impl PlacementOverride {
     pub fn has_rig(&self) -> bool {
-        self.sockets.is_some() || self.look_at.is_some() || self.aim_at.is_some()
+        self.sockets.is_some() || self.look_at.is_some() || self.aim_at.is_some() || self.contacts.is_some()
     }
 }
 

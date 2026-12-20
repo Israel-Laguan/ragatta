@@ -82,7 +82,10 @@ pub struct Placed {
     /// The asset's forward axis (else +Z) in the root's space, for lookAt.
     forward: Vec3,
     bone_map: BTreeMap<String, BoneTarget>,
-    /// The evaluated placement (its sockets, lookAt and aimAt).
+    /// Optional canonical rig profile (T-091/T-094/F-036).
+    rig_profile: Option<ragatta_core::RigProfile>,
+    unit_scale: f32,
+    /// The evaluated placement (its sockets, lookAt, aimAt and contacts).
     placement: Placement,
 }
 
@@ -195,7 +198,8 @@ impl Studio {
                 }
             };
             let visible_px = all.get(&rgb).map_or(0, |t| t.0);
-            out.push(PlacementObservation { landmarks: landmarks.remove(&p.id), id: p.id, visible_px, silhouette_px, bounds });
+            let contacts = self.world().query::<(&Placed, &rig::SolvedContacts)>().iter(self.world()).find(|(pl, _)| pl.id == p.id).map(|(_, sc)| sc.0.clone());
+            out.push(PlacementObservation { landmarks: landmarks.remove(&p.id), contacts, id: p.id, visible_px, silhouette_px, bounds });
         }
         Ok(out)
     }
@@ -372,6 +376,8 @@ impl Studio {
             pivot: pivot * Vec3::from(t.scale),
             forward: asset.and_then(|a| a.forward_axis).map_or(Vec3::Z, Vec3::from),
             bone_map: asset.map(|a| a.bone_map.clone()).unwrap_or_default(),
+            rig_profile: asset.and_then(|a| a.rig_profile.clone()),
+            unit_scale: asset.map_or(1.0, |a| a.unit_scale),
             placement: p.clone(),
         };
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
@@ -446,7 +452,7 @@ fn spawn_content(
     let all = state.effective_placements();
     let shown: Vec<bool> = all.iter().map(|p| p.visible && only.is_none_or(|id| id == p.id)).collect();
     let needed = rig_closure(&all, &shown);
-    if all.iter().zip(&needed).any(|(p, n)| *n && (!p.sockets.is_empty() || p.look_at.is_some() || p.aim_at.is_some())) {
+    if all.iter().zip(&needed).any(|(p, n)| *n && (!p.sockets.is_empty() || p.look_at.is_some() || p.aim_at.is_some() || !p.contacts.is_empty())) {
         world.insert_resource(rig::RigPending);
     }
     for ((p, show), need) in all.iter().zip(&shown).zip(&needed) {

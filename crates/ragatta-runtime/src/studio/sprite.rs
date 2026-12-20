@@ -158,8 +158,16 @@ mod tests {
             serde_json::from_value(serde_json::json!({ "pos": pos, "target": [0.0, 1.0, 0.0], "rollDeg": roll_deg, "focalLengthMm": 35.0 })).unwrap()
         };
         let p: Placement = serde_json::from_value(serde_json::json!({ "id": "fx", "assetId": "FX" })).unwrap();
-        let placed =
-            Placed { id: "fx".into(), landmarks: vec![], pivot: Vec3::new(0.0, -0.3, 0.0), forward: Vec3::Z, bone_map: Default::default(), placement: p };
+        let placed = Placed {
+            id: "fx".into(),
+            landmarks: vec![],
+            pivot: Vec3::new(0.0, -0.3, 0.0),
+            forward: Vec3::Z,
+            bone_map: Default::default(),
+            rig_profile: None,
+            unit_scale: 1.0,
+            placement: p,
+        };
         let mut world = World::new();
         let q0 = camera_rotation(&cam([0.0, 1.0, 4.0], 0.0));
         let anchor = Vec3::new(0.0, 1.0, 0.0);

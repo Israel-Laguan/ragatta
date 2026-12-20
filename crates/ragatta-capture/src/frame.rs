@@ -24,6 +24,18 @@ const HEAD_CLIP_MARGIN: f32 = 0.04;
 const HEAD_TOP_OFFSET_M: f32 = 0.2;
 const NEAR_M: f32 = 0.05;
 
+/// Achieved contact position and residual error for one contact constraint (F-036).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContactObservation {
+    pub limb: ragatta_core::ContactLimb,
+    pub target_pos: [f32; 3],
+    pub achieved_pos: [f32; 3],
+    pub residual_m: f32,
+    pub clamped: bool,
+    pub degenerate: bool,
+}
+
 /// What the renderer saw for one visible placement. Pixel counts come from the semantic-mask pass.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PlacementObservation {
@@ -36,6 +48,9 @@ pub struct PlacementObservation {
     pub bounds: Option<[u32; 4]>,
     /// Evaluated world position per canonical bone (`None`: the rig has no such node). The whole field is `None` for placements without a skeleton.
     pub landmarks: Option<BTreeMap<String, Option<[f32; 3]>>>,
+    /// Solved contact diagnostics (F-036), when the placement has contact constraints.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contacts: Option<Vec<ContactObservation>>,
 }
 
 pub mod solve;

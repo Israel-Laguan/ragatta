@@ -32,6 +32,7 @@ fn figure(head_y: f32) -> PlacementObservation {
         silhouette_px: 100,
         bounds: Some([60, 10, 100, 80]),
         landmarks: Some(lm.into_iter().map(|(k, v)| (k.to_string(), Some(v))).collect()),
+        contacts: None,
     }
 }
 
@@ -152,8 +153,12 @@ fn visible_fraction_covers_hidden_overlapping_and_clear() {
 
 #[test]
 fn overlay_boxes_and_ids_come_from_the_report() {
-    let records =
-        report(&cam(), 160, 90, &[figure(1.8), PlacementObservation { id: "none".into(), bounds: None, silhouette_px: 0, visible_px: 0, landmarks: None }]);
+    let records = report(
+        &cam(),
+        160,
+        90,
+        &[figure(1.8), PlacementObservation { id: "none".into(), bounds: None, silhouette_px: 0, visible_px: 0, landmarks: None, contacts: None }],
+    );
     let mut img = image::RgbaImage::from_pixel(160, 90, image::Rgba([0, 0, 0, 255]));
     draw_overlay(&mut img, &records);
     let px = |x, y| img.get_pixel(x, y).0;

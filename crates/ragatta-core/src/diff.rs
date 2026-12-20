@@ -107,13 +107,15 @@ pub enum Diff {
         placement_id: PlacementId,
         variation: Option<crate::pose::PoseVariation>,
     },
-    /// Replace a placement's sockets, lookAt and aimAt (T-057, T-062).
+    /// Replace a placement's sockets, lookAt, aimAt and contacts (T-057, T-062, F-036).
     SetRigging {
         scene_id: SceneId,
         placement_id: PlacementId,
         sockets: Vec<crate::rig::Socket>,
         look_at: Option<crate::rig::LookAt>,
         aim_at: Option<crate::rig::AimAt>,
+        #[serde(default)]
+        contacts: Vec<crate::rig::ContactConstraint>,
     },
     SetVisible {
         scene_id: SceneId,
@@ -124,6 +126,12 @@ pub enum Diff {
     UpsertAssembly {
         asset_id: AssetId,
         assembly: crate::assembly::CharacterAssemblyDef,
+    },
+    /// Switch a placement to another library asset (e.g. a rebaked character) (T-093).
+    SetPlacementAsset {
+        scene_id: SceneId,
+        placement_id: PlacementId,
+        asset_id: AssetId,
     },
     /// Choose the variant a placement wears in an assembly slot (T-069).
     SetAssemblyChoice {
@@ -553,9 +561,9 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
             placement_mut(&mut s, &scene_id, &placement_id)?.pose_variation = variation;
             vec![SideEffect::SyncPlacement { placement_id }]
         }
-        Diff::SetRigging { scene_id, placement_id, sockets, look_at, aim_at } => {
+        Diff::SetRigging { scene_id, placement_id, sockets, look_at, aim_at, contacts } => {
             let p = placement_mut(&mut s, &scene_id, &placement_id)?;
-            (p.sockets, p.look_at, p.aim_at) = (sockets, look_at, aim_at);
+            (p.sockets, p.look_at, p.aim_at, p.contacts) = (sockets, look_at, aim_at, contacts);
             // A socket moves another placement, so the whole projection is rebuilt.
             vec![SideEffect::RebuildProjection]
         }
@@ -573,6 +581,14 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
             // Placements keep only choices the new definition still offers.
             crate::assembly::validate_all_choices(&s)?;
             vec![SideEffect::RebuildProjection]
+        }
+        Diff::SetPlacementAsset { scene_id, placement_id, asset_id } => {
+            let asset = s.library.get(&asset_id).ok_or_else(|| ReconcileError::UnknownAsset(asset_id.clone()))?.clone();
+            let scene = s.scenes.get_mut(&scene_id).ok_or_else(|| ReconcileError::UnknownScene(scene_id.clone()))?;
+            let choices = scene.placements.get(&placement_id).ok_or_else(|| ReconcileError::UnknownPlacement(placement_id.clone()))?.assembly_choices.clone();
+            crate::assembly::validate_choices(scene, &asset, &choices)?;
+            scene.placements.get_mut(&placement_id).expect("checked").asset_id = asset_id;
+            vec![SideEffect::SyncPlacement { placement_id }]
         }
         Diff::SetAssemblyChoice { scene_id, placement_id, slot, variant } => {
             let asset_id = placement_mut(&mut s, &scene_id, &placement_id)?.asset_id.clone();

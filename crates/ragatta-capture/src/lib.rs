@@ -5,6 +5,7 @@ pub mod blob;
 pub mod canonical;
 pub mod frame;
 pub mod ingest;
+pub mod rebake;
 pub mod sheet;
 
 use ragatta_core::{AppState, RenderPassMode};

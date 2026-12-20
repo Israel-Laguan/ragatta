@@ -23,6 +23,10 @@ impl BlobStore {
         Ok(Self { root })
     }
 
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// Store bytes when absent; returns `(hash, path)`.
     pub fn put_bytes(&self, bytes: &[u8], ext: &str) -> io::Result<(String, PathBuf)> {
         let hash = sha256_hex(bytes);

@@ -286,3 +286,5 @@ Per [S-017](spikes/013-pose.md#s-017-decision-keypoint-posecamera-math-vs-native
 | `check_canonical_fk` | `POST /api/v1/rig/fk-check` | Independent FK direction check against canonical pose or clip |
 | `upsert_canonical_pose` | `PUT /api/v1/canonical/poses/{id}` | Create/update reusable canonical pose (quaternion or S-013 Euler JSON) |
 | `import_canonical_clip` | `POST /api/v1/canonical/clips/import` | Import glTF animation into reusable canonical clip |
+| `rebake_character` | `POST /api/v1/assets/{id}/rebake` | Proportion-rebake profiled character & skinned garments (`BlobStore` cached) |
+| `set_placement_asset` | `PUT /api/v1/placements/{id}/asset` | Switch a placement to another library asset (e.g. a rebaked character) |

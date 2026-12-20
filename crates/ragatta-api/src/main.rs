@@ -101,7 +101,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         unsafe { std::env::set_var("WGPU_ADAPTER_NAME", "llvmpipe") };
     }
     // Before the renderer starts: a bad library must not leave it running.
-    let library = load_libraries(&args.library)?;
+    let mut library = load_libraries(&args.library)?;
+    library.extend(ragatta_capture::rebake::load_generated_library(&args.blob_dir));
     let engine = ragatta_runtime::CaptureEngine::spawn(24);
     let svc = Arc::new(Service::new(engine, args.out_dir, args.blob_dir)?.with_sessions_dir(args.sessions_dir));
     // A library or scene the core rejects must still join the renderer.

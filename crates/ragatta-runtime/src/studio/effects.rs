@@ -9,14 +9,18 @@ pub(super) struct Library(pub BTreeMap<String, AssetDef>);
 pub(super) struct RigSubset(pub HashSet<String>);
 
 fn links(p: &Placement) -> impl Iterator<Item = &str> {
-    p.sockets
-        .iter()
-        .map(|s| s.placement_id.as_str())
-        .chain(p.look_at.iter().map(|l| &l.target).chain(p.aim_at.iter().map(|a| &a.target)).filter_map(|t| t.bone().map(|(id, _)| id)))
+    p.sockets.iter().map(|s| s.placement_id.as_str()).chain(
+        p.look_at
+            .iter()
+            .map(|l| &l.target)
+            .chain(p.aim_at.iter().map(|a| &a.target))
+            .chain(p.contacts.iter().map(|c| &c.target))
+            .filter_map(|t| t.bone().map(|(id, _)| id)),
+    )
 }
 
 fn constrained(p: &Placement) -> bool {
-    !p.sockets.is_empty() || p.look_at.is_some() || p.aim_at.is_some()
+    !p.sockets.is_empty() || p.look_at.is_some() || p.aim_at.is_some() || !p.contacts.is_empty()
 }
 
 /// Returns whether the caller should poll asset readiness. The live camera belongs to the app.

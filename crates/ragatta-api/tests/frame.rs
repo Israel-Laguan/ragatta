@@ -34,6 +34,7 @@ impl Capturer for Fake {
                 let head = [p.transform.pos[0], p.transform.pos[1] + 1.7, p.transform.pos[2]];
                 PlacementObservation {
                     id: p.id,
+                    contacts: None,
                     visible_px: 50,
                     silhouette_px: 100,
                     bounds: Some([10, 10, 50, 40]),
