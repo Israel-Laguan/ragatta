@@ -177,7 +177,10 @@ impl Service {
             .clone();
         let asm_ovr = state.active_scene().and_then(|s| s.assembly_overrides.get(&asset_id)).cloned();
         let proportions = Proportions { height: r.height.unwrap_or(1.0), arms: r.arms.unwrap_or(1.0), legs: r.legs.unwrap_or(1.0) };
-        let res = rebake_character(&self.blobs, self.blobs.root(), &asset, proportions, asm_ovr.as_ref()).map_err(ApiError::bad)?;
+        let res = rebake_character(&self.blobs, self.blobs.root(), &asset, proportions, asm_ovr.as_ref()).map_err(|error| match error {
+            ragatta_capture::rebake::RebakeError::Invalid(message) => ApiError::bad(message),
+            ragatta_capture::rebake::RebakeError::Storage(message) => ApiError::new(500, "rebakeStorage", message),
+        })?;
         self.dispatch(Diff::ImportAsset { asset: res.asset.clone() })?;
         Ok(json!({
             "asset": res.asset,

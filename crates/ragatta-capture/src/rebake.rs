@@ -8,7 +8,7 @@
 //! 5. Emits deterministic self-contained GLBs, validates IBM residual <= 1e-4, caches by content hash,
 //!    and persists generated `AssetDef` entries atomically in `<blob_dir>/generated-library.json`.
 
-use crate::blob::{BlobStore, sha256_hex};
+use crate::blob::BlobStore;
 use crate::canonical::{extract_skeleton, generate_rig_profile, load_gltf_with_buffers};
 use glam::{Mat3, Mat4, Vec3};
 use ragatta_core::assembly::{CharacterAssemblyDef, Component};
@@ -17,11 +17,37 @@ use ragatta_core::{AssetDef, MemoryEstimate};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
+use std::fmt;
+use std::fs::File;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const REBAKE_VERSION: &str = "rebake-v1";
 const IBM_RESIDUAL_MAX: f32 = 1e-4;
 const GENERATED_MANIFEST_NAME: &str = "generated-library.json";
+static MANIFEST_TEMP_ID: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Debug)]
+pub enum RebakeError {
+    Invalid(String),
+    Storage(String),
+}
+
+impl fmt::Display for RebakeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid(message) | Self::Storage(message) => f.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for RebakeError {}
+
+impl From<String> for RebakeError {
+    fn from(message: String) -> Self {
+        Self::Invalid(message)
+    }
+}
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -64,27 +90,36 @@ pub struct RebakeResult {
 }
 
 /// Loads all generated `AssetDef`s from `<blob_dir>/generated-library.json` if present.
-pub fn load_generated_library(blob_dir: &Path) -> Vec<AssetDef> {
+pub fn load_generated_library(blob_dir: &Path) -> Result<Vec<AssetDef>, RebakeError> {
     let path = blob_dir.join(GENERATED_MANIFEST_NAME);
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        return Vec::new();
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(RebakeError::Storage(format!("cannot read generated library {}: {error}", path.display()))),
     };
-    serde_json::from_str::<Vec<AssetDef>>(&text).unwrap_or_default()
+    serde_json::from_str::<Vec<AssetDef>>(&text).map_err(|error| RebakeError::Storage(format!("invalid generated library {}: {error}", path.display())))
 }
 
-fn upsert_generated_library(blob_dir: &Path, asset: &AssetDef) -> Result<(), String> {
-    std::fs::create_dir_all(blob_dir).map_err(|e| e.to_string())?;
+fn upsert_generated_library(blob_dir: &Path, asset: &AssetDef) -> Result<(), RebakeError> {
+    std::fs::create_dir_all(blob_dir).map_err(|e| RebakeError::Storage(e.to_string()))?;
     let path = blob_dir.join(GENERATED_MANIFEST_NAME);
-    let mut entries = load_generated_library(blob_dir);
+    let lock_path = blob_dir.join("generated-library.lock");
+    let lock_file = File::options().create(true).read(true).write(true).open(lock_path).map_err(|e| RebakeError::Storage(e.to_string()))?;
+    fs2::FileExt::lock_exclusive(&lock_file).map_err(|e| RebakeError::Storage(e.to_string()))?;
+    let mut entries = load_generated_library(blob_dir)?;
     if let Some(existing) = entries.iter_mut().find(|a| a.id == asset.id) {
         *existing = asset.clone();
     } else {
         entries.push(asset.clone());
     }
-    let bytes = serde_json::to_vec_pretty(&entries).map_err(|e| e.to_string())?;
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+    let bytes = serde_json::to_vec_pretty(&entries).map_err(|e| RebakeError::Storage(e.to_string()))?;
+    let temp_id = MANIFEST_TEMP_ID.fetch_add(1, Ordering::Relaxed);
+    let tmp = blob_dir.join(format!("generated-library.{}.{}.tmp", std::process::id(), temp_id));
+    std::fs::write(&tmp, bytes).map_err(|e| RebakeError::Storage(e.to_string()))?;
+    if let Err(error) = std::fs::rename(&tmp, &path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(RebakeError::Storage(error.to_string()));
+    }
     Ok(())
 }
 
@@ -97,24 +132,68 @@ fn collect_subtree(children_of: &[Vec<usize>], root: usize, out: &mut HashSet<us
     }
 }
 
-fn compute_rebake_hash(asset: &AssetDef, profile: &RigProfile, proportions: Proportions, assembly: Option<&CharacterAssemblyDef>) -> Result<String, String> {
+fn hash_gltf_dependencies(hasher: &mut Sha256, path: &Path) -> Result<(), RebakeError> {
+    let source = std::fs::read(path).map_err(|error| RebakeError::Invalid(format!("cannot read {}: {error}", path.display())))?;
+    hasher.update(b"source");
+    hasher.update((source.len() as u64).to_le_bytes());
+    hasher.update(&source);
+
+    let (doc, buffers) = load_gltf_with_buffers(path).map_err(RebakeError::Invalid)?;
+    for (index, buffer) in buffers.iter().enumerate() {
+        hasher.update(b"buffer");
+        hasher.update((index as u64).to_le_bytes());
+        hasher.update((buffer.len() as u64).to_le_bytes());
+        hasher.update(buffer);
+    }
+    let base = path.parent().unwrap_or(Path::new("."));
+    for (index, image) in doc.images().enumerate() {
+        hasher.update(b"image");
+        hasher.update((index as u64).to_le_bytes());
+        match image.source() {
+            gltf::image::Source::View { view, mime_type } => {
+                hasher.update(mime_type.as_bytes());
+                hasher.update((view.buffer().index() as u64).to_le_bytes());
+                hasher.update((view.offset() as u64).to_le_bytes());
+                hasher.update((view.length() as u64).to_le_bytes());
+            }
+            gltf::image::Source::Uri { uri, mime_type } => {
+                if uri.starts_with("data:") {
+                    hasher.update(uri.as_bytes());
+                } else {
+                    let decoded =
+                        percent_encoding::percent_decode_str(uri).decode_utf8().map_err(|_| RebakeError::Invalid(format!("invalid image URI `{uri}`")))?;
+                    let image_path = base.join(decoded.as_ref());
+                    let bytes =
+                        std::fs::read(&image_path).map_err(|error| RebakeError::Invalid(format!("cannot read image {}: {error}", image_path.display())))?;
+                    hasher.update(mime_type.unwrap_or("").as_bytes());
+                    hasher.update((bytes.len() as u64).to_le_bytes());
+                    hasher.update(bytes);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn compute_rebake_hash(
+    asset: &AssetDef,
+    profile: &RigProfile,
+    proportions: Proportions,
+    assembly: Option<&CharacterAssemblyDef>,
+) -> Result<String, RebakeError> {
     let mut hasher = Sha256::new();
     hasher.update(REBAKE_VERSION.as_bytes());
-    hasher.update(asset.content_hash.as_bytes());
-    if let Ok(src_bytes) = std::fs::read(&asset.source_uri) {
-        hasher.update(sha256_hex(&src_bytes).as_bytes());
-    }
-    hasher.update(serde_json::to_vec(profile).map_err(|e| e.to_string())?);
+    hasher.update(serde_json::to_vec(asset).map_err(|e| RebakeError::Invalid(e.to_string()))?);
+    hasher.update(serde_json::to_vec(profile).map_err(|e| RebakeError::Invalid(e.to_string()))?);
     hasher.update(proportions.height.to_le_bytes());
     hasher.update(proportions.arms.to_le_bytes());
     hasher.update(proportions.legs.to_le_bytes());
+    hash_gltf_dependencies(&mut hasher, Path::new(&asset.source_uri))?;
     if let Some(asm) = assembly {
-        hasher.update(serde_json::to_vec(asm).map_err(|e| e.to_string())?);
+        hasher.update(serde_json::to_vec(asm).map_err(|e| RebakeError::Invalid(e.to_string()))?);
         for part in asm.slots.values().flat_map(|s| s.variants.values()) {
-            if let Component::Skin { source_uri, .. } = part
-                && let Ok(gb) = std::fs::read(source_uri)
-            {
-                hasher.update(sha256_hex(&gb).as_bytes());
+            if let Component::Skin { source_uri, .. } = part {
+                hash_gltf_dependencies(&mut hasher, Path::new(source_uri))?;
             }
         }
     }
@@ -129,10 +208,10 @@ pub fn rebake_character(
     asset: &AssetDef,
     proportions: Proportions,
     assembly_override: Option<&CharacterAssemblyDef>,
-) -> Result<RebakeResult, String> {
+) -> Result<RebakeResult, RebakeError> {
     proportions.validate()?;
     if asset.source_uri.starts_with("builtin:") {
-        return Err(format!("asset `{}` is a builtin and cannot be rebaked", asset.id));
+        return Err(format!("asset `{}` is a builtin and cannot be rebaked", asset.id).into());
     }
     let profile = asset.rig_profile.as_ref().ok_or_else(|| format!("asset `{}` has no rigProfile; generate one first", asset.id))?;
     let assembly = assembly_override.or(asset.assembly.as_ref());
@@ -140,14 +219,14 @@ pub fn rebake_character(
     let rebake_id = format!("REBAKE-{}", &cache_hash[..12]);
 
     // Cache hit check
-    let existing = load_generated_library(blob_dir);
+    let existing = load_generated_library(blob_dir)?;
     if let Some(cached) = existing.into_iter().find(|a| a.id == rebake_id && Path::new(&a.source_uri).is_file()) {
         return Ok(RebakeResult { asset: cached, ibm_max_residual: 0.0, cache_hit: true });
     }
 
     let source_path = Path::new(&asset.source_uri);
     let (body_glb, joint_deltas, ibm_max_residual) = rebake_single_glb(source_path, profile, proportions, None)?;
-    let (body_hash, body_path) = blobs.put_bytes(&body_glb, "glb").map_err(|e| e.to_string())?;
+    let (body_hash, body_path) = blobs.put_bytes(&body_glb, "glb").map_err(|e| RebakeError::Storage(e.to_string()))?;
 
     let mut rebaked_assembly = assembly.cloned();
     if let Some(asm) = rebaked_assembly.as_mut() {
@@ -157,9 +236,9 @@ pub fn rebake_character(
                 let g_prof = generate_rig_profile(g_path, &asset.bone_map)?;
                 let (g_glb, _, g_res) = rebake_single_glb(g_path, &g_prof, proportions, Some(&joint_deltas))?;
                 if g_res > IBM_RESIDUAL_MAX {
-                    return Err(format!("garment `{}` IBM residual {g_res} exceeds {IBM_RESIDUAL_MAX}", g_path.display()));
+                    return Err(format!("garment `{}` IBM residual {g_res} exceeds {IBM_RESIDUAL_MAX}", g_path.display()).into());
                 }
-                let (_, g_blob_path) = blobs.put_bytes(&g_glb, "glb").map_err(|e| e.to_string())?;
+                let (_, g_blob_path) = blobs.put_bytes(&g_glb, "glb").map_err(|e| RebakeError::Storage(e.to_string()))?;
                 *source_uri = g_blob_path.display().to_string();
             }
         }
@@ -229,6 +308,7 @@ fn rebake_single_glb(
 
     // Compute old and new node global matrices (only translations scale; never inherited joint scale)
     let mut new_translations: Vec<Vec3> = skel.nodes.iter().map(|n| n.local_translation).collect();
+    let mut translation_factors = vec![proportions.height; count];
     for (idx, t) in new_translations.iter_mut().enumerate() {
         let factor = if arm_nodes.contains(&idx) {
             proportions.height * proportions.arms
@@ -237,6 +317,7 @@ fn rebake_single_glb(
         } else {
             proportions.height
         };
+        translation_factors[idx] = factor;
         *t *= factor;
     }
 
@@ -270,9 +351,74 @@ fn rebake_single_glb(
         joint_world_deltas.insert(n.name.clone(), delta);
     }
 
-    // Build self-contained binary buffer: start with a copy of buffer 0 (or concatenated buffers)
-    let mut bin_data: Vec<u8> = buffers.first().cloned().unwrap_or_default();
     let mut json_root: serde_json::Value = serde_json::to_value(doc.as_json()).map_err(|e| e.to_string())?;
+    // Concatenate all source buffers and remap existing views into one GLB buffer.
+    let mut bin_data = Vec::new();
+    let mut buffer_offsets = Vec::with_capacity(buffers.len());
+    for buffer in &buffers {
+        while !bin_data.len().is_multiple_of(4) {
+            bin_data.push(0);
+        }
+        buffer_offsets.push(bin_data.len());
+        bin_data.extend_from_slice(buffer);
+    }
+    if let Some(views) = json_root.get_mut("bufferViews").and_then(serde_json::Value::as_array_mut) {
+        for view in views {
+            let Some(object) = view.as_object_mut() else { continue };
+            let buffer_index = object.get("buffer").and_then(serde_json::Value::as_u64).unwrap_or(0) as usize;
+            let Some(&base_offset) = buffer_offsets.get(buffer_index) else {
+                return Err(format!("bufferView references missing buffer {buffer_index}"));
+            };
+            let old_offset = object.get("byteOffset").and_then(serde_json::Value::as_u64).unwrap_or(0) as usize;
+            let Some(new_offset) = base_offset.checked_add(old_offset) else {
+                return Err("bufferView byteOffset overflow while merging source buffers".into());
+            };
+            object.insert("buffer".into(), serde_json::json!(0));
+            if new_offset == 0 {
+                object.remove("byteOffset");
+            } else {
+                object.insert("byteOffset".into(), serde_json::json!(new_offset));
+            }
+        }
+    }
+    json_root["buffers"] = serde_json::json!([{ "byteLength": bin_data.len() }]);
+
+    // Translation animation outputs replace the rest translation at playback, so scale them with the same per-node factor.
+    for animation in doc.animations() {
+        for (channel_index, channel) in animation.channels().enumerate() {
+            if channel.target().property() != gltf::animation::Property::Translation {
+                continue;
+            }
+            let raw_channel = &doc.as_json().animations[animation.index()].channels[channel_index];
+            let node_index = raw_channel.target.node.value();
+            let Some(&factor) = translation_factors.get(node_index) else {
+                return Err(format!("animation channel targets missing node {node_index}"));
+            };
+            let reader = channel.reader(|buffer| buffers.get(buffer.index()).map(Vec::as_slice));
+            let Some(gltf::animation::util::ReadOutputs::Translations(values)) = reader.read_outputs() else {
+                return Err(format!("translation channel for node {node_index} has no VEC3 output"));
+            };
+            let scaled: Vec<[f32; 3]> = values.map(|value| (Vec3::from(value) * factor).to_array()).collect();
+            let output_accessor = append_vec3_accessor(&mut json_root, &mut bin_data, &scaled, None, None);
+            let sampler_index = channel.sampler().index();
+            let sampler = json_root
+                .pointer(&format!("/animations/{}/samplers/{sampler_index}", animation.index()))
+                .cloned()
+                .ok_or_else(|| format!("animation channel references missing sampler {sampler_index}"))?;
+            let samplers = json_root
+                .pointer_mut(&format!("/animations/{}/samplers", animation.index()))
+                .and_then(serde_json::Value::as_array_mut)
+                .ok_or_else(|| format!("animation {} has no samplers", animation.index()))?;
+            let mut scaled_sampler = sampler;
+            scaled_sampler["output"] = serde_json::json!(output_accessor);
+            let scaled_sampler_index = samplers.len();
+            samplers.push(scaled_sampler);
+            json_root
+                .pointer_mut(&format!("/animations/{}/channels/{channel_index}/sampler", animation.index()))
+                .ok_or_else(|| format!("animation channel {channel_index} has no sampler index"))?
+                .clone_from(&serde_json::json!(scaled_sampler_index));
+        }
+    }
 
     // Update node translations in JSON (preserve rotation/scale; if node had `matrix`, replace with TRS)
     if let Some(nodes_arr) = json_root.get_mut("nodes").and_then(|v| v.as_array_mut()) {
@@ -634,6 +780,6 @@ mod tests {
         let res2 = rebake_character(&blobs, dir.path(), &asset, props, None).unwrap();
         assert!(res2.cache_hit);
         assert_eq!(res1.asset.id, res2.asset.id);
-        assert_eq!(load_generated_library(dir.path()).len(), 1);
+        assert_eq!(load_generated_library(dir.path()).unwrap().len(), 1);
     }
 }

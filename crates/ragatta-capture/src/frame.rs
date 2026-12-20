@@ -40,6 +40,9 @@ pub struct ContactObservation {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PlacementObservation {
     pub id: String,
+    /// World-space origin of the placement after rig constraints and sockets have been applied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world_position: Option<[f32; 3]>,
     /// Pixels of this placement in the full frame (what survives occlusion).
     pub visible_px: u32,
     /// Pixels of this placement rendered alone (its in-frame silhouette).

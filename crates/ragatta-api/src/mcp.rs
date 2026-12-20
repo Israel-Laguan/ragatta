@@ -435,7 +435,7 @@ impl RagattaMcp {
 
     #[tool(description = "Rebake a profiled character and its skinned garments to new height/arms/legs proportions (T-093).")]
     async fn rebake_character(&self, Parameters(r): Parameters<RebakeCharacterTool>) -> Result<CallToolResult, ErrorData> {
-        out(self.svc.rebake_character(r.id, r.req))
+        self.blocking(move |s| s.rebake_character(r.id, r.req)).await
     }
 
     #[tool(description = "Switch a placement to another library asset (e.g. a rebaked character) (T-093). Undoable.")]

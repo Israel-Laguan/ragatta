@@ -4719,6 +4719,7 @@ dependencies = [
 name = "ragatta-capture"
 version = "0.1.0"
 dependencies = [
+ "fs2",
  "glam",
  "gltf",
  "image",
@@ -4763,6 +4764,7 @@ version = "0.1.0"
 dependencies = [
  "ash",
  "bevy",
+ "gltf",
  "image",
  "ragatta-capture",
  "ragatta-core",

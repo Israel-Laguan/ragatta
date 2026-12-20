@@ -384,6 +384,7 @@ fn needs_rig_check(diff: &Diff) -> bool {
                 | Diff::LoadScene { .. }
                 | Diff::AddPlacement { .. }
                 | Diff::UpsertPlacement { .. }
+                | Diff::SetPlacementAsset { .. }
                 | Diff::RemovePlacement { .. }
                 | Diff::RemoveGroup { delete_members: true, .. }
                 | Diff::SetRigging { .. }
@@ -586,6 +587,9 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
             let asset = s.library.get(&asset_id).ok_or_else(|| ReconcileError::UnknownAsset(asset_id.clone()))?.clone();
             let scene = s.scenes.get_mut(&scene_id).ok_or_else(|| ReconcileError::UnknownScene(scene_id.clone()))?;
             let choices = scene.placements.get(&placement_id).ok_or_else(|| ReconcileError::UnknownPlacement(placement_id.clone()))?.assembly_choices.clone();
+            if let Some(assembly) = scene.assembly(&asset) {
+                assembly.validate(Some(&crate::assembly::allowlist(Some(scene))))?;
+            }
             crate::assembly::validate_choices(scene, &asset, &choices)?;
             scene.placements.get_mut(&placement_id).expect("checked").asset_id = asset_id;
             vec![SideEffect::SyncPlacement { placement_id }]

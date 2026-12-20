@@ -133,5 +133,5 @@ fn rebake_and_set_placement_asset_roundtrip() {
     svc.undo().unwrap();
     assert_eq!(svc.bus.state().active_scene().unwrap().placements[&pid].asset_id, orig_asset);
 
-    assert_eq!(ragatta_capture::rebake::load_generated_library(&dir.path().join("blobs")).len(), 1);
+    assert_eq!(ragatta_capture::rebake::load_generated_library(&dir.path().join("blobs")).unwrap().len(), 1);
 }

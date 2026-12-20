@@ -92,6 +92,12 @@ pub struct Placed {
 type Tally = HashMap<[u8; 3], (u32, [u32; 4])>;
 type Landmarks = std::collections::BTreeMap<String, Option<[f32; 3]>>;
 
+/// World matrix from the current local transforms, including edits made in the rig pass.
+fn world_matrix(world: &World, entity: Entity) -> Mat4 {
+    let local = world.get::<Transform>(entity).map_or(Mat4::IDENTITY, Transform::to_matrix);
+    world.get::<ChildOf>(entity).map_or(local, |parent| world_matrix(world, parent.parent()) * local)
+}
+
 /// Pixel count and `[x0, y0, x1, y1)` bounds of every flat colour in a mask render.
 fn tally(png: &[u8]) -> Result<Tally, RuntimeError> {
     let img = image::load_from_memory(png).map_err(|e| RuntimeError::Encode(e.to_string()))?.to_rgb8();
@@ -184,6 +190,12 @@ impl Studio {
         let req = CaptureRequest { width, height, pass: RenderPassMode::SemanticMask, out_path: Default::default() };
         let all = tally(&self.render(state, &req)?)?;
         let mut landmarks = self.landmarks();
+        let world = self.world();
+        let world_positions: HashMap<String, [f32; 3]> = world
+            .query::<(Entity, &Placed)>()
+            .iter(world)
+            .map(|(entity, placed)| (placed.id.clone(), world_matrix(world, entity).w_axis.truncate().to_array()))
+            .collect();
         let mut out = Vec::new();
         let lone = placements.len() == 1;
         for p in placements {
@@ -199,7 +211,15 @@ impl Studio {
             };
             let visible_px = all.get(&rgb).map_or(0, |t| t.0);
             let contacts = self.world().query::<(&Placed, &rig::SolvedContacts)>().iter(self.world()).find(|(pl, _)| pl.id == p.id).map(|(_, sc)| sc.0.clone());
-            out.push(PlacementObservation { landmarks: landmarks.remove(&p.id), contacts, id: p.id, visible_px, silhouette_px, bounds });
+            out.push(PlacementObservation {
+                world_position: world_positions.get(&p.id).copied(),
+                landmarks: landmarks.remove(&p.id),
+                contacts,
+                id: p.id,
+                visible_px,
+                silhouette_px,
+                bounds,
+            });
         }
         Ok(out)
     }
@@ -216,7 +236,7 @@ impl Studio {
                 let mut found = Landmarks::new();
                 for (bone, node) in nodes {
                     let at = all.iter().copied().find(|&e| world.get::<Name>(e).is_some_and(|n| n.as_str() == node));
-                    found.insert(bone.to_string(), at.and_then(|e| world.get::<GlobalTransform>(e)).map(|g| g.translation().to_array()));
+                    found.insert(bone.to_string(), at.map(|e| world_matrix(world, e).w_axis.truncate().to_array()));
                     // The head bounds use undeformed POSITION data. Until the renderer can
                     // evaluate morph deltas for this diagnostic, report the top as unverified.
                     let has_morphs = morph_weights.values().any(|weight| *weight != 0.0);

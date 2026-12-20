@@ -131,19 +131,25 @@ fn aim(world: &mut World, roots: &HashMap<String, (Entity, Placed)>, root: Entit
 
 /// Puts the child's root on the joint: offsets in metres (or scaled by canonical bone length / head size), the child keeping its own scale and pivot.
 fn attach(world: &mut World, root: Entity, placed: &Placed, s: &Socket, child: (Entity, &Placed)) -> Result<(), RuntimeError> {
-    let (_, jr, jt) = global(world, joint(world, root, placed, &s.joint)?).to_scale_rotation_translation();
+    let joint_entity = joint(world, root, placed, &s.joint)?;
+    let selected_node_name = world.get::<Name>(joint_entity).map(|name| name.as_str());
+    let (_, jr, jt) = global(world, joint_entity).to_scale_rotation_translation();
     let (frame_rot, offset_vec) = match s.offset_mode {
         SocketOffsetMode::Metric => (jr, Vec3::from(s.offset_m)),
         SocketOffsetMode::BoneLength | SocketOffsetMode::HeadSize => {
             let placement_scale = Vec3::from(placed.placement.transform.scale);
-            let avg_scale = ((placement_scale.x + placement_scale.y + placement_scale.z) / 3.0).abs().max(1e-4) * placed.unit_scale;
+            let avg_scale = ((placement_scale.x.abs() + placement_scale.y.abs() + placement_scale.z.abs()) / 3.0).max(1e-4) * placed.unit_scale;
             let bone = CanonicalBone::from_str_any(&s.joint);
+            let prof_bone = placed.rig_profile.as_ref().and_then(|profile| {
+                bone.and_then(|canonical| profile.bones.get(&canonical))
+                    .or_else(|| profile.bones.values().find(|entry| Some(entry.node_name.as_str()) == selected_node_name))
+            });
             let (canon_rot, dim) = if let Some(prof) = &placed.rig_profile {
-                let r_bone = bone.and_then(|b| prof.bones.get(&b)).map(|bp| Quat::from_array(bp.corrected_rest_frame).normalize()).unwrap_or(Quat::IDENTITY);
+                let r_bone = prof_bone.map(|bp| Quat::from_array(bp.corrected_rest_frame).normalize()).unwrap_or(Quat::IDENTITY);
                 let canon_q = (jr * r_bone.inverse()).normalize();
                 let d = match s.offset_mode {
                     SocketOffsetMode::HeadSize => prof.head_size_m,
-                    SocketOffsetMode::BoneLength => bone.and_then(|b| prof.bones.get(&b)).map(|bp| bp.length_m).unwrap_or(prof.head_size_m),
+                    SocketOffsetMode::BoneLength => prof_bone.map(|bp| bp.length_m).unwrap_or(prof.head_size_m),
                     SocketOffsetMode::Metric => 1.0,
                 };
                 (canon_q, d * avg_scale)
@@ -162,7 +168,31 @@ fn attach(world: &mut World, root: Entity, placed: &Placed, s: &Socket, child: (
     Ok(())
 }
 
-/// Applies grounding (using rest-geometry sole offsets) and analytic 2-bone IK for `contacts` (F-036).
+/// Moves a placement so its lowest active foot sole reaches its floor before world-space rig targets are solved.
+fn ground(world: &mut World, root: Entity, placed: &Placed, contacts: &[ContactConstraint]) {
+    let placement_scale = Vec3::from(placed.placement.transform.scale);
+    let avg_scale = ((placement_scale.x.abs() + placement_scale.y.abs() + placement_scale.z.abs()) / 3.0).max(1e-4) * placed.unit_scale;
+    let sole_l = placed.rig_profile.as_ref().map_or(0.06, |p| p.sole_offset_l_m) * avg_scale;
+    let sole_r = placed.rig_profile.as_ref().map_or(0.06, |p| p.sole_offset_r_m) * avg_scale;
+    let mut shift = None;
+    for contact in contacts {
+        if contact.limb.is_foot()
+            && let Some(floor_y) = contact.floor_y
+            && let Ok(end) = joint(world, root, placed, contact.limb.chain_bones().2)
+        {
+            let sole_offset = if matches!(contact.limb, ragatta_core::ContactLimb::LeftFoot) { sole_l } else { sole_r };
+            let required_shift = floor_y - (global(world, end).w_axis.y - sole_offset);
+            shift = Some(shift.map_or(required_shift, |current: f32| current.max(required_shift)));
+        }
+    }
+    if let Some(dy) = shift
+        && let Some(mut transform) = world.get_mut::<Transform>(root)
+    {
+        transform.translation.y += dy;
+    }
+}
+
+/// Applies analytic 2-bone IK for `contacts` (F-036) after root grounding and look/aim solving.
 fn solve_contacts(
     world: &mut World,
     roots: &HashMap<String, (Entity, Placed)>,
@@ -174,37 +204,12 @@ fn solve_contacts(
         return Ok(Vec::new());
     }
     let placement_scale = Vec3::from(placed.placement.transform.scale);
-    let avg_scale = ((placement_scale.x + placement_scale.y + placement_scale.z) / 3.0).abs().max(1e-4) * placed.unit_scale;
+    let avg_scale = ((placement_scale.x.abs() + placement_scale.y.abs() + placement_scale.z.abs()) / 3.0).max(1e-4) * placed.unit_scale;
     let sole_l = placed.rig_profile.as_ref().map_or(0.06, |p| p.sole_offset_l_m) * avg_scale;
     let sole_r = placed.rig_profile.as_ref().map_or(0.06, |p| p.sole_offset_r_m) * avg_scale;
 
-    // 1. Grounding pass: shift root Y so the lowest active foot sole rests on `floor_y` without authored `rootOffset`.
-    let mut best_ground_shift: Option<f32> = None;
-    for c in contacts {
-        if c.limb.is_foot()
-            && let Some(floor_y) = c.floor_y
-        {
-            let (_, _, end_name) = c.limb.chain_bones();
-            if let Ok(end_e) = joint(world, root, placed, end_name) {
-                let foot_y = global(world, end_e).w_axis.y;
-                let sole_off = if matches!(c.limb, ragatta_core::ContactLimb::LeftFoot) { sole_l } else { sole_r };
-                let sole_y = foot_y - sole_off;
-                let shift = floor_y - sole_y;
-                best_ground_shift = Some(match best_ground_shift {
-                    Some(cur) if cur.abs() < shift.abs() => cur,
-                    _ => shift,
-                });
-            }
-        }
-    }
-    if let Some(dy) = best_ground_shift
-        && let Some(mut t) = world.get_mut::<Transform>(root)
-    {
-        t.translation.y += dy;
-    }
-
-    // 2. Analytic 2-bone limb IK pass
-    let mut out = Vec::with_capacity(contacts.len());
+    // Solve every constraint, then report achieved positions from the final pose.
+    let mut solved = Vec::with_capacity(contacts.len());
     for c in contacts {
         let (u_name, m_name, e_name) = c.limb.chain_bones();
         let u_e = joint(world, root, placed, u_name)?;
@@ -241,18 +246,22 @@ fn solve_contacts(
                 t.rotation = (m_delta_local * t.rotation).normalize();
             }
         }
-        let achieved_joint = global(world, e_e).w_axis.truncate();
-        let achieved_pos = achieved_joint - Vec3::Y * sole_off;
-        out.push(ContactObservation {
-            limb: c.limb,
-            target_pos: target_pos.to_array(),
-            achieved_pos: achieved_pos.to_array(),
-            residual_m: (achieved_pos - target_pos).length(),
-            clamped,
-            degenerate,
-        });
+        solved.push((c.limb, e_e, target_pos, sole_off, clamped, degenerate));
     }
-    Ok(out)
+    Ok(solved
+        .into_iter()
+        .map(|(limb, end, target_pos, sole_off, clamped, degenerate)| {
+            let achieved_pos = global(world, end).w_axis.truncate() - Vec3::Y * sole_off;
+            ContactObservation {
+                limb,
+                target_pos: target_pos.to_array(),
+                achieved_pos: achieved_pos.to_array(),
+                residual_m: (achieved_pos - target_pos).length(),
+                clamped,
+                degenerate,
+            }
+        })
+        .collect())
 }
 
 /// Solves every projected placement's lookAt, then aimAt, then moves its socketed children, in dependency order.
@@ -267,6 +276,9 @@ pub(super) fn apply(world: &mut World) -> Result<(), RuntimeError> {
             continue;
         }
         let (root, placed) = &roots[&id];
+        if !placed.placement.contacts.is_empty() {
+            ground(world, *root, placed, &placed.placement.contacts);
+        }
         if let Some(l) = &placed.placement.look_at {
             look(world, &roots, *root, placed, l)?;
         }
