@@ -46,7 +46,7 @@ impl CutsPanel {
         if self.selected.as_ref().is_some_and(|id| !scene.cuts.iter().any(|c| &c.id == id)) {
             self.select(live, None);
         }
-        ui.add_enabled_ui(!live.loading, |ui| {
+        ui.add_enabled_ui(live.can_edit(), |ui| {
             ui.horizontal(|ui| {
                 if ui.button("Add cut").clicked() {
                     let n = (1..).find(|n| !scene.cuts.iter().any(|c| c.id == format!("CUT-{n:02}"))).expect("unbounded");

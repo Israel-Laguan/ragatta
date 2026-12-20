@@ -73,7 +73,7 @@ impl AssetPanel {
         if self.selected.as_ref().is_some_and(|id| !live.state.library.contains_key(id)) {
             self.select(live, None);
         }
-        ui.add_enabled_ui(!live.loading, |ui| {
+        ui.add_enabled_ui(live.can_edit(), |ui| {
             ui.add(egui::TextEdit::singleline(&mut self.import_path).hint_text("model.glb / model.gltf to import").desired_width(f32::INFINITY));
             ui.horizontal(|ui| {
                 kind_combo(ui, "import_kind", &mut self.import_kind);
@@ -113,7 +113,7 @@ impl AssetPanel {
             return;
         };
         let (id, modified) = (draft.id.clone(), live.state.library.get(&draft.id) != Some(draft));
-        ui.add_enabled_ui(!live.loading, |ui| {
+        ui.add_enabled_ui(live.can_edit(), |ui| {
             ui.horizontal(|ui| {
                 ui.strong(&id);
                 if ui.add_enabled(modified, egui::Button::new("Apply")).clicked() {

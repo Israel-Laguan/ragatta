@@ -106,7 +106,7 @@ impl ScenePanel {
         let sid = scene.id.clone();
         let upsert =
             |ps: Vec<Placement>| Diff::Batch { diffs: ps.into_iter().map(|placement| Diff::UpsertPlacement { scene_id: sid.clone(), placement }).collect() };
-        ui.add_enabled_ui(!live.loading, |ui| {
+        ui.add_enabled_ui(live.can_edit(), |ui| {
             let m = &mut self.multi;
             let sh = |get: &dyn Fn(&Placement) -> f32| shared(&chosen, get);
             egui::Grid::new("multi").num_columns(2).show(ui, |ui| {
@@ -142,7 +142,7 @@ impl ScenePanel {
             for c in &mut self.multi.by {
                 ui.add(egui::DragValue::new(c).speed(0.05).max_decimals(3));
             }
-            if ui.add_enabled(!live.loading && self.multi.by != [0.0; 3], egui::Button::new("Move")).clicked() {
+            if ui.add_enabled(live.can_edit() && self.multi.by != [0.0; 3], egui::Button::new("Move")).clicked() {
                 let by = self.multi.by;
                 let edited: Vec<Placement> = chosen.iter().map(|p| moved(&scene, p, by)).collect();
                 if self.run(live, "Moved", upsert(edited)) {

@@ -134,7 +134,7 @@ fn dock_ui(
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
     rect.0 = None;
-    shell.update_fade(ctx, live.loading);
+    shell.update_fade(ctx, live.is_loading());
     shell.shortcuts(ctx, &mut live);
     panels.scene.shortcuts(ctx, &mut live);
     // A root Ui on the background layer: the dock paints its own tab backgrounds, except the Viewport tab.

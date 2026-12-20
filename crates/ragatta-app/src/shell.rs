@@ -32,7 +32,7 @@ pub fn flush_on_exit(mut exit: MessageReader<AppExit>, mut shell: ResMut<Shell>,
 /// Per frame: autosave the current session and reload it when its file changes outside (F-022).
 pub fn session_sync(mut shell: ResMut<Shell>, mut live: ResMut<LiveScene>) {
     // A scene load in flight settles first; the watcher compares whole scenes.
-    if live.loading {
+    if !live.can_reload_session() {
         return;
     }
     let shell = &mut *shell;
@@ -82,7 +82,7 @@ impl Shell {
     }
 
     pub fn shortcuts(&mut self, ctx: &egui::Context, live: &mut LiveScene) {
-        if live.loading {
+        if !live.can_edit() {
             return; // edits wait until the scene is in
         }
         let (undo, redo, save) = ctx.input_mut(|i| {
@@ -102,7 +102,7 @@ impl Shell {
 
     pub fn menu_bar(&mut self, ui: &mut egui::Ui, live: &mut LiveScene) {
         ui.horizontal(|ui| {
-            ui.add_enabled_ui(!live.loading, |ui| {
+            ui.add_enabled_ui(live.can_edit(), |ui| {
                 ui.menu_button("File", |ui| {
                     ui.menu_button("Sessions", |ui| {
                         if let Some(result) = self.sessions.menu(ui, live) {
@@ -115,7 +115,7 @@ impl Shell {
             ui.label("Scene");
             ui.add(egui::TextEdit::singleline(&mut self.path).hint_text("path/to/scene.json").desired_width(360.0));
             // Blocked while a scene loads; unblocked once the projection reports it finished.
-            ui.add_enabled_ui(!live.loading, |ui| {
+            ui.add_enabled_ui(live.can_edit(), |ui| {
                 if ui.button("Open").clicked() {
                     self.open(live);
                 }
@@ -131,7 +131,7 @@ impl Shell {
                 }
             });
             ui.separator();
-            if live.loading {
+            if live.is_loading() {
                 ui.spinner();
                 ui.label("Loading scene…");
                 return;

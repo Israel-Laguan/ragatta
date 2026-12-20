@@ -61,7 +61,7 @@ pub fn input(
     mut live: ResMut<LiveScene>,
 ) {
     let over = rect.0.zip(window.cursor_position()).is_some_and(|(r, c)| r.contains(bevy_egui::egui::pos2(c.x, c.y)));
-    if !over || live.loading {
+    if !over || !live.can_edit() {
         return;
     }
     let (buttons, motion, scroll) = mouse;

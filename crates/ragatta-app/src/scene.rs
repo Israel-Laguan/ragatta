@@ -186,7 +186,7 @@ impl ScenePanel {
             (Draft::Group(g), Some(s)) => s.groups.get(&g.id) != Some(g),
             _ => false,
         };
-        ui.add_enabled_ui(!live.loading, |ui| {
+        ui.add_enabled_ui(live.can_edit(), |ui| {
             ui.horizontal(|ui| {
                 ui.strong(match &sel {
                     Sel::Placement(id) => format!("Placement {id}"),

@@ -13,6 +13,7 @@ pub mod policy;
 pub mod pose;
 pub mod rig;
 pub mod sequence;
+pub mod status;
 
 pub use action::PathSpan;
 pub use beat::{CutBeat, KnownBeat};
@@ -24,6 +25,7 @@ pub use policy::{PressureLevel, ResourceBlockReason, ResourcePolicy, ResourceSna
 pub use pose::PoseVariation;
 pub use rig::{AimAt, LookAt, RigTarget, Socket};
 pub use sequence::{state_at, state_at_anchor};
+pub use status::{OperationKind, OperationStatus, OperationStatusMap, can_capture, can_edit, can_load_scene, can_reload_session, can_start};
 
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {
