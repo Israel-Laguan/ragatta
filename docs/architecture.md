@@ -47,7 +47,7 @@ flowchart TB
 1. **Zero Renderer Handles in `ragatta-core`:** `AppState` holds strictly `Serialize + Deserialize + Clone` Rust structs. Zero Bevy `Entity`, `Handle<Mesh>`, or `wgpu::Buffer` ever enters `AppState`.
 2. **Bevy ECS Is Strictly a Derived Projection:** Bevy ECS never owns the authoritative document. **Soft Restart** can tear down and rebuild the entire Bevy world from `AppState` at any time.
 3. **Single Source of Truth for glTF Geometry & Textures:** `AssetRuntime` caches each `.glb`/`.gltf` once by SHA-256 `content_hash`. Scenes store lightweight `Placement` records.
-4. **GUI, CLI, and AI Use the Same Pipe:** `ragatta-app` (human) and `ragatta-api` (MCP/REST AI agent) dispatch identical `Diff`s through `ResourcePolicy` and `reconcile()`. The app's viewport re-runs the capture engine's projection (`ragatta_runtime::live`) in its own windowed Bevy world, and its photos go through a headless `CaptureEngine`, so what it shows and shoots matches the CLI and API (see [app.md](app.md)).
+4. **GUI, CLI, and AI Use the Same Pipe:** `ragatta-app` (human) and `ragatta-api` (MCP/REST AI agent) dispatch identical `Diff`s through `ResourcePolicy` and `reconcile()`. The app's viewport incrementally updates the capture engine's projection (`ragatta_runtime::live`) in its own windowed Bevy world, and its photos go through a headless `CaptureEngine`, so what it shows and shoots matches the CLI and API (see [app.md](app.md)).
 
 ---
 
@@ -311,3 +311,11 @@ A session is a scene manifest (`<name>.json`) in the sessions directory, shared 
 - **Events:** `BusEvent::SavedTo { path, conflict }` and `BusEvent::SessionReloaded { path }`, next to `Applied`/`Rejected` (which are unchanged). The reload's `LoadScene` also produces its own `Applied`.
 - **Detach:** the API's `load_scene` (path or inline) and the app's **Open** command flush pending edits and stop syncing on success. Undoing the session's opening load or latest external reload detaches it so autosave preserves the file on disk. Switching sessions and exiting flush pending edits.
 - **Limits:** an outside write inside the same mtime tick as our own write can go undetected. An outside write that lands between the conflict check and the rename of a save can be replaced without a conflict copy. The API serializes scene mutations with session switches, reload ticks and shutdown.
+
+### Reactive desktop projection (F-025, F-026)
+
+`DiffBus::dispatch_state` returns the committed snapshot under the history lock. The desktop keeps this snapshot plus uncommitted camera navigation. Its shared broadcast receiver batches applied edits for panel refresh and passes the accumulated effects to `ragatta_runtime::live::apply_effects`. An applied edit with no rendering effects still invalidates panel data. Rejections and session notices update feedback without scheduling scene work.
+
+The viewport resolves placement IDs against the final effective scene, including groups, cut overrides and rig dependencies. Asset definition changes invalidate their users. An unchanged asset referenced by a placement edit leaves its other instances alone. Camera changes turn billboards, and pass selection affects captures only. Startup, explicit rebuild effects and broadcast lag use a full projection. Headless capture continues to rebuild each pass independently.
+
+The desktop records scene loading, session reloads and capture progress in an operation status map outside the scene document. The API tracks agent edits separately. The pure gates drive UI availability and the bus enforces resource policy.

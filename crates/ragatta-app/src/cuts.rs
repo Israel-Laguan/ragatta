@@ -11,6 +11,12 @@ pub struct CutsPanel {
     selected: Option<String>,
     /// Name/order/duration/seed edits of the selected cut; beats and cameras always come from the state.
     draft: Option<CutDef>,
+    origin: Option<CutDef>,
+    beat_origin: String,
+    revision: u64,
+    loads: u64,
+    scene_id: Option<String>,
+    stale: bool,
     /// The beat JSON being edited, and which beat id it was loaded from (`None`: a new beat).
     beat_text: String,
     beat_from: Option<String>,
@@ -34,17 +40,39 @@ impl CutsPanel {
 
     fn select(&mut self, live: &LiveScene, id: Option<String>) {
         self.draft = id.as_ref().and_then(|id| live.state.active_scene()?.cuts.iter().find(|c| &c.id == id)).cloned();
+        self.origin = self.draft.clone();
+        self.loads = live.loads;
+        self.scene_id = live.state.active_scene_id.clone();
+        self.stale = false;
+        self.beat_origin.clear();
         self.selected = self.draft.as_ref().map(|c| c.id.clone());
         (self.beat_text, self.beat_from) = (String::new(), None);
     }
 
     pub fn ui(&mut self, ui: &mut egui::Ui, live: &mut LiveScene) {
+        let revision = live.events.drain();
+        if self.revision != revision {
+            self.revision = revision;
+            if self.loads != live.loads || self.scene_id != live.state.active_scene_id {
+                self.select(live, None);
+            } else if let Some(id) = self.selected.clone() {
+                let current = live.state.active_scene().and_then(|s| s.cuts.iter().find(|c| c.id == id));
+                let dirty = self.origin != self.draft || self.beat_text != self.beat_origin;
+                self.stale = dirty && self.origin.as_ref() != current;
+                if !dirty && self.origin.as_ref() != current {
+                    self.select(live, Some(id));
+                }
+            }
+        }
         let Some(scene) = live.state.active_scene().cloned() else {
             ui.weak("Open a scene to edit its cuts.");
             return;
         };
-        if self.selected.as_ref().is_some_and(|id| !scene.cuts.iter().any(|c| &c.id == id)) {
-            self.select(live, None);
+        if self.stale {
+            ui.strong("Stale cut — live cut changed or was removed. Review before reapplying.");
+            if ui.button("Revert cut and beat").clicked() {
+                self.select(live, self.selected.clone());
+            }
         }
         ui.add_enabled_ui(live.can_edit(), |ui| {
             ui.horizontal(|ui| {
@@ -131,27 +159,47 @@ impl CutsPanel {
         let edited = (&draft.name, draft.order, draft.duration_frames, draft.deterministic_seed)
             != (&current.name, current.order, current.duration_frames, current.deterministic_seed);
         ui.horizontal(|ui| {
-            if ui.add_enabled(edited, egui::Button::new("Apply")).clicked() {
+            if ui.add_enabled(edited, egui::Button::new(if self.stale { "Reapply" } else { "Apply" })).clicked() {
                 let d = self.draft.clone().expect("checked");
                 // Cameras and beats from the state: they change through their own buttons.
                 let cut = CutDef { start: current.start.clone(), end: current.end.clone(), beats: current.beats.clone(), ..d };
-                self.run(live, "Cut applied", Diff::UpsertCut { cut });
+                if self.run(live, "Cut applied", Diff::UpsertCut { cut: cut.clone() }) {
+                    self.origin = Some(cut.clone());
+                    self.draft = Some(cut);
+                }
             }
             if ui.add_enabled(edited, egui::Button::new("Revert")).clicked() {
                 self.select(live, Some(id.clone()));
             }
             for (anchor, name) in [(CutAnchorMode::Start, "camera → Start"), (CutAnchorMode::End, "camera → End")] {
-                if ui.button(name).on_hover_text("save the current view into this anchor").clicked() {
-                    self.run(live, "Camera saved", Diff::SaveCameraToCut { cut_id: id.clone(), anchor });
+                if ui.button(name).on_hover_text("save the current view into this anchor").clicked()
+                    && self.run(live, "Camera saved", Diff::SaveCameraToCut { cut_id: id.clone(), anchor })
+                {
+                    for cut in self.origin.iter_mut().chain(&mut self.draft) {
+                        let target = match anchor {
+                            CutAnchorMode::Start => &mut cut.start,
+                            CutAnchorMode::End => &mut cut.end,
+                        };
+                        target.camera.clone_from(&live.state.active_camera);
+                    }
                 }
             }
         });
         ui.separator();
         if let Some(beat) = timeline(ui, &current) {
             self.beat_text = serde_json::to_string_pretty(&current.beats[beat]).unwrap_or_default();
+            self.beat_origin = self.beat_text.clone();
             self.beat_from = current.beats[beat].id().map(str::to_owned);
         }
         self.beat_ui(ui, live, &id);
+    }
+
+    fn sync_beats(&mut self, live: &LiveScene, cut_id: &str) {
+        if let Some(current) = live.state.active_scene().and_then(|s| s.cuts.iter().find(|c| c.id == cut_id)) {
+            for cut in self.origin.iter_mut().chain(&mut self.draft) {
+                cut.beats.clone_from(&current.beats);
+            }
+        }
     }
 
     fn beat_ui(&mut self, ui: &mut egui::Ui, live: &mut LiveScene, cut_id: &str) {
@@ -161,7 +209,15 @@ impl CutsPanel {
                 (self.beat_text, self.beat_from) = (beat_template(&light), None);
             }
             let parsed: Result<CutBeat, _> = serde_json::from_str(&self.beat_text);
-            if ui.add_enabled(parsed.is_ok(), egui::Button::new("Save beat")).clicked() {
+            let removed = self.stale
+                && self.beat_from.as_ref().is_some_and(|id| {
+                    !live
+                        .state
+                        .active_scene()
+                        .and_then(|s| s.cuts.iter().find(|c| c.id == cut_id))
+                        .is_some_and(|c| c.beats.iter().any(|b| b.id() == Some(id.as_str())))
+                });
+            if ui.add_enabled(parsed.is_ok() && !removed, egui::Button::new(if self.stale { "Reapply beat" } else { "Save beat" })).clicked() {
                 let beat = parsed.expect("checked");
                 let new_id = beat.id().map(str::to_owned);
                 let renamed = self.beat_from.clone().filter(|old| Some(old) != new_id.as_ref());
@@ -180,13 +236,20 @@ impl CutsPanel {
                 };
                 if self.run(live, "Beat saved", diff) {
                     self.beat_from = new_id;
+                    self.beat_origin = self.beat_text.clone();
+                    self.sync_beats(live, cut_id);
                 }
             }
             if let Some(old) = self.beat_from.clone()
                 && ui.button("Remove beat").clicked()
                 && self.run(live, "Beat removed", Diff::RemoveBeat { cut_id: cut_id.into(), beat_id: old })
             {
-                (self.beat_text, self.beat_from) = (String::new(), None);
+                self.sync_beats(live, cut_id);
+                if self.beat_origin == self.beat_text {
+                    self.beat_text.clear();
+                }
+                self.beat_from = None;
+                self.beat_origin.clear();
             }
             if let Err(e) = serde_json::from_str::<CutBeat>(&self.beat_text).map(|_| ())
                 && !self.beat_text.is_empty()
@@ -248,6 +311,39 @@ fn timeline(ui: &mut egui::Ui, cut: &CutDef) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_anchor_and_beat_changes_keep_unapplied_edits_fresh() {
+        use egui_kittest::{Harness, kittest::Queryable};
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/schemas/scene-manifest.example.json");
+        let mut scene = ragatta_core::load_scene_file(&path).unwrap();
+        let cut = &mut scene.cuts[0];
+        let id = cut.id.clone();
+        let text = beat_template("sun_key");
+        cut.beats = vec![serde_json::from_str(&text).unwrap()];
+        let mut live = LiveScene::new(Default::default());
+        live.dispatch(Diff::LoadScene { scene }).unwrap();
+        live.finish_loading();
+        live.state.active_camera.pos[0] += 2.;
+        let mut panel = CutsPanel::default();
+        panel.select(&live, Some(id));
+        panel.draft.as_mut().unwrap().name = "pending".into();
+        panel.beat_from = Some("beat1".into());
+        panel.beat_origin = text;
+        panel.beat_text = "unfinished".into();
+        let mut h = Harness::builder().with_size(egui::vec2(1100., 750.)).build_ui_state(|ui, (p, l): &mut (CutsPanel, LiveScene)| p.ui(ui, l), (panel, live));
+        h.run();
+        for button in ["camera → Start", "Remove beat"] {
+            h.get_by_label(button).click();
+            h.run();
+            h.run();
+            let p = &h.state().0;
+            assert!(!p.stale);
+            assert_eq!(p.draft.as_ref().unwrap().name, "pending");
+            assert_eq!(p.beat_text, "unfinished");
+        }
+        assert!(h.state().0.origin.as_ref().unwrap().beats.is_empty());
+    }
 
     #[test]
     fn the_new_beat_template_parses_as_a_known_light_beat() {

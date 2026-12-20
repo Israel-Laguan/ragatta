@@ -1170,20 +1170,23 @@
       "status": "done",
       "milestone": "M-007",
       "notes": [
-        "2026-12-19: Implemented OperationStatusMap (Idle, Pending, InProgress, Completed, Failed) and pure can_* gates in ragatta-core::status; replaced live.loading across ragatta-app and tracked statuses in ragatta-api. Folded into M-006 closeout PR to meet the 25-file minimum."
+        "2026-12-19: Implemented OperationStatusMap (Idle, Pending, InProgress, Completed, Failed) and pure can_* gates in ragatta-core::status; replaced live.loading across ragatta-app and tracked statuses in ragatta-api. Folded into M-006 closeout PR to meet the 25-file minimum.",
+        "2026-12-20: Completed desktop capture and session watcher status wiring on m7-reactive. Tests cover progress, worker disconnect, completion, malformed external JSON and recovery. Existing operation kinds and pure gates retained."
       ],
       "created": "2026-11-30",
-      "updated": "2026-12-19"
+      "updated": "2026-12-20"
     },
     {
       "id": "F-026",
       "type": "feature",
       "title": "UI as BusEvent subscriber: panels and HUD react to bus events instead of reading state after each dispatch; projection applies SideEffects per placement instead of re-projecting the whole scene (removes the viewport.rs shortcut)",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-007",
-      "notes": [],
+      "notes": [
+        "2026-12-20: Shared BusEvent subscriber and incremental live projection implemented on m7-reactive. All six effects checked against a fresh projection before deleting the shortcut. Verified hidden socket parents, lag recovery, stale drafts, workspace fmt, strict Clippy and workspace tests on llvmpipe. All four fixture PNG passes matched pre-change bytes. The opt-in two-process watcher cold runs matched too."
+      ],
       "created": "2026-11-30",
-      "updated": "2026-11-30"
+      "updated": "2026-12-20"
     },
     {
       "id": "F-027",

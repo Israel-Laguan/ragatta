@@ -40,7 +40,7 @@ Estimates include tests, docs and mechanical changes. Each row owns its listed i
 
 | Plan | Branch | Items in order | Dependencies and estimates |
 |---|---|---|---|
-| [Plan](pr-m7-reactive.md) | m7-reactive | F-026 | After M-006 closes (`F-025` folded into M-006 closeout PR). 16–22 files, 450–500 lines. |
+| [Plan](pr-m7-reactive.md) | m7-reactive | F-026 | Implemented locally after #28, including desktop capture and session reload tracking for F-025. Awaiting PR closeout. |
 | [Plan](pr-m7-recovery.md) | m7-recovery | F-027, F-028 | After m7-reactive. 25–32 files, 700–950 lines. Closes M-007. |
 | [Plan](pr-m8-canonical-rig.md) | m8-canonical-rig | T-090, T-091, T-092, T-093, T-094, F-036, S-018 | M-008 independent of M-007; likely split at T-092\|T-093 into m8-canonical-rig and m8-rebake. |
 | [Plan](pr-m9-teatrino-prep.md) | m9-teatrino-prep | T-095, T-072, T-071, F-035, T-096, T-097, F-037, T-098 | M-009 after M-008 closes; expect split after T-095 migration. |

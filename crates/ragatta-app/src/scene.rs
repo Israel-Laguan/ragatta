@@ -44,6 +44,9 @@ pub struct ScenePanel {
     draft: Option<Draft>,
     /// The scene the selection, draft and pending delete question belong to.
     loads: u64,
+    revision: u64,
+    pub(crate) stale: bool,
+    multi_origin: Vec<Placement>,
     /// The active scene when the selection was made: Undo of an Open swaps scenes without a load.
     scene_id: Option<String>,
     /// What the draft was copied from: a clean draft (equal to this) follows the scene, e.g. after Undo.
@@ -73,6 +76,8 @@ impl ScenePanel {
 
     pub fn deselect(&mut self) {
         (self.selection, self.anchor, self.draft, self.confirm_delete) = (vec![], None, None, None);
+        self.stale = false;
+        self.multi_origin.clear();
         self.multi = MultiEdit::default();
     }
 
@@ -85,6 +90,7 @@ impl ScenePanel {
             ([Sel::Group(id)], Some(s)) => s.groups.get(id).cloned().map(Draft::Group),
             _ => None,
         };
+        self.stale = false;
         self.multi = MultiEdit::default();
         (self.loads, self.scene_id) = (live.loads, live.state.active_scene_id.clone());
         self.origin = self.draft.clone();
@@ -92,10 +98,34 @@ impl ScenePanel {
         // A selection set by an action (clone, ungroup, ...) restarts Shift ranges from its last row.
         self.anchor = selection.last().cloned();
         self.selection = selection;
+        self.multi_origin = self.selected_placements(live);
+    }
+
+    pub(crate) fn accept_multi_values(&mut self, live: &LiveScene) {
+        self.multi_origin = self.selected_placements(live);
+        self.stale = false;
+    }
+
+    fn selected_placements(&self, live: &LiveScene) -> Vec<Placement> {
+        if self.selection.len() < 2 {
+            return vec![];
+        }
+        self.selection
+            .iter()
+            .filter_map(|s| match s {
+                Sel::Placement(id) => live.state.active_scene()?.placements.get(id).cloned(),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Undo/redo can remove what is selected; drop it (and its stale draft).
-    pub(crate) fn prune_selection(&mut self, live: &LiveScene) {
+    pub(crate) fn prune_selection(&mut self, live: &mut LiveScene) {
+        let revision = live.events.drain();
+        if self.revision == revision {
+            return;
+        }
+        self.revision = revision;
         // A different scene was opened: ids may repeat there, but the draft and pending edits are the old scene's.
         if self.loads != live.loads || self.scene_id != live.state.active_scene_id {
             self.deselect();
@@ -112,8 +142,18 @@ impl ScenePanel {
         // Undo/redo changed the selected item under a clean draft: show it (an edited draft is kept).
         if current.is_some() && current != self.origin && self.draft == self.origin {
             self.draft = current.clone();
-            self.origin = current;
+            self.origin = current.clone();
         }
+        self.stale = self.draft != self.origin && current != self.origin;
+        if self.stale {
+            return;
+        }
+        let selected = self.selected_placements(live);
+        if self.selection.len() > 1 && self.multi.pending() {
+            self.stale = self.multi_origin != selected || self.selection.iter().any(|s| !s.exists_in(scene));
+            return;
+        }
+        self.multi_origin = selected;
         let kept: Vec<Sel> = self.selection.iter().filter(|s| s.exists_in(scene)).cloned().collect();
         if kept.len() != self.selection.len() {
             let focus = self.focus_inspector;
@@ -180,12 +220,17 @@ impl ScenePanel {
         }
         let Some(sid) = live.state.active_scene_id.clone() else { return };
         let (Some(sel), Some(draft)) = (self.selection.first().cloned(), self.draft.as_ref()) else { return };
-        let modified = match (draft, live.state.active_scene()) {
-            (Draft::Placement(p), Some(s)) => s.placements.get(&p.id) != Some(p),
-            (Draft::Light(l), Some(s)) => s.lights.get(&l.id) != Some(l),
-            (Draft::Group(g), Some(s)) => s.groups.get(&g.id) != Some(g),
-            _ => false,
-        };
+        if self.stale {
+            ui.strong("Stale draft — live item changed or was removed. Revert or reapply your edits.");
+        }
+        let exists = live.state.active_scene().is_some_and(|s| sel.exists_in(s));
+        let modified = self.stale
+            || match (draft, live.state.active_scene()) {
+                (Draft::Placement(p), Some(s)) => s.placements.get(&p.id) != Some(p),
+                (Draft::Light(l), Some(s)) => s.lights.get(&l.id) != Some(l),
+                (Draft::Group(g), Some(s)) => s.groups.get(&g.id) != Some(g),
+                _ => false,
+            };
         ui.add_enabled_ui(live.can_edit(), |ui| {
             ui.horizontal(|ui| {
                 ui.strong(match &sel {
@@ -193,7 +238,7 @@ impl ScenePanel {
                     Sel::Light(id) => format!("Light {id}"),
                     Sel::Group(id) => format!("Group {id}"),
                 });
-                if ui.add_enabled(modified, egui::Button::new("Apply")).clicked() {
+                if ui.add_enabled(modified && exists, egui::Button::new(if self.stale { "Reapply" } else { "Apply" })).clicked() {
                     let diff = match self.draft.as_ref() {
                         Some(Draft::Placement(p)) => Diff::UpsertPlacement { scene_id: sid.clone(), placement: p.clone() },
                         Some(Draft::Light(l)) => Diff::UpsertLight { scene_id: sid.clone(), light: l.clone() },
@@ -205,7 +250,11 @@ impl ScenePanel {
                     }
                 }
                 if ui.add_enabled(modified, egui::Button::new("Revert")).clicked() {
-                    self.select(live, sel.clone());
+                    if exists {
+                        self.select(live, sel.clone());
+                    } else {
+                        self.deselect();
+                    }
                 }
             });
             let (library, scene) = (&live.state.library, live.state.active_scene());

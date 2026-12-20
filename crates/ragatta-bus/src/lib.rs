@@ -131,6 +131,20 @@ impl DiffBus {
         build: impl FnOnce(&AppState) -> Result<Diff, ReconcileError>,
         snapshot: &ResourceSnapshot,
     ) -> Result<Vec<SideEffect>, DispatchError> {
+        self.run(build, snapshot, |_, effects| effects)
+    }
+
+    /// Snapshot of exactly this commit, without a second read racing another writer.
+    pub fn dispatch_state(&self, diff: Diff, snapshot: &ResourceSnapshot) -> Result<AppState, DispatchError> {
+        self.run(|_| Ok(diff), snapshot, |state, _| state.clone())
+    }
+
+    fn run<T>(
+        &self,
+        build: impl FnOnce(&AppState) -> Result<Diff, ReconcileError>,
+        snapshot: &ResourceSnapshot,
+        reply: impl FnOnce(&AppState, Vec<SideEffect>) -> T,
+    ) -> Result<T, DispatchError> {
         let mut g = self.inner.lock().unwrap();
         let built = build(&g.0);
         let op = built.as_ref().map_or_else(|_| "build".to_owned(), op_name);
@@ -144,7 +158,7 @@ impl DiffBus {
             Ok((next, effects)) => {
                 g.0 = next;
                 self.log.push("info", "diff applied", serde_json::json!({ "op": op, "effects": effects.len() }));
-                (BusEvent::Applied { op, effects: effects.clone() }, Ok(effects))
+                (BusEvent::Applied { op, effects: effects.clone() }, Ok(reply(&g.0, effects)))
             }
             Err(error) => {
                 self.log.push("warn", "diff rejected", serde_json::json!({ "op": op, "error": error.to_string() }));

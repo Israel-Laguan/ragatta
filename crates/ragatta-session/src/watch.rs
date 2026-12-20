@@ -128,6 +128,11 @@ impl SessionSync {
         }
     }
 
+    /// A failed tick with no unsaved edits is a reload failure.
+    pub fn is_synced(&self, scene: &SceneDoc) -> bool {
+        scene == &self.synced
+    }
+
     /// Call often (the caller's frame or a ~250 ms timer); `scene` is the active scene. Does the I/O and says what happened.
     pub fn tick(&mut self, now: Instant, scene: Option<&SceneDoc>) -> Option<Synced> {
         let scene = scene?;
@@ -135,7 +140,7 @@ impl SessionSync {
             self.seen = scene.clone();
             self.changed_at = now;
         }
-        if *scene != self.synced {
+        if !self.is_synced(scene) {
             if now.duration_since(self.changed_at) < DEBOUNCE {
                 return None;
             }

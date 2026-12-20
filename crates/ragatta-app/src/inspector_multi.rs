@@ -19,6 +19,10 @@ pub struct MultiEdit {
 }
 
 impl MultiEdit {
+    pub(crate) fn pending(&self) -> bool {
+        self.touched() || self.by != [0.; 3]
+    }
+
     fn touched(&self) -> bool {
         self.pos.iter().chain(&self.rot).chain(&self.scale).any(Option::is_some) || self.visible.is_some()
     }
@@ -95,6 +99,16 @@ impl ScenePanel {
                 _ => None,
             })
             .collect();
+        if self.stale {
+            ui.strong("Stale selection — check live values before reapplying.");
+            if ui.button("Revert selection edits").clicked() {
+                self.set_selection(live, self.selection.iter().filter(|s| s.exists_in(&scene)).cloned().collect());
+                return;
+            }
+            if self.selection.iter().any(|s| !s.exists_in(&scene)) {
+                return;
+            }
+        }
         ui.strong(format!("{} items selected", self.selection.len()));
         if chosen.is_empty() {
             ui.weak("Select placements to edit them together.");
@@ -123,14 +137,18 @@ impl ScenePanel {
             });
             let touched = m.touched();
             ui.horizontal(|ui| {
-                let apply = ui.add_enabled(touched, egui::Button::new("Apply to all")).clicked();
+                let apply = ui.add_enabled(touched, egui::Button::new(if self.stale { "Reapply to all" } else { "Apply to all" })).clicked();
                 let revert = ui.add_enabled(touched, egui::Button::new("Revert")).clicked();
                 if revert {
                     self.multi = MultiEdit { by: self.multi.by, ..Default::default() };
+                    if !self.multi.pending() {
+                        self.accept_multi_values(live);
+                    }
                 }
                 if apply {
                     let edited: Vec<Placement> = chosen.iter().map(|p| self.multi.applied(p)).collect();
                     if self.run(live, "Applied", upsert(edited)) {
+                        self.accept_multi_values(live);
                         self.multi = MultiEdit { by: self.multi.by, ..Default::default() };
                     }
                 }
@@ -146,6 +164,7 @@ impl ScenePanel {
                 let by = self.multi.by;
                 let edited: Vec<Placement> = chosen.iter().map(|p| moved(&scene, p, by)).collect();
                 if self.run(live, "Moved", upsert(edited)) {
+                    self.accept_multi_values(live);
                     self.multi.by = [0.0; 3];
                 }
             }
