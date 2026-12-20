@@ -46,12 +46,12 @@ fn main() {
         // Claim 1: Profiles
         let c1 = profile.missing_core_bones.is_empty();
         // Claim 2: Pose FK <= 2 deg
-        let fk_pose = check_canonical_fk(&skel, &profile, &sit_pose, 2.0);
+        let fk_pose = check_canonical_fk(&skel, &profile, &sit_pose, 2.0).expect("generated profile should reference nodes in this asset");
         let c2 = fk_pose.passed;
         // Claim 3: Clip FK <= 2 deg at every frame
         let mut max_clip_err = 0.0_f32;
         for &t in &walking_clip.sample_times_sec {
-            let r = check_canonical_fk(&skel, &profile, &walking_clip.sample(t), 2.0);
+            let r = check_canonical_fk(&skel, &profile, &walking_clip.sample(t), 2.0).expect("generated profile should reference nodes in this asset");
             if r.max_error_deg > max_clip_err {
                 max_clip_err = r.max_error_deg;
             }
