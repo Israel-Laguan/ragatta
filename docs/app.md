@@ -12,6 +12,10 @@ Building it needs the Wayland client headers (`wayland-sys` asks pkg-config for 
 
 Every edit goes through `ragatta-bus` as a `Diff`: the same resource policy, validation, log and undo history as an AI agent's edits. Panels that edit an asset, placement, light or cut work on a draft; **Apply** sends one Diff (one undo step), **Revert** drops the draft.
 
+Clean drafts follow edits and undo. A rejected edit leaves your work in place. If another process reloads the same session and changes the item you were editing, the Inspector or Cuts tab flags the draft as stale. **Revert** loads the latest values. **Reapply** sends your draft through validation again and can replace outside changes. If the item was removed, discard the draft or undo the removal first. Opening a scene explicitly resets scene and cut selections, even for the same scene ID.
+
+The Photo tab tracks capture progress even while hidden. You can continue editing while a capture renders its submitted snapshot. The next capture becomes available when the worker finishes or reports a failure.
+
 ## Layout
 
 | Tab | What it does |

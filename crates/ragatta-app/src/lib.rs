@@ -6,6 +6,7 @@ pub mod bookmarks;
 pub mod camera;
 pub mod cuts;
 pub mod dock;
+mod events;
 pub mod hud;
 pub mod inspector_multi;
 pub mod outliner;
@@ -26,4 +27,13 @@ pub struct Panels {
     pub scene: scene::ScenePanel,
     pub cuts: cuts::CutsPanel,
     pub photo: photo::PhotoPanel,
+}
+
+pub fn refresh(mut live: ResMut<viewport::LiveScene>, mut panels: ResMut<Panels>, mut shell: ResMut<shell::Shell>) {
+    panels.photo.poll(&mut live);
+    live.events.drain();
+    if let Some(notice) = live.events.notice.take() {
+        shell.status = notice;
+    }
+    panels.scene.prune_selection(&mut live);
 }

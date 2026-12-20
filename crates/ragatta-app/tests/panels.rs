@@ -772,3 +772,29 @@ fn bulk_cut_overrides_undo_and_redo_in_one_step_in_app() {
     assert_eq!(end_overrides.get(&p1).and_then(|o| o.visible), Some(false));
     assert_eq!(end_overrides.get(&p2).and_then(|o| o.visible), Some(false));
 }
+
+#[test]
+fn rejected_edits_and_outside_changes_keep_the_inspector_draft() {
+    use ragatta_core::{OperationKind, OperationStatus};
+    let mut h = both();
+    row(&h, "grp_window_wall").click();
+    h.run();
+    let mut outside = scene(&h);
+    let visible = outside.groups["grp_window_wall"].visible;
+    h.get_all_by_role(egui::accesskit::Role::CheckBox).last().unwrap().click();
+    h.run();
+    assert!(h.state_mut().1.dispatch(Diff::Batch { diffs: vec![] }).is_err());
+    h.run();
+    outside.groups.get_mut("grp_window_wall").unwrap().transform.pos[0] += 2.;
+    let live = &mut h.state_mut().1;
+    live.set_status(OperationKind::SessionReload, OperationStatus::Pending);
+    live.dispatch(Diff::LoadScene { scene: outside }).unwrap();
+    live.announce_reloaded("outside.json".into());
+    live.set_status(OperationKind::SessionReload, OperationStatus::Completed);
+    live.finish_loading();
+    h.run();
+    assert_eq!(scene(&h).groups["grp_window_wall"].visible, visible);
+    h.get_by_label("Reapply").click();
+    h.run();
+    assert_ne!(scene(&h).groups["grp_window_wall"].visible, visible);
+}

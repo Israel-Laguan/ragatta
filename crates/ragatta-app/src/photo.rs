@@ -5,7 +5,7 @@
 use crate::viewport::LiveScene;
 use bevy::prelude::*;
 use bevy_egui::egui;
-use ragatta_core::{AppState, CutAnchorMode, CutDef, Diff, RenderPassMode, state_at, state_at_anchor};
+use ragatta_core::{AppState, CutAnchorMode, CutDef, Diff, OperationKind, OperationStatus, RenderPassMode, state_at, state_at_anchor};
 use ragatta_runtime::{CaptureEngine, CaptureRequest};
 use std::path::PathBuf;
 use std::sync::{Mutex, mpsc};
@@ -48,6 +48,7 @@ pub struct PhotoPanel {
     size: Option<(u32, u32)>,
     out_dir: String,
     sequence_cut: String,
+    revision: u64,
     running: Option<Running>,
     status: String,
     bookmarks: crate::bookmarks::CameraBookmarks,
@@ -92,13 +93,28 @@ impl PhotoPanel {
         self.status.clear();
     }
 
-    fn poll(&mut self) {
+    pub(crate) fn poll(&mut self, live: &mut LiveScene) {
         let Some(run) = self.running.as_mut() else { return };
         let rx = run.rx.get_mut().unwrap_or_else(|e| e.into_inner());
-        while let Ok(p) = rx.try_recv() {
+        loop {
+            let p = match rx.try_recv() {
+                Ok(p) => p,
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(_) => Progress::Done(Err("capture worker disconnected".into())),
+            };
             match p {
-                Progress::Shot => run.done += 1,
+                Progress::Shot => {
+                    run.done += 1;
+                    live.set_status(OperationKind::Capture, OperationStatus::InProgress { progress: run.done as f32 / run.total.max(1) as f32 });
+                }
                 Progress::Done(r) => {
+                    live.set_status(
+                        OperationKind::Capture,
+                        match &r {
+                            Ok(_) => OperationStatus::Completed,
+                            Err(message) => OperationStatus::Failed { message: message.clone() },
+                        },
+                    );
                     self.status = r.unwrap_or_else(|e| format!("Error: {e}"));
                     self.running = None;
                     return;
@@ -108,7 +124,13 @@ impl PhotoPanel {
     }
 
     pub fn ui(&mut self, ui: &mut egui::Ui, live: &mut LiveScene) {
-        self.poll();
+        let revision = live.events.drain();
+        if self.revision != revision {
+            self.revision = revision;
+            if !live.state.active_scene().is_some_and(|s| s.cuts.iter().any(|c| c.id == self.sequence_cut)) {
+                self.sequence_cut.clear();
+            }
+        }
         let Some(scene) = live.state.active_scene().cloned() else {
             ui.weak("Open a scene to shoot it.");
             return;
@@ -117,7 +139,7 @@ impl PhotoPanel {
             self.out_dir = "renders".into();
         }
         let (mut w, mut h) = self.size.unwrap_or((scene.render_width, scene.render_height));
-        let busy = self.running.is_some() || !live.can_capture();
+        let busy = !live.can_capture();
 
         // State edits wait while a scene loads, as in the other panels.
         ui.add_enabled_ui(live.can_edit(), |ui| {
@@ -165,7 +187,7 @@ impl PhotoPanel {
         ui.add_enabled_ui(!busy, |ui| {
             ui.horizontal(|ui| {
                 if ui.button("Capture photo").on_hover_text("the current view, in the selected pass").clicked() {
-                    self.submit(scene.fps, out.photo(&live.state, &scene.id));
+                    self.submit(scene.fps, out.photo(&live.state, &scene.id), live);
                 }
                 ui.separator();
                 let label = if self.sequence_cut.is_empty() { "cut…" } else { self.sequence_cut.as_str() };
@@ -176,11 +198,11 @@ impl PhotoPanel {
                 });
                 let cut = scene.cuts.iter().find(|c| c.id == self.sequence_cut);
                 if ui.add_enabled(cut.is_some(), egui::Button::new("Export sequence")).clicked() {
-                    self.submit(scene.fps, out.sequence(&live.state, cut.expect("checked")));
+                    self.submit(scene.fps, out.sequence(&live.state, cut.expect("checked")), live);
                 }
                 ui.separator();
                 if ui.add_enabled(!scene.cuts.is_empty(), egui::Button::new("Contact sheet")).on_hover_text("start and end of every cut").clicked() {
-                    self.submit(scene.fps, out.sheet(&live.state, &scene.cuts));
+                    self.submit(scene.fps, out.sheet(&live.state, &scene.cuts), live);
                 }
                 let cam = live.state.active_camera.clone();
                 for diff in self.bookmarks.ui(ui, &live.state, &cam) {
@@ -198,10 +220,16 @@ impl PhotoPanel {
         }
     }
 
-    fn submit(&mut self, fps: u32, job: Result<Job, String>) {
+    fn submit(&mut self, fps: u32, job: Result<Job, String>, live: &mut LiveScene) {
         match job.and_then(|j| std::fs::create_dir_all(&j.dir).map(|()| j).map_err(|e| e.to_string())) {
-            Ok(job) => self.start(fps, job),
-            Err(e) => self.status = format!("Error: {e}"),
+            Ok(job) => {
+                live.set_status(OperationKind::Capture, OperationStatus::Pending);
+                self.start(fps, job);
+            }
+            Err(e) => {
+                self.status = format!("Error: {e}");
+                live.set_status(OperationKind::Capture, OperationStatus::Failed { message: e });
+            }
         }
     }
 }
@@ -263,6 +291,21 @@ mod tests {
 
     /// The fixture scene's contact sheet through the worker thread and a real headless engine (skips without a GPU adapter).
     #[test]
+    fn progress_and_disconnection_are_visible_even_with_the_tab_closed() {
+        let (tx, rx) = mpsc::channel();
+        let mut panel = PhotoPanel::default();
+        panel.running = Some(Running { rx: Mutex::new(rx), done: 0, total: 2 });
+        let mut live = LiveScene::new(AppState::default());
+        tx.send(Progress::Shot).unwrap();
+        panel.poll(&mut live);
+        assert_eq!(live.statuses.get(OperationKind::Capture), OperationStatus::InProgress { progress: 0.5 });
+        drop(tx);
+        panel.poll(&mut live);
+        assert!(matches!(live.statuses.get(OperationKind::Capture), OperationStatus::Failed { .. }));
+        assert!(panel.running.is_none());
+    }
+
+    #[test]
     fn contact_sheet_job_writes_every_anchor_and_the_sheet() {
         let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
         let mut state = AppState::default();
@@ -275,16 +318,19 @@ mod tests {
         let out = Out { dir: d.path().to_path_buf(), size: (160, 90), pass: RenderPassMode::PbrLit };
         let cuts = state.active_scene().unwrap().cuts.clone();
         let mut panel = PhotoPanel::default();
-        panel.submit(24, out.sheet(&state, &cuts));
+        let mut live = LiveScene::new(state.clone());
+        panel.submit(24, out.sheet(&state, &cuts), &mut live);
+        assert!(live.statuses.is_active(OperationKind::Capture));
         let start = std::time::Instant::now();
         while panel.running.is_some() {
             assert!(start.elapsed().as_secs() < 120, "capture job did not finish");
             std::thread::sleep(std::time::Duration::from_millis(50));
-            panel.poll();
+            panel.poll(&mut live);
         }
         if panel.status.contains("render engine unavailable") {
             return eprintln!("SKIP: {}", panel.status);
         }
+        assert_eq!(live.statuses.get(OperationKind::Capture), OperationStatus::Completed);
         assert!(panel.status.starts_with("contact sheet"), "{}", panel.status);
         for c in &cuts {
             for anchor in ["start", "end"] {

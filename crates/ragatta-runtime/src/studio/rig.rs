@@ -135,7 +135,11 @@ pub(super) fn apply(world: &mut World) -> Result<(), RuntimeError> {
     let roots: HashMap<String, (Entity, Placed)> = world.query::<(Entity, &Placed)>().iter(world).map(|(e, p)| (p.id.clone(), (e, p.clone()))).collect();
     let placements: Vec<&Placement> = roots.values().map(|(_, p)| &p.placement).collect();
     let ids: Vec<String> = order(placements).map_err(RuntimeError::Asset)?.into_iter().map(str::to_string).collect();
+    let subset = world.remove_resource::<super::effects::RigSubset>();
     for id in ids {
+        if subset.as_ref().is_some_and(|s| !s.0.contains(&id)) {
+            continue;
+        }
         let (root, placed) = &roots[&id];
         if let Some(l) = &placed.placement.look_at {
             look(world, &roots, *root, placed, l)?;

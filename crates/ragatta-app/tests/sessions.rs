@@ -114,6 +114,23 @@ mod sync {
     }
 
     #[test]
+    fn invalid_external_json_reports_reload_failure_and_recovers() {
+        let d = tempfile::tempdir().unwrap();
+        let (mut shell, mut live) = world(d.path());
+        shell.sessions.name = "a".into();
+        shell.sessions.create(&mut live).unwrap();
+        let file = d.path().join("a.json");
+        let start = Instant::now();
+        for (t, content) in [(1, "{"), (2, r#"{"schemaVersion":1,"id":"a","name":"fixed"}"#)] {
+            std::fs::write(&file, content).unwrap();
+            std::fs::File::options().write(true).open(&file).unwrap().set_modified(SystemTime::now() + Duration::from_secs(t * 10)).unwrap();
+            let result = shell.sessions.tick(&mut live, start + Duration::from_secs(t)).unwrap();
+            assert_eq!(result.is_ok(), t == 2);
+            assert_eq!(matches!(live.statuses.get(ragatta_core::OperationKind::SessionReload), ragatta_core::OperationStatus::Failed { .. }), t == 1);
+        }
+    }
+
+    #[test]
     fn edits_are_autosaved_after_the_debounce_and_outside_edits_reload_once() {
         let d = tempfile::tempdir().unwrap();
         let (mut shell, mut live) = world(d.path());
@@ -140,6 +157,7 @@ mod sync {
         std::fs::write(&file, serde_json::json!({ "schemaVersion": 1, "id": "a", "name": "a", "renderWidth": 777 }).to_string()).unwrap();
         std::fs::File::options().write(true).open(&file).unwrap().set_modified(SystemTime::now() + Duration::from_secs(10)).unwrap();
         assert!(shell.sessions.tick(&mut live, at(3.0)).is_some_and(|r| r.is_ok()));
+        assert_eq!(live.statuses.get(ragatta_core::OperationKind::SessionReload), ragatta_core::OperationStatus::Completed);
         assert_eq!(live.state.active_scene().unwrap().render_width, 777);
         events = std::iter::from_fn(|| rx.try_recv().ok()).collect();
         assert!(matches!(events.as_slice(), [BusEvent::Applied { op, .. }, BusEvent::SessionReloaded { .. }] if op == "loadScene"), "{events:?}");

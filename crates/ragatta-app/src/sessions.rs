@@ -5,7 +5,7 @@
 
 use crate::viewport::LiveScene;
 use bevy_egui::egui;
-use ragatta_core::{Diff, SceneDoc, UndoWatch};
+use ragatta_core::{Diff, OperationKind, OperationStatus, SceneDoc, UndoWatch};
 use ragatta_session::watch::{SessionSync, Synced};
 use ragatta_session::{DEFAULT_DIR, SessionStore};
 use std::time::{Duration, Instant, SystemTime};
@@ -179,7 +179,8 @@ impl Sessions {
         match a.sync.tick(now, live.state.active_scene())? {
             Synced::Reload { path, scene } => {
                 let doc = *scene;
-                Some(match live.dispatch(Diff::LoadScene { scene: doc.clone() }) {
+                live.set_status(OperationKind::SessionReload, OperationStatus::InProgress { progress: 0.0 });
+                let result = match live.dispatch(Diff::LoadScene { scene: doc }) {
                     Ok(()) => {
                         if let Some(active) = live.state.active_scene().cloned() {
                             if let Some(a) = self.attached.as_mut() {
@@ -202,7 +203,19 @@ impl Sessions {
                         }
                         Err(format!("could not apply the outside change to {name}: {e}"))
                     }
-                })
+                };
+                live.set_status(
+                    OperationKind::SessionReload,
+                    match &result {
+                        Ok(_) => OperationStatus::Completed,
+                        Err(message) => OperationStatus::Failed { message: message.clone() },
+                    },
+                );
+                Some(result)
+            }
+            Synced::Failed(message) if live.state.active_scene().is_some_and(|s| a.sync.is_synced(s)) => {
+                live.set_status(OperationKind::SessionReload, OperationStatus::Failed { message: message.clone() });
+                Some(Err(message))
             }
             done => Some(self.finish(live, &name, done).map(|s| s.replacen("Saved", "Autosaved", 1))),
         }

@@ -1,4 +1,4 @@
-# PR plan: m7-reactive (planned)
+# PR plan: m7-reactive (implemented locally)
 
 Make the app reactive instead of polling state after every dispatch: `OperationStatus` map and pure `can_*` gates (`F-025`, folded into the M-006 closeout PR), then have panels/HUD subscribe to `BusEvent`s and project only the `SideEffect`s of each applied `Diff` (`F-026`). This removes the `viewport.rs` shortcut that re-projects the whole scene after every edit.
 
@@ -6,7 +6,11 @@ Branch from main only after M-006 closes. Use the session events shipped in #10.
 
 `tracker/items.json` is the source of truth for item status; edit it only with `tracker/tracker.py`. This plan file and `tracker/prs/README.md` are hand-maintained.
 
-## Context and working assumptions
+## Implementation update
+
+M-006 and F-025 landed in #28. This branch completes desktop capture and watcher status tracking with the existing operation kinds. F-026 uses a shared bus subscriber, preserves stale drafts on outside edits and applies incremental PBR updates. The equivalence test passed before removing the temporary rebuild switch. See the tracker notes for verification.
+
+## Original context and working assumptions
 
 - Today the app reads `live.state` after each dispatch and `crates/ragatta-app/src/viewport.rs` marks `dirty` so the next frame re-projects the entire scene (`// shortcut: every edit re-projects the whole scene`). `F-026` replaces that with per-`SideEffect` updates (`SyncCamera`, `SyncPlacement`, `DespawnPlacement`, `LoadAsset`, `SyncRenderPass`, `RebuildProjection`).
 - `F-025` defines `OperationStatus` with `Idle`, `Pending`, `InProgress { progress }`, `Completed` and `Failed` for scene load, capture, session reload and agent edits. Statuses are keyed by operation id and contain no Bevy handles; `AppState` stays pure and serializable.

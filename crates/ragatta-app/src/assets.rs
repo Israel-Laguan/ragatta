@@ -19,6 +19,8 @@ pub struct AssetPanel {
     selected: Option<String>,
     /// Inspector edits not yet applied; `None` until an asset is selected.
     draft: Option<AssetDef>,
+    origin: Option<AssetDef>,
+    revision: u64,
     status: String,
     /// Set when an asset gets selected: the dock brings the Inspector tab to the front.
     pub focus_inspector: bool,
@@ -33,6 +35,8 @@ impl AssetPanel {
             import_kind: AssetKind::Prop,
             selected: None,
             draft: None,
+            origin: None,
+            revision: 0,
             status: String::new(),
             focus_inspector: false,
         }
@@ -44,6 +48,7 @@ impl AssetPanel {
 
     fn select(&mut self, live: &LiveScene, id: Option<String>) {
         self.draft = id.as_ref().and_then(|id| live.state.library.get(id)).cloned();
+        self.origin = self.draft.clone();
         self.focus_inspector |= id.is_some();
         self.selected = id;
     }
@@ -61,18 +66,29 @@ impl AssetPanel {
     /// Dispatches the draft; on success the draft matches the library again.
     pub fn apply(&mut self, live: &mut LiveScene) -> Result<(), String> {
         let asset = self.draft.clone().ok_or("no asset selected")?;
-        live.dispatch(Diff::ImportAsset { asset })
+        live.dispatch(Diff::ImportAsset { asset })?;
+        self.origin = self.draft.clone();
+        Ok(())
     }
 
     fn report(&mut self, ok: &str, result: Result<(), String>) {
         self.status = result.map_or_else(|e| format!("Error: {e}"), |()| ok.to_owned());
     }
 
-    pub fn library_ui(&mut self, ui: &mut egui::Ui, live: &mut LiveScene) {
-        // Undo/redo or a scene load can drop or change the selected asset under us.
-        if self.selected.as_ref().is_some_and(|id| !live.state.library.contains_key(id)) {
-            self.select(live, None);
+    fn refresh(&mut self, live: &mut LiveScene) {
+        let revision = live.events.drain();
+        if self.revision != revision && self.draft == self.origin {
+            self.draft = self.selected.as_ref().and_then(|id| live.state.library.get(id)).cloned();
+            self.origin = self.draft.clone();
+            if self.draft.is_none() {
+                self.selected = None;
+            }
         }
+        self.revision = revision;
+    }
+
+    pub fn library_ui(&mut self, ui: &mut egui::Ui, live: &mut LiveScene) {
+        self.refresh(live);
         ui.add_enabled_ui(live.can_edit(), |ui| {
             ui.add(egui::TextEdit::singleline(&mut self.import_path).hint_text("model.glb / model.gltf to import").desired_width(f32::INFINITY));
             ui.horizontal(|ui| {
@@ -108,15 +124,22 @@ impl AssetPanel {
     }
 
     pub fn inspector_ui(&mut self, ui: &mut egui::Ui, live: &mut LiveScene) {
+        self.refresh(live);
         let Some(draft) = &self.draft else {
             ui.weak("Select an asset in the Library.");
             return;
         };
+        let current = live.state.library.get(&draft.id);
+        let stale = current != self.origin.as_ref();
+        let exists = current.is_some();
+        if stale {
+            ui.strong("Stale asset — live definition changed or was removed.");
+        }
         let (id, modified) = (draft.id.clone(), live.state.library.get(&draft.id) != Some(draft));
         ui.add_enabled_ui(live.can_edit(), |ui| {
             ui.horizontal(|ui| {
                 ui.strong(&id);
-                if ui.add_enabled(modified, egui::Button::new("Apply")).clicked() {
+                if ui.add_enabled(modified && exists, egui::Button::new(if stale { "Reapply" } else { "Apply" })).clicked() {
                     let r = self.apply(live);
                     self.report("Applied", r);
                 }

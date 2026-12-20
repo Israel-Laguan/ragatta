@@ -14,11 +14,13 @@ pub struct Hud {
     pub grid: bool,
     pub blur: bool,
     pub text: String,
+    readout: String,
+    last: Option<(u64, ragatta_core::CameraDef)>,
 }
 
 impl Default for Hud {
     fn default() -> Self {
-        Self { axes: true, grid: true, blur: true, text: String::new() }
+        Self { axes: true, grid: true, blur: true, text: String::new(), readout: String::new(), last: None }
     }
 }
 
@@ -31,17 +33,21 @@ pub fn compute(
 ) {
     let (cam, gt) = *camera;
     let def = &live.state.active_camera;
-    let (pos, target) = (Vec3::from(def.pos), Vec3::from(def.target));
     let f = |v: Vec3| format!("{:.2}, {:.2}, {:.2}", v.x, v.y, v.z);
-    let mut text = format!(
-        "camera {}  ->  target {}\n{:.0} mm ({:.2}x of 50 mm)  fov {:.1}°  distance {:.2} m",
-        f(pos),
-        f(target),
-        def.focal_length_mm,
-        def.focal_length_mm / 50.0,
-        def.vertical_fov_rad().to_degrees(),
-        pos.distance(target)
-    );
+    if hud.last.as_ref().is_none_or(|(revision, cam)| *revision != live.events.camera || cam != def) {
+        hud.last = Some((live.events.camera, def.clone()));
+        let (pos, target) = (Vec3::from(def.pos), Vec3::from(def.target));
+        hud.readout = format!(
+            "camera {}  ->  target {}\n{:.0} mm ({:.2}x of 50 mm)  fov {:.1}°  distance {:.2} m",
+            f(pos),
+            f(target),
+            def.focal_length_mm,
+            def.focal_length_mm / 50.0,
+            def.vertical_fov_rad().to_degrees(),
+            pos.distance(target)
+        );
+    }
+    let mut text = hud.readout.clone();
     // Ground point (y = 0) under the cursor, while it is over the viewport.
     let cursor = window.cursor_position().filter(|c| rect.0.is_some_and(|r| r.contains(egui::pos2(c.x, c.y))));
     if let Some(ray) = cursor.and_then(|c| cam.viewport_to_world(gt, c).ok()) {

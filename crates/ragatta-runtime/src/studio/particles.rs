@@ -7,6 +7,8 @@ use bevy::{pbr::StandardMaterial, prelude::*};
 use ragatta_core::Particle;
 use std::collections::HashMap;
 
+#[derive(Component)]
+pub(super) struct Quad;
 pub fn spawn(world: &mut World, particles: &[Particle], camera_pos: Vec3) {
     if particles.is_empty() {
         return;
@@ -30,6 +32,6 @@ pub fn spawn(world: &mut World, particles: &[Particle], camera_pos: Vec3) {
         let pos = Vec3::from(p.pos);
         // Rectangle faces +Z; looking away from the camera turns that face towards it.
         let tf = Transform::from_translation(pos).looking_at(pos + (pos - camera_pos), Vec3::Y).with_scale(Vec3::splat(p.size_m));
-        world.spawn((Mesh3d(quad.clone()), MeshMaterial3d(material), tf, Projected));
+        world.spawn((Mesh3d(quad.clone()), MeshMaterial3d(material), tf, Quad, Projected));
     }
 }

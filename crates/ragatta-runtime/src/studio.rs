@@ -31,7 +31,9 @@ mod assembly;
 mod bind;
 mod cel;
 mod clip;
+mod effects;
 mod gltf_apply;
+pub use effects::apply_effects;
 mod particles;
 mod rig;
 mod sprite;
@@ -482,6 +484,8 @@ fn rig_closure(all: &[Placement], shown: &[bool]) -> Vec<bool> {
 /// glTF placements finish once `apply_ready_gltfs` returns true on a later frame.
 pub fn project(world: &mut World, resident: &mut Resident, state: &AppState) -> Result<(), RuntimeError> {
     clear_projected(world);
+    world.insert_resource(effects::Library(state.library.clone()));
+    world.remove_resource::<effects::RigSubset>();
     let Some(scene) = state.active_scene() else { return Ok(()) };
     world.insert_resource(GlobalAmbientLight { color: Color::WHITE, brightness: 400.0, ..default() });
     spawn_content(world, resident, state, scene, RenderPassMode::PbrLit, None)

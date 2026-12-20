@@ -87,7 +87,7 @@ fn main() -> Result<(), String> {
         .insert_resource(shell)
         .insert_resource(Panels { assets: assets::AssetPanel::new(blobs), scene: default(), cuts: default(), photo: default() })
         .add_systems(Startup, setup)
-        .add_systems(Update, (camera::input, camera::apply, viewport::sync, shell::session_sync).chain())
+        .add_systems(Update, (shell::session_sync, ragatta_app::refresh, camera::input, camera::apply, viewport::sync).chain())
         .add_systems(Last, (shell::flush_on_exit, save_prefs_on_exit))
         .add_systems(EguiPrimaryContextPass, (hud::compute, dock_ui, viewport_helpers::sync_blur, fit_camera_to_viewport).chain())
         .run();

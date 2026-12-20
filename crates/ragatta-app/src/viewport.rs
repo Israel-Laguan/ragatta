@@ -1,10 +1,10 @@
-//! Live viewport: the runtime's `AppState` projection, re-run in the app's own world whenever the state changes.
+//! Live viewport: incremental projection of applied bus effects in the app's Bevy world.
 //! F-013: every edit goes through `ragatta-bus` (resource policy, history, log), as MCP/REST edits do.
 
 use bevy::prelude::*;
 use ragatta_bus::DiffBus;
 use ragatta_core::{AppState, Diff, OperationKind, OperationStatus, OperationStatusMap};
-use ragatta_runtime::live::{Resident, apply_ready_gltfs, face_sprites, project};
+use ragatta_runtime::live::{Resident, apply_effects, apply_ready_gltfs, face_sprites};
 use std::path::Path;
 
 /// Frames the loader stays up after the projection finishes, while Bevy compiles the new meshes' pipelines (they pop in otherwise).
@@ -18,15 +18,15 @@ const READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 #[derive(Resource)]
 pub struct LiveScene {
     pub state: AppState,
-    /// Set after each dispatch: the next frame re-projects.
-    pub dirty: bool,
+    pub(crate) events: crate::events::Events,
+    committed_camera: ragatta_core::CameraDef,
     /// glTF placements spawned but not yet posed/materialised.
     pending: bool,
     /// The last projection error, shown in the UI; cleared by the next successful projection.
     pub error: Option<String>,
     /// Operation statuses keyed by `OperationKind` (replaces `loading` bool).
     pub statuses: OperationStatusMap,
-    /// Counts successful scene loads: a reload of the same scene id is still a different scene instance.
+    /// Counts explicit scene opens: a reload of the same scene id is still a different scene instance.
     pub loads: u64,
     settle: u32,
     pending_since: Option<std::time::Instant>,
@@ -38,10 +38,12 @@ pub struct LiveScene {
 
 impl LiveScene {
     pub fn new(state: AppState) -> Self {
+        let bus = DiffBus::new(state.clone());
         Self {
-            bus: DiffBus::new(state.clone()),
+            events: crate::events::Events::new(bus.subscribe()),
+            committed_camera: state.active_camera.clone(),
+            bus,
             state,
-            dirty: true,
             pending: false,
             error: None,
             statuses: {
@@ -88,18 +90,19 @@ impl LiveScene {
         let undo_redo = matches!(diff, Diff::Undo | Diff::Redo);
         let load = matches!(diff, Diff::LoadScene { .. });
         let camera = self.state.active_camera.clone();
-        let result = if !undo_redo && camera != self.bus.state().active_camera {
-            self.bus.dispatch(Diff::SetActiveCamera { camera }, &snapshot).and_then(|_| self.bus.dispatch(diff, &snapshot))
-        } else {
-            self.bus.dispatch(diff, &snapshot)
-        };
-        // shortcut: every edit re-projects the whole scene (residency keeps glTFs loaded); diff by SideEffect if edits feel slow.
-        (self.state, self.dirty) = (self.bus.state(), true);
+        if !undo_redo && camera != self.committed_camera {
+            self.bus.dispatch(Diff::SetActiveCamera { camera: camera.clone() }, &snapshot).map_err(|e| e.to_string())?;
+            self.committed_camera = camera;
+        }
+        let result = self.bus.dispatch_state(diff, &snapshot);
+        if let Ok(state) = result.as_ref() {
+            self.committed_camera = state.active_camera.clone();
+        }
         if load && result.is_ok() {
             self.statuses.set(OperationKind::SceneLoad, OperationStatus::InProgress { progress: 0.0 });
         }
-        self.loads += (load && result.is_ok()) as u64;
-        result.map(|_| ()).map_err(|e| e.to_string())
+        self.loads += (load && result.is_ok() && !self.statuses.is_active(OperationKind::SessionReload)) as u64;
+        result.map(|state| self.state = state).map_err(|e| e.to_string())
     }
 
     /// Session events for bus subscribers. Narrow on purpose: `Applied`/`Rejected` only ever come from `dispatch`, and
@@ -132,11 +135,13 @@ impl LiveScene {
 pub fn sync(world: &mut World) {
     world.resource_scope(|world, mut live: Mut<LiveScene>| {
         let live = &mut *live;
-        if live.dirty {
-            live.dirty = false;
-            match project(world, &mut live.resident, &live.state) {
+        live.events.drain();
+        let effects = std::mem::take(&mut live.events.effects);
+        if !effects.is_empty() {
+            match apply_effects(world, &mut live.resident, &live.state, &effects) {
+                Ok(false) => (),
                 // Every projection settles again, even one with nothing left to load.
-                Ok(()) => {
+                Ok(true) => {
                     (live.pending, live.error, live.settle) = (true, None, SETTLE_FRAMES);
                     (live.pending_since, live.timed_out) = (Some(std::time::Instant::now()), false);
                 }
@@ -158,7 +163,7 @@ pub fn sync(world: &mut World) {
         // T-066: sprites follow the orbit view between projections (cheap: only sprites the camera turned are touched).
         face_sprites(world, &live.state.active_camera);
         // Done (or failed): every placement is posed and materialised; the loader goes after the settle frames.
-        let waiting = live.dirty || (live.pending && !live.timed_out);
+        let waiting = live.pending && !live.timed_out;
         if waiting {
             live.settle = SETTLE_FRAMES;
         } else {
@@ -168,9 +173,7 @@ pub fn sync(world: &mut World) {
             if waiting || live.settle > 0 {
                 let progress = if waiting { 0.0 } else { 1.0 - (live.settle as f32 / SETTLE_FRAMES as f32) };
                 live.set_status(OperationKind::SceneLoad, OperationStatus::InProgress { progress });
-            } else if live.timed_out
-                && let Some(msg) = &live.error
-            {
+            } else if let Some(msg) = &live.error {
                 live.set_status(OperationKind::SceneLoad, OperationStatus::Failed { message: msg.clone() });
             } else {
                 live.finish_loading();
@@ -190,6 +193,35 @@ mod tests {
         let mut live = LiveScene::new(AppState::default());
         live.dispatch(Diff::LoadScene { scene: load_scene_file(Path::new(EXAMPLE)).unwrap() }).unwrap();
         live
+    }
+
+    #[test]
+    fn projection_preserves_roots_and_recovers_from_a_lagged_burst() {
+        use ragatta_runtime::live::Placed;
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<StandardMaterial>>();
+        let mut live = LiveScene::new(AppState::default());
+        let scene = serde_json::from_value(serde_json::json!({"schemaVersion":1,"id":"s","name":"s",
+            "placements":{"p":{"id":"p","assetId":"missing"}}}))
+        .unwrap();
+        live.dispatch(Diff::LoadScene { scene }).unwrap();
+        world.insert_resource(live);
+        sync(&mut world);
+        let root = |world: &mut World| world.query_filtered::<Entity, With<Placed>>().single(world).unwrap();
+        let first = root(&mut world);
+        let mut live = world.resource_mut::<LiveScene>();
+        live.dispatch(Diff::SetRenderPass { pass: RenderPassMode::Depth }).unwrap();
+        assert!(live.dispatch(Diff::Batch { diffs: vec![] }).is_err());
+        sync(&mut world);
+        assert_eq!(root(&mut world), first);
+        let mut live = world.resource_mut::<LiveScene>();
+        live.dispatch(Diff::SetVisible { scene_id: "s".into(), placement_id: "p".into(), visible: false }).unwrap();
+        for _ in 0..260 {
+            live.announce_saved("s".into(), None);
+        }
+        sync(&mut world);
+        assert_eq!(world.query::<&Placed>().iter(&world).count(), 0);
     }
 
     #[test]
