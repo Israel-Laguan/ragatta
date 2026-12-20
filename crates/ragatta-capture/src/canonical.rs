@@ -436,6 +436,13 @@ pub fn generate_rig_profile(path: &Path, bone_map: &BTreeMap<String, BoneTarget>
                 length_m,
                 rest_direction_local,
                 terminal_direction_local: terminal_dir,
+                parent_translation_basis: if bone == CanonicalBone::Pelvis {
+                    let parent_world = skel.nodes[idx].parent.map(|parent_idx| world_mats[parent_idx]).unwrap_or(Mat4::IDENTITY);
+                    let parent_linear_inverse = Mat3::from_mat4(parent_world).inverse();
+                    Some(Box::new((parent_linear_inverse * Mat3::from_quat(m_canon.inverse())).to_cols_array_2d()))
+                } else {
+                    None
+                },
             },
         );
     }
@@ -459,12 +466,6 @@ pub fn generate_rig_profile(path: &Path, bone_map: &BTreeMap<String, BoneTarget>
             })
             .unwrap_or(0.06)
     };
-    let root_translation_parent_basis = resolved.get(&CanonicalBone::Pelvis).map(|&pelvis_idx| {
-        let parent_world = skel.nodes[pelvis_idx].parent.map(|parent_idx| world_mats[parent_idx]).unwrap_or(Mat4::IDENTITY);
-        let parent_linear_inverse = Mat3::from_mat4(parent_world).inverse();
-        (parent_linear_inverse * Mat3::from_quat(m_canon.inverse())).to_cols_array_2d()
-    });
-
     Ok(RigProfile {
         version: 1,
         model_to_canonical_rot: m_canon.to_array(),
@@ -472,7 +473,6 @@ pub fn generate_rig_profile(path: &Path, bone_map: &BTreeMap<String, BoneTarget>
         head_size_m,
         sole_offset_l_m: sole_offset(CanonicalBone::LeftFoot),
         sole_offset_r_m: sole_offset(CanonicalBone::RightFoot),
-        root_translation_parent_basis,
         missing_core_bones,
         bones,
     })

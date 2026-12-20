@@ -593,6 +593,8 @@ pub struct BoneProfile {
     pub rest_direction_local: Vec3Arr,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal_direction_local: Option<Vec3Arr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_translation_basis: Option<Box<[[f32; 3]; 3]>>,
 }
 
 /// Auto-generated per-asset canonical rig profile (T-091).
@@ -606,8 +608,6 @@ pub struct RigProfile {
     pub head_size_m: f32,
     pub sole_offset_l_m: f32,
     pub sole_offset_r_m: f32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub root_translation_parent_basis: Option<[[f32; 3]; 3]>,
     #[serde(default)]
     pub missing_core_bones: Vec<CanonicalBone>,
     pub bones: BTreeMap<CanonicalBone, BoneProfile>,
@@ -625,8 +625,8 @@ impl RigProfile {
     /// Converts hip-height-normalized canonical root translation into the pelvis parent's glTF space.
     pub fn root_translation_in_parent(&self, root_hip_units: Vec3Arr) -> Option<Vec3> {
         let world_canon = Vec3::from(root_hip_units) * self.hip_height_m;
-        if let Some(basis) = self.root_translation_parent_basis {
-            return Some(Mat3::from_cols_array_2d(&basis) * world_canon);
+        if let Some(basis) = &self.bones.get(&CanonicalBone::Pelvis)?.parent_translation_basis {
+            return Some(Mat3::from_cols_array_2d(basis) * world_canon);
         }
         let bp = self.bones.get(&CanonicalBone::Pelvis)?;
         let r_parent = Quat::from_array(bp.corrected_parent_frame).normalize();
@@ -657,13 +657,13 @@ impl RigProfile {
                     return Err(format!("RigProfile: invalid quaternion on `{}`", bone.crosswalk_name()));
                 }
             }
+            if let Some(basis) = &bp.parent_translation_basis
+                && (!basis.iter().flatten().all(|v| v.is_finite()) || Mat3::from_cols_array_2d(basis).determinant().abs() < 1e-8)
+            {
+                return Err(format!("RigProfile: invalid parentTranslationBasis on `{}`", bone.crosswalk_name()));
+            }
             if !bp.length_m.is_finite() || bp.length_m < 0.0 {
                 return Err(format!("RigProfile: invalid lengthM on `{}`", bone.crosswalk_name()));
-            }
-        }
-        if let Some(basis) = self.root_translation_parent_basis {
-            if !basis.iter().flatten().all(|v| v.is_finite()) || Mat3::from_cols_array_2d(&basis).determinant().abs() < 1e-8 {
-                return Err("RigProfile: invalid rootTranslationParentBasis".into());
             }
         }
         let missing: Vec<_> = CanonicalBone::CORE_BONES.into_iter().filter(|bone| !self.bones.contains_key(bone)).collect();
