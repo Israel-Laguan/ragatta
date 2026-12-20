@@ -29,8 +29,12 @@ impl Service {
             let mut library = Vec::new();
             let mut unresolved = Vec::new();
             let mut skins = 0;
-            let characters: Vec<_> =
-                state.characters.values().filter(|c| scene.placements.values().any(|p| p.character_id.as_ref() == Some(&c.id))).cloned().collect();
+            let characters: Vec<_> = state
+                .characters
+                .values()
+                .filter(|c| !scene.character_overrides.contains_key(&c.id) && scene.placements.values().any(|p| p.character_id.as_ref() == Some(&c.id)))
+                .cloned()
+                .collect();
             let ids: std::collections::BTreeSet<_> = scene
                 .placements
                 .values()

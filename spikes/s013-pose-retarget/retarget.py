@@ -503,9 +503,10 @@ def validate_canonical(pose):
 
 
 def asset_bone_map(asset):
-    if "rigProfile" in asset:
-        return {k: v["nodeName"] for k, v in asset["rigProfile"]["bones"].items()}
-    return asset.get("legacyMap", asset.get("boneMap", {}))
+    nodes = {k: v["nodeName"] for k, v in asset.get("rigProfile", {}).get("bones", {}).items()}
+    nodes.update(asset.get("boneMap", {}))
+    nodes.update(asset.get("legacyMap", {}))
+    return nodes
 
 
 def missing_bones(skel, bone_map, canonical_pose):

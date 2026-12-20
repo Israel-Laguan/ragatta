@@ -158,3 +158,22 @@ fn reimporting_an_asset_must_keep_its_scene_poses_valid() {
     late.clips.clear();
     assert!(reconcile(&orphan, Diff::ImportAsset { asset: late }).is_err());
 }
+
+#[test]
+fn character_and_anchor_morph_aliases_resolve_per_layer() {
+    let mut s = state();
+    s.library.get_mut("WALKER").unwrap().morph_targets = vec!["Smile".into()];
+    let scene = s.scenes.get_mut("s").unwrap();
+    scene.character_overrides.insert(
+        "guest".into(),
+        CharacterDef { id: "guest".into(), asset_id: "WALKER".into(), morph_weights: [("Smile".into(), 0.8)].into(), ..Default::default() },
+    );
+    let p = scene.placements.get_mut("a").unwrap();
+    p.character_id = Some("guest".into());
+    p.morph_weights.insert("target0".into(), 0.4);
+    let weights = |s: &AppState| s.effective_placements().into_iter().find(|p| p.id == "a").unwrap().morph_weights;
+    assert_eq!(weights(&s), [("Smile".into(), 0.4)].into());
+    s.active_cut_id = Some("k".into());
+    s.scenes.get_mut("s").unwrap().cuts[0].start.placements.entry("a".into()).or_default().morph_weights = Some([("target0".into(), 0.)].into());
+    assert_eq!(weights(&s), [("Smile".into(), 0.)].into());
+}

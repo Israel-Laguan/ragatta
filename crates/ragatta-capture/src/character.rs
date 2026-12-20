@@ -1,5 +1,5 @@
 //! File-backed preparation. Core reconciliation stays deterministic and free of IO.
-use crate::{blob::BlobStore, canonical::generate_rig_profile, rebake};
+use crate::{blob::BlobStore, canonical::generate_scoped_profile, rebake};
 use ragatta_core::{AppState, AssetDef, AssetKind, LibraryDoc, ReconcileError, SCHEMA_VERSION, assembly::Component};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -12,7 +12,7 @@ pub fn profile_asset(asset: &mut AssetDef) -> Result<(), String> {
     }
     let path = Path::new(&asset.source_uri);
     if asset.rig_profile.is_none() && path.is_file() {
-        let profile = generate_rig_profile(path, &asset.legacy_map)?;
+        let profile = generate_scoped_profile(path, &asset.legacy_map, asset.source_node.as_deref())?;
         if !profile.bones.is_empty() {
             profile.validate()?;
             asset.rig_profile = Some(profile);
@@ -27,12 +27,9 @@ pub fn libraries(paths: &[PathBuf]) -> Result<LibraryDoc, String> {
     let mut characters = BTreeSet::new();
     for path in paths {
         let doc = ragatta_core::load_library_document(path).map_err(|e| e.to_string())?;
-        for mut a in doc.assets {
+        for a in doc.assets {
             if !ids.insert(a.id.clone()) {
                 return Err(format!("duplicate asset {}", a.id));
-            }
-            if a.rig_profile.is_some() || !a.legacy_map.is_empty() || !a.poses.is_empty() || doc.characters.iter().any(|c| c.asset_id == a.id) {
-                profile_asset(&mut a).map_err(|e| format!("asset {}: {e}", a.id))?;
             }
             all.assets.push(a);
         }
@@ -41,6 +38,11 @@ pub fn libraries(paths: &[PathBuf]) -> Result<LibraryDoc, String> {
                 return Err(format!("duplicate character {}", c.id));
             }
             all.characters.push(c);
+        }
+    }
+    for a in &mut all.assets {
+        if a.rig_profile.is_some() || !a.legacy_map.is_empty() || !a.poses.is_empty() || all.characters.iter().any(|c| c.asset_id == a.id) {
+            profile_asset(a).map_err(|e| format!("asset {}: {e}", a.id))?;
         }
     }
     Ok(all)
@@ -90,4 +92,24 @@ pub fn prepare(state: &mut AppState, blobs: &BlobStore) -> Result<(), ReconcileE
     }
     state.compiled = compiled;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn character_in_another_document_triggers_profiling_in_either_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let model = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/test/CesiumMan.glb");
+        let assets = dir.path().join("assets.json");
+        let cast = dir.path().join("cast.json");
+        std::fs::write(&assets, serde_json::json!([{"id":"man","name":"Man","kind":"Character","sourceUri":model}]).to_string()).unwrap();
+        std::fs::write(&cast, r#"{"schemaVersion":2,"assets":[],"characters":[{"id":"guest","assetId":"man"}]}"#).unwrap();
+        let mut paths = [assets, cast];
+        for _ in 0..2 {
+            assert!(libraries(&paths).unwrap().assets[0].rig_profile.is_some());
+            paths.reverse();
+        }
+    }
 }

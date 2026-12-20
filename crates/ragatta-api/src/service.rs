@@ -598,6 +598,17 @@ impl Service {
         if state.compiled.contains_key(&r.id) || asset.rig_profile.is_some() || !placement.morph_weights.is_empty() {
             let mut probe = state.clone();
             probe.active_cut_id = None;
+            let target = probe.scenes.get_mut(&scene.id).ok_or(ReconcileError::NoActiveScene).map_err(rejected)?;
+            // Match observation IDs to the placement keys, even in older scenes with stale IDs.
+            for (key, p) in &mut target.placements {
+                p.id.clone_from(key);
+                if key == &r.id {
+                    p.visible = true;
+                }
+            }
+            if let Some(group) = placement.group.as_ref().and_then(|id| target.groups.get_mut(id)) {
+                group.visible = true;
+            }
             let min = self
                 .engine
                 .observe(probe, 64, 64)?
@@ -605,7 +616,7 @@ impl Service {
                 .find(|o| o.id == r.id)
                 .and_then(|o| o.landmarks?.get("mesh.min").copied().flatten())
                 .ok_or_else(|| ApiError::new(422, "boundsUnavailable", "no visible evaluated mesh"))?;
-            return self.ground(scene, placement, world, min[1], None);
+            return self.ground(scene, &r.id, world, min[1], None);
         }
         let node_bounds;
         let mut bounds_warning = None;
@@ -679,18 +690,19 @@ impl Service {
                 }
             }
         }
-        self.ground(scene, placement, world, lowest, bounds_warning)
+        self.ground(scene, &r.id, world, lowest, bounds_warning)
     }
 
-    fn ground(&self, scene: &SceneDoc, placement: &Placement, world: Transform3D, lowest: f32, bounds_warning: Option<String>) -> ApiResult {
+    fn ground(&self, scene: &SceneDoc, key: &str, world: Transform3D, lowest: f32, bounds_warning: Option<String>) -> ApiResult {
         if !lowest.is_finite() {
             return Err(ApiError::bad("asset bounds and placement transform must be finite"));
         }
         let mut grounded = world;
         grounded.pos[1] -= lowest;
-        let local = placement.group.as_ref().and_then(|id| scene.groups.get(id)).map_or(grounded.clone(), |group| group.transform.local_of(&grounded));
-        self.dispatch_locked(Diff::UpdateTransform { scene_id: scene.id.clone(), placement_id: placement.id.clone(), transform: local.clone() })?;
-        Ok(json!({"placementId": placement.id, "transform": local, "groundOffsetY": -lowest, "boundsWarning": bounds_warning}))
+        let local =
+            scene.placements[key].group.as_ref().and_then(|id| scene.groups.get(id)).map_or(grounded.clone(), |group| group.transform.local_of(&grounded));
+        self.dispatch_locked(Diff::UpdateTransform { scene_id: scene.id.clone(), placement_id: key.to_owned(), transform: local.clone() })?;
+        Ok(json!({"placementId": key, "transform": local, "groundOffsetY": -lowest, "boundsWarning": bounds_warning}))
     }
 
     pub fn get_scene(&self) -> ApiResult {

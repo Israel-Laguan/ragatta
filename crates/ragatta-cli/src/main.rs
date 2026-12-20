@@ -277,9 +277,6 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
         for asset in &mut doc.assets {
             ragatta_capture::character::profile_asset(asset)?;
             state = ragatta_core::reconcile(&state, Diff::ImportAsset { asset: asset.clone() }).map_err(|e| e.to_string())?.0;
-            if asset.rig_profile.is_some() {
-                asset.legacy_map.clear();
-            }
         }
         for c in &doc.characters {
             state = ragatta_core::reconcile(&state, Diff::ImportCharacter { character: c.clone() }).map_err(|e| e.to_string())?.0;

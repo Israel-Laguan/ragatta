@@ -37,7 +37,7 @@ fn camera_at(cut: &CutDef, t: f32) -> CameraDef {
 }
 
 /// `samples`: the start and end anchor clip samples that apply (see `state_at`).
-fn canonical_morph_weights(weights: &std::collections::BTreeMap<String, f32>, targets: &[String]) -> std::collections::BTreeMap<String, f32> {
+pub(crate) fn canonical_morph_weights(weights: &std::collections::BTreeMap<String, f32>, targets: &[String]) -> std::collections::BTreeMap<String, f32> {
     let mut resolved = std::collections::BTreeMap::<String, (bool, f32)>::new();
     for (key, &weight) in weights {
         let indexed = key.strip_prefix("target").and_then(|index| index.parse::<usize>().ok());

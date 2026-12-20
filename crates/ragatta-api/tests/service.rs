@@ -191,7 +191,11 @@ fn snap_to_ground_uses_legacy_node_bounds_when_the_source_file_is_missing() {
     svc.dispatch(Diff::ImportAsset { asset }).unwrap();
     svc.add_placement(serde_json::from_value(json!({"id":"p","asset_id":"CACHED"})).unwrap()).unwrap();
 
+    let mut scene = svc.bus.state().active_scene().unwrap().clone();
+    scene.placements.get_mut("p").unwrap().id = "stale".into();
+    svc.dispatch(Diff::LoadScene { scene }).unwrap();
     let snapped = svc.snap_to_ground(SnapToGroundReq { id: "p".into() }).unwrap();
+    assert_eq!(snapped["placementId"], "p");
     assert_eq!(snapped["groundOffsetY"], 0.0);
     assert!(snapped["boundsWarning"].as_str().unwrap().contains("using stored node bounds"));
 }

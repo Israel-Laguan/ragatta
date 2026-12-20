@@ -458,6 +458,7 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
             let asset = s.library.get_mut(&asset_id).ok_or_else(|| ReconcileError::UnknownAsset(asset_id.clone()))?;
             asset.rig_profile = Some(profile);
             asset.upgrade_poses().map_err(ReconcileError::Invalid)?;
+            crate::pose::validate_import(&s, &s.library[&asset_id])?;
             vec![SideEffect::LoadAsset { asset_id }]
         }
         Diff::UpsertCanonicalPose { pose } => {

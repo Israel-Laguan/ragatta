@@ -116,7 +116,7 @@ impl ResourcePolicy {
             |s: &AppState, id: &str, a: &AssetDef| (s.active_scene().and_then(|sc| sc.placements.get(id)).and_then(|p| p.character_id.clone()), a.id.clone());
         for (id, a) in &state.compiled {
             resident.insert(key(state, id, a));
-            textures.insert(&a.content_hash);
+            textures.insert((&a.id, &a.content_hash));
         }
         let mut cost = 0u64;
         for (id, a) in &next.compiled {
@@ -127,7 +127,7 @@ impl ResourcePolicy {
             }
             if resident.insert(k) {
                 cost = cost.saturating_add(m.geometry_bytes);
-                if textures.insert(&a.content_hash) {
+                if textures.insert((&a.id, &a.content_hash)) {
                     cost = cost.saturating_add(m.texture_bytes);
                 }
             }

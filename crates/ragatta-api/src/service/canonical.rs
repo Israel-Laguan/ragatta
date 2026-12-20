@@ -1,7 +1,7 @@
 //! Canonical rig profile generation, FK verification, canonical poses/clips (T-090, T-091, T-092).
 
 use super::{ApiError, ApiResult, Service};
-use ragatta_capture::canonical::{check_canonical_fk, extract_skeleton, generate_rig_profile, import_canonical_clip};
+use ragatta_capture::canonical::{check_canonical_fk, extract_skeleton, generate_scoped_profile, import_canonical_clip};
 use ragatta_capture::rebake::{Proportions, rebake_character};
 use ragatta_core::canonical::{CanonicalPose, FkCheckReport};
 use ragatta_core::{Diff, ReconcileError};
@@ -64,7 +64,7 @@ impl Service {
         if asset.source_uri.starts_with("builtin:") {
             return Err(ApiError::bad(format!("asset `{asset_id}` is a builtin and has no glTF skeleton")));
         }
-        let profile = generate_rig_profile(Path::new(&asset.source_uri), &asset.joint_nodes()).map_err(ApiError::bad)?;
+        let profile = generate_scoped_profile(Path::new(&asset.source_uri), &asset.joint_nodes(), asset.source_node.as_deref()).map_err(ApiError::bad)?;
         let missing = profile.missing_core_bones.clone();
         let mapped_count = profile.bones.len();
         let source_uri = asset.source_uri.clone();

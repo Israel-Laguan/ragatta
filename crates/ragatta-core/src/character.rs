@@ -79,8 +79,10 @@ impl AppState {
             for (slot, v) in &c.assembly_choices {
                 p.assembly_choices.entry(slot.clone()).or_insert_with(|| v.clone());
             }
-            for (name, v) in &c.morph_weights {
-                p.morph_weights.entry(name.clone()).or_insert(*v);
+            if let Some(asset) = self.library.get(&p.asset_id) {
+                let mut weights = crate::sequence::canonical_morph_weights(&c.morph_weights, &asset.morph_targets);
+                weights.extend(crate::sequence::canonical_morph_weights(&p.morph_weights, &asset.morph_targets));
+                p.morph_weights = weights;
             }
         }
     }

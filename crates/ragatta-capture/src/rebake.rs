@@ -241,7 +241,7 @@ pub(crate) fn compile(
         }
     }
 
-    let new_profile = generate_rig_profile(&body_path, &asset.joint_nodes())?;
+    let new_profile = crate::canonical::generate_scoped_profile(&body_path, &asset.joint_nodes(), asset.source_node.as_deref())?;
     let inspection = crate::ingest::inspect_gltf(&body_path).map_err(|e| e.to_string())?;
     let body = glb_cost(&body_glb)?;
     let mut new_asset = asset.clone();

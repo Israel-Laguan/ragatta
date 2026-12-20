@@ -271,8 +271,9 @@ impl ScenePanel {
                         egui::ComboBox::from_label("Character").selected_text(p.character_id.as_deref().unwrap_or("Base asset")).show_ui(ui, |ui| {
                             ui.selectable_value(&mut p.character_id, None, "Base asset");
                             for (id, c) in chars {
-                                if ui.selectable_value(&mut p.character_id, Some(id.clone()), id).clicked() {
+                                if ui.selectable_value(&mut p.character_id, Some(id.clone()), id).clicked() && p.asset_id != c.asset_id {
                                     p.asset_id = c.asset_id;
+                                    retarget(p, library.get(&p.asset_id), scene);
                                 }
                             }
                         });

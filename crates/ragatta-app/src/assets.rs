@@ -137,7 +137,13 @@ impl AssetPanel {
         ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("filter").desired_width(f32::INFINITY));
         ui.separator();
         let needle = self.filter.to_lowercase();
+        for preview in self.thumbnails.values_mut() {
+            preview.poll(ui);
+        }
         let mut pending = self.thumbnails.values().filter(|p| matches!(p, Preview::Pending(_))).count();
+        if pending > 0 {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+        }
         let mut clicked = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
             for (id, a) in &live.state.library {
@@ -183,8 +189,13 @@ impl AssetPanel {
                     ui.add(egui::DragValue::new(v).speed(0.01).range(0.01..=10.).prefix(label));
                 }
                 if let Some(a) = live.state.library.get(&c.asset_id) {
-                    for target in &a.morph_targets {
-                        ui.add(egui::DragValue::new(c.morph_weights.entry(target.clone()).or_default()).speed(0.01).prefix(target));
+                    for (i, target) in a.morph_targets.iter().enumerate() {
+                        let alias = format!("target{i}");
+                        let mut value = c.morph_weights.get(target).or_else(|| c.morph_weights.get(&alias)).copied().unwrap_or_default();
+                        if ui.add(egui::DragValue::new(&mut value).speed(0.01).prefix(target)).changed() {
+                            c.morph_weights.remove(&alias);
+                            c.morph_weights.insert(target.clone(), value);
+                        }
                     }
                     if let Some(asm) = scene.assembly(a) {
                         for (slot, def) in &asm.slots {
@@ -418,13 +429,15 @@ impl Preview {
             Some(image)
         }))
     }
-    fn show(&mut self, ui: &mut egui::Ui) {
+    fn poll(&mut self, ui: &egui::Ui) {
         if matches!(self,Self::Pending(job) if job.is_finished())
             && let Self::Pending(job) = std::mem::replace(self, Self::Missing)
             && let Ok(Some(image)) = job.join()
         {
             *self = Self::Ready(ui.ctx().load_texture("asset preview", image, default()));
         }
+    }
+    fn show(&self, ui: &mut egui::Ui) {
         match self {
             Self::Ready(tex) => {
                 ui.image((tex.id(), egui::Vec2::splat(40.)));

@@ -164,6 +164,10 @@ pub fn evaluated_bounds(world: &World, root: Entity, head: Option<Entity>) -> Op
             }
         };
         if let Some(indices) = mesh.indices() {
+            if mesh.primitive_topology() != bevy::mesh::PrimitiveTopology::TriangleList {
+                indices.iter().for_each(add);
+                continue;
+            }
             for tri in indices.iter().collect::<Vec<_>>().as_chunks::<3>().0.iter() {
                 if tri[0] != tri[1] && tri[1] != tri[2] && tri[0] != tri[2] {
                     for &i in tri {

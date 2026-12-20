@@ -54,21 +54,23 @@ impl Service {
                     .sample_time_sec
                     .or_else(|| old.filter(|p| r.source_clip.is_none() || r.source_clip == p.source_clip).and_then(|p| p.sample_time_sec)),
                 legacy_euler: bones,
+                euler_hints: old.map(|p| p.euler_hints.clone()).unwrap_or_default(),
                 rotations: old.map(|p| p.rotations.clone()).unwrap_or_default(),
                 node_rotations: old.map(|p| p.node_rotations.clone()).unwrap_or_default(),
                 root_offset: r.root_offset.or_else(|| old.map(|p| p.root_offset)).unwrap_or_default(),
             };
             let mut pose = pose;
             for key in r.bone_overrides.keys() {
-                if let Some(b) = asset.resolve_joint(key) {
+                let node = asset.legacy_map.get(key).map_or(key.as_str(), |t| t.node());
+                pose.euler_hints.remove(key);
+                if let Some(b) = asset.resolve_joint(node) {
                     pose.rotations.remove(&b);
                 }
-                pose.node_rotations.remove(key);
+                pose.node_rotations.remove(node);
             }
-            let response = pose.legacy_euler.clone();
             pose.upgrade(asset).map_err(ReconcileError::Invalid)?;
             let mut json = serde_json::to_value(&pose).map_err(|e| ReconcileError::Invalid(e.to_string()))?;
-            json["boneOverrides"] = json!(response);
+            json["boneOverrides"] = json!(pose.euler_overrides(asset));
             saved = Some(json);
             Ok(Diff::UpsertPose { asset_id: asset_id.clone(), pose })
         })?;

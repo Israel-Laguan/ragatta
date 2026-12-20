@@ -9,7 +9,7 @@ pub(crate) struct Tool {
     mode: usize,
     local: bool,
     pub dragging: bool,
-    cancelled: bool,
+    drag_origin: Option<Pos2>,
 }
 fn rotation(t: &Transform3D) -> Quat {
     let [x, y, z] = t.rot;
@@ -57,17 +57,21 @@ impl Tool {
             ui.painter().circle_filled(tip, 9., color);
             ui.painter().text(tip, egui::Align2::CENTER_CENTER, ["X", "Y", "Z"][i], egui::FontId::proportional(12.), Color32::BLACK);
             if r.drag_started() {
-                self.cancelled = false
+                self.drag_origin = ui.input(|input| input.pointer.press_origin());
             }
             if !r.dragged() && !r.drag_stopped() {
                 continue;
             }
             self.dragging = true;
-            self.cancelled |= ui.input(|input| input.key_pressed(egui::Key::Escape));
-            if self.cancelled {
-                continue;
+            if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+                self.drag_origin = None;
             }
-            let pixels = ui.input(|input| input.pointer.interact_pos().zip(input.pointer.press_origin()).map_or(0., |(p, start)| (p - start).dot(dir)));
+            let Some(start) = self.drag_origin else { continue };
+            if r.drag_stopped() {
+                self.drag_origin = None;
+            }
+            let Some(pointer) = ui.input(|input| input.pointer.interact_pos()) else { continue };
+            let pixels = (pointer - start).dot(dir);
             let amount = match self.mode {
                 0 => pixels * 0.1 / to.distance(origin).max(2.),
                 1 => pixels.to_radians(),

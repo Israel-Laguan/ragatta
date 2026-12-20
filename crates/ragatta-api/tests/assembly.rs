@@ -88,6 +88,11 @@ fn character_shadow_is_local_and_undo_restores_compiled_body() {
     assert!(ragatta_core::ResourcePolicy::check_compiled(&state, &next, &snap).is_ok());
     next.scenes.get_mut("first").unwrap().placements.get_mut("q").unwrap().character_id = Some("second".into());
     assert!(ragatta_core::ResourcePolicy::check_compiled(&state, &next, &snap).is_err());
+    let outfit = next.compiled.get_mut("q").unwrap();
+    outfit.id = "other-outfit".into();
+    outfit.memory_estimate.geometry_bytes = 0;
+    outfit.memory_estimate.texture_bytes = 10 * 1024 * 1024;
+    assert!(ragatta_core::ResourcePolicy::check_compiled(&state, &next, &snap).is_err());
     let original = svc.bus.state().compiled["p"].source_uri.clone();
     character.proportions.height = 1.1;
     svc.upsert_character(character.clone()).unwrap();
@@ -95,6 +100,10 @@ fn character_shadow_is_local_and_undo_restores_compiled_body() {
     svc.undo().unwrap();
     assert_eq!(svc.bus.state().compiled["p"].source_uri, original);
     svc.upsert_character(character).unwrap();
+    let bundle = svc.export_scene(ExportSceneReq { out_dir: Some("shadow".into()) }).unwrap();
+    let path = std::path::Path::new(bundle["directory"].as_str().unwrap());
+    assert!(ragatta_core::load_library_document(&path.join("library.json")).unwrap().characters.is_empty());
+    assert_eq!(ragatta_core::load_scene_file(&path.join("scene.json")).unwrap().character_overrides["guest"].proportions.height, 1.1);
     load("second");
     assert_eq!(svc.bus.state().compiled["p"].source_uri, original);
     assert_eq!(svc.list_characters().unwrap()["characters"]["guest"]["proportions"]["height"], 1.0);
@@ -116,4 +125,24 @@ fn strict_open_detects_lost_garment_before_replacing_scene() {
     let before = svc.get_scene().unwrap();
     assert_eq!(svc.open_session_with_options("wardrobe".into(), true).unwrap_err().status, 409);
     assert_eq!(before, svc.get_scene().unwrap());
+}
+
+#[test]
+fn profiled_pose_patch_preserves_angle_branch_and_resolves_alias_removal() {
+    use ragatta_core::{BoneTarget, CanonicalBone, Diff};
+    let d = tempfile::tempdir().unwrap();
+    let svc = Service::new(NoFile, d.path().join("out"), d.path().join("blobs")).unwrap();
+    let mut asset = ragatta_core::load_library_file(&std::path::Path::new(TEST_ASSETS).join("test-library.json")).unwrap().remove(0);
+    let id = asset.id.clone();
+    let head = asset.rig_profile.as_ref().unwrap().bones[&CanonicalBone::Head].node_name.clone();
+    asset.legacy_map.insert("Alias".into(), BoneTarget::Node(head));
+    svc.dispatch(Diff::ImportAsset { asset }).unwrap();
+    svc.load_scene(LoadSceneReq { path: None, scene: Some(serde_json::from_value(json!({"schemaVersion":2,"id":"s","name":"s"})).unwrap()) }).unwrap();
+    let patch = |args| svc.upsert_pose(id.clone(), "turn".into(), serde_json::from_value(args).unwrap()).unwrap();
+    patch(json!({"bone_overrides":{"Alias":[25,90,30]}}));
+    let saved = patch(json!({"label":"renamed"}));
+    assert_eq!(saved["pose"]["boneOverrides"]["Alias"], json!([25.0, 90.0, 30.0]));
+    let removed = patch(json!({"bone_overrides":{"Alias":null}}));
+    assert_eq!(removed["pose"]["boneOverrides"], json!({}));
+    assert!(removed["pose"]["rotations"].is_null());
 }

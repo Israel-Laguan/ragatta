@@ -125,13 +125,28 @@ pub(super) fn spawn(
     let nodes = a.joint_nodes();
     let mut pose = named.map(|np| resolve_bones(&np.legacy_euler, &nodes)).unwrap_or_default();
     // T-063: seeded offsets add to the pose's own rotation per axis, on top of a clip too (clip time is untouched).
-    add_variation(&mut pose, &scene.pose_variation(p), &nodes);
-    let mut pose: BTreeMap<_, _> = pose.into_iter().map(|(n, r)| (n, euler_deg(r))).collect();
-    if let Some(np) = named {
-        for (n, q) in np.local_deltas(a) {
-            let v = pose.entry(n).or_insert(Quat::IDENTITY);
-            *v = Quat::from_array(q).normalize() * *v;
+    let variation = scene.pose_variation(p);
+    let mut deltas = named.map(|np| np.local_deltas(a)).unwrap_or_default();
+    if !variation.is_empty()
+        && let Some(np) = named
+    {
+        // Migrated poses added offsets on the original Euler axes, including at gimbal lock.
+        for (key, angles) in np.euler_overrides(a) {
+            if !np.euler_hints.contains_key(&key) {
+                continue;
+            }
+            let target = nodes.get(&key);
+            let node = target.map_or(key.as_str(), |t| t.node());
+            if deltas.remove(node).is_some() {
+                pose.insert(node.into(), target.map_or(angles, |t| t.apply(angles)));
+            }
         }
+    }
+    add_variation(&mut pose, &variation, &nodes);
+    let mut pose: BTreeMap<_, _> = pose.into_iter().map(|(n, r)| (n, euler_deg(r))).collect();
+    for (n, q) in deltas {
+        let v = pose.entry(n).or_insert(Quat::IDENTITY);
+        *v = Quat::from_array(q).normalize() * *v;
     }
     let root_offset = named.map(|np| np.root_offset).unwrap_or_default();
     let tf = Transform { scale: tf.scale * a.unit_scale, ..tf };

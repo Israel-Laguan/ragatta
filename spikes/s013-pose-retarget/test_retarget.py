@@ -37,6 +37,11 @@ def fixture_map(asset_id):
 
 
 class Canonical(unittest.TestCase):
+    def test_profile_preserves_legacy_axis_mapping(self):
+        mapped = {"node": "Skull", "sign": [-1, 1, -1]}
+        asset = {"rigProfile": {"bones": {"head": {"nodeName": "Skull"}}}, "legacyMap": {"head": mapped}}
+        self.assertEqual(retarget.asset_bone_map(asset)["head"], mapped)
+
     def test_the_example_is_valid_and_bad_poses_are_rejected(self):
         retarget.validate_canonical(EXAMPLE)
         for key, value in [("version", 2), ("standard", "smpl"), ("units", "rad"), ("eulerOrder", "ZYX"), ("facingDeg", float("nan"))]:

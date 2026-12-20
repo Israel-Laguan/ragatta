@@ -179,6 +179,7 @@ impl NamedPose {
         use glam::{EulerRot, Quat};
         let Some(profile) = &asset.rig_profile else { return Ok(()) };
         for (name, degrees) in std::mem::take(&mut self.legacy_euler) {
+            self.euler_hints.insert(name.clone(), degrees);
             let target = asset.legacy_map.get(&name);
             let node = target.map_or(name.as_str(), |t| t.node());
             let [x, y, z] = target.map_or(degrees, |t| t.apply(degrees)).map(f32::to_radians);
@@ -194,6 +195,30 @@ impl NamedPose {
             }
         }
         Ok(())
+    }
+
+    /// Recover the original angle convention only while it still describes the stored rotation.
+    pub fn euler_overrides(&self, asset: &AssetDef) -> BTreeMap<String, crate::Vec3Arr> {
+        use glam::{EulerRot, Quat};
+        let mut result = self.legacy_euler.clone();
+        let mut local = self.local_deltas(asset);
+        for (key, &angles) in &self.euler_hints {
+            let target = asset.legacy_map.get(key);
+            let node = target.map_or(key.as_str(), |t| t.node());
+            let resolved = asset.resolve_joint(node).and_then(|b| asset.rig_profile.as_ref()?.bones.get(&b)).map_or(node, |b| b.node_name.as_str());
+            let [x, y, z] = target.map_or(angles, |t| t.apply(angles)).map(f32::to_radians);
+            let q = Quat::from_euler(EulerRot::XYZ, x, y, z);
+            if local.get(resolved).is_some_and(|v| q.dot(Quat::from_array(*v).normalize()).abs() > 0.999999) {
+                local.remove(resolved);
+                result.insert(key.clone(), angles);
+            }
+        }
+        for (node, q) in local {
+            let (x, y, z) = Quat::from_array(q).normalize().to_euler(EulerRot::XYZ);
+            let key = asset.resolve_joint(&node).map_or(node, |b| b.crosswalk_name().to_string());
+            result.insert(key, [x, y, z].map(f32::to_degrees));
+        }
+        result
     }
 
     pub fn local_deltas(&self, asset: &AssetDef) -> BTreeMap<String, crate::QuatArr> {

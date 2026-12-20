@@ -100,6 +100,9 @@ pub struct NamedPose {
     /// Joint name -> local Euler XYZ rotation in degrees, applied on top of the bind pose.
     #[serde(default, alias = "boneOverrides", skip_serializing_if = "BTreeMap::is_empty")]
     pub legacy_euler: BTreeMap<String, Vec3Arr>,
+    /// Original Euler branch for additive variation and v1 responses. Quaternions remain authoritative.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub euler_hints: BTreeMap<String, Vec3Arr>,
     /// Canonical quaternion deltas over the sampled clip or bind pose.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub rotations: BTreeMap<crate::CanonicalBone, crate::QuatArr>,
@@ -210,7 +213,9 @@ impl AssetDef {
             for bone in pose.rotations.keys() {
                 let bp =
                     self.rig_profile.as_ref().and_then(|p| p.bones.get(bone)).ok_or_else(|| format!("pose {}: unmapped {}", pose.id, bone.crosswalk_name()))?;
-                seen.insert(&bp.node_name, bone.crosswalk_name());
+                if let Some(other) = seen.insert(&bp.node_name, bone.crosswalk_name()) {
+                    return Err(format!("pose {}: {other} and {} drive {}", pose.id, bone.crosswalk_name(), bp.node_name));
+                }
             }
             for bone in pose.legacy_euler.keys().chain(pose.node_rotations.keys()) {
                 let node = self.legacy_map.get(bone).map_or(bone.as_str(), BoneTarget::node);
@@ -682,7 +687,9 @@ impl AppState {
                     }
                     if let Some(m) = &o.morph_weights {
                         if p.character_id.is_some() {
-                            p.morph_weights.extend(m.clone());
+                            if let Some(asset) = self.library.get(&p.asset_id) {
+                                p.morph_weights.extend(crate::sequence::canonical_morph_weights(m, &asset.morph_targets));
+                            }
                         } else {
                             p.morph_weights = m.clone();
                         }
