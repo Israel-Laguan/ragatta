@@ -361,8 +361,12 @@ fn multi_inspector_shows_mixed_and_sets_a_field_on_every_selected_placement() {
     h.get_all_by_role(egui::accesskit::Role::SpinButton).next().unwrap().type_text("2.5");
     h.key_press(egui::Key::Enter);
     h.run();
+    h.state_mut().0.set_move_by([0., 1., 0.]);
     h.get_by_label("Apply to all").click();
     h.run();
+    h.run();
+    assert_eq!(h.state().0.move_by(), [0., 1., 0.]);
+    assert!(h.query_by_label("Apply to all").is_some());
     let s = scene(&h);
     assert_eq!((s.placements["pl_subject_desk_top"].transform.pos[0], s.placements["pl_observer_desk_top"].transform.pos[0]), (2.5, 2.5));
     // Untouched fields stay per placement.
@@ -797,4 +801,24 @@ fn rejected_edits_and_outside_changes_keep_the_inspector_draft() {
     h.get_by_label("Reapply").click();
     h.run();
     assert_ne!(scene(&h).groups["grp_window_wall"].visible, visible);
+}
+
+#[test]
+fn moving_with_pending_absolute_edits_and_reverting_after_an_outside_change() {
+    let mut h = both();
+    pick(&mut h, &["pl_subject_desk_top", "pl_observer_desk_top"]);
+    h.get_all_by_role(egui::accesskit::Role::CheckBox).last().unwrap().click();
+    h.run();
+    h.state_mut().0.set_move_by([0., 1., 0.]);
+    h.run();
+    h.get_by_label("Move").click();
+    h.run();
+    h.run();
+    assert!(h.query_by_label("Apply to all").is_some());
+    h.state_mut().1.dispatch(Diff::Undo).unwrap();
+    h.run();
+    assert!(h.query_by_label("Reapply to all").is_some());
+    h.get_by_label("Revert").click();
+    h.run();
+    assert!(h.query_by_label("Apply to all").is_some());
 }

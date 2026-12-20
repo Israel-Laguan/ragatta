@@ -101,6 +101,11 @@ impl ScenePanel {
         self.multi_origin = self.selected_placements(live);
     }
 
+    pub(crate) fn accept_multi_values(&mut self, live: &LiveScene) {
+        self.multi_origin = self.selected_placements(live);
+        self.stale = false;
+    }
+
     fn selected_placements(&self, live: &LiveScene) -> Vec<Placement> {
         if self.selection.len() < 2 {
             return vec![];

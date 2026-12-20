@@ -141,10 +141,14 @@ impl ScenePanel {
                 let revert = ui.add_enabled(touched, egui::Button::new("Revert")).clicked();
                 if revert {
                     self.multi = MultiEdit { by: self.multi.by, ..Default::default() };
+                    if !self.multi.pending() {
+                        self.accept_multi_values(live);
+                    }
                 }
                 if apply {
                     let edited: Vec<Placement> = chosen.iter().map(|p| self.multi.applied(p)).collect();
                     if self.run(live, "Applied", upsert(edited)) {
+                        self.accept_multi_values(live);
                         self.multi = MultiEdit { by: self.multi.by, ..Default::default() };
                     }
                 }
@@ -160,6 +164,7 @@ impl ScenePanel {
                 let by = self.multi.by;
                 let edited: Vec<Placement> = chosen.iter().map(|p| moved(&scene, p, by)).collect();
                 if self.run(live, "Moved", upsert(edited)) {
+                    self.accept_multi_values(live);
                     self.multi.by = [0.0; 3];
                 }
             }

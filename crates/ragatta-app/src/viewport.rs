@@ -145,7 +145,11 @@ pub fn sync(world: &mut World) {
                     (live.pending, live.error, live.settle) = (true, None, SETTLE_FRAMES);
                     (live.pending_since, live.timed_out) = (Some(std::time::Instant::now()), false);
                 }
-                Err(e) => live.error = Some(e.to_string()),
+                Err(e) => {
+                    // A failed spawn can leave later roots missing. Wait for an edit before retrying.
+                    live.events.rebuild_on_edit = true;
+                    live.error = Some(e.to_string());
+                }
             }
         }
         if live.pending {
@@ -222,6 +226,36 @@ mod tests {
         }
         sync(&mut world);
         assert_eq!(world.query::<&Placed>().iter(&world).count(), 0);
+    }
+
+    #[test]
+    fn fixing_one_bad_box_restores_later_roots_after_either_projection_fails() {
+        use serde_json::json;
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<StandardMaterial>>();
+        let mut live = LiveScene::new(AppState::default());
+        let asset = serde_json::from_value(json!({"id":"box","name":"box","sourceUri":"builtin:box"})).unwrap();
+        live.dispatch(Diff::ImportAsset { asset }).unwrap();
+        let scene = serde_json::from_value(json!({"schemaVersion":1,"id":"s","name":"s","placements":{
+            "a":{"id":"a","assetId":"box"},"b":{"id":"b","assetId":"box"}
+        }}))
+        .unwrap();
+        live.dispatch(Diff::LoadScene { scene }).unwrap();
+        world.insert_resource(live);
+        let tint =
+            |id: &str, value: &str| Diff::SetMaterialOverride { scene_id: "s".into(), placement_id: id.into(), slot: "color".into(), value: value.into() };
+        for color in ["#112233", "#334455"] {
+            world.resource_mut::<LiveScene>().dispatch(Diff::Batch { diffs: vec![tint("a", "texture.png"), tint("b", color)] }).unwrap();
+            sync(&mut world);
+            assert!(world.resource::<LiveScene>().error.is_some());
+            sync(&mut world);
+            assert!(world.resource::<LiveScene>().events.rebuild_on_edit);
+            world.resource_mut::<LiveScene>().dispatch(tint("a", "#ffffff")).unwrap();
+            sync(&mut world);
+            assert!(world.resource::<LiveScene>().error.is_none());
+            assert_eq!(world.query::<&ragatta_runtime::live::Placed>().iter(&world).count(), 2);
+        }
     }
 
     #[test]

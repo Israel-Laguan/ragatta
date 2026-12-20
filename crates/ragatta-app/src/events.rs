@@ -7,12 +7,13 @@ pub(crate) struct Events {
     pub revision: u64,
     pub camera: u64,
     pub notice: Option<String>,
+    pub rebuild_on_edit: bool,
     pub effects: Vec<SideEffect>,
 }
 
 impl Events {
     pub fn new(rx: EventReceiver) -> Self {
-        Self { rx, revision: 1, camera: 1, notice: None, effects: vec![SideEffect::RebuildProjection] }
+        Self { rx, revision: 1, camera: 1, notice: None, rebuild_on_edit: false, effects: vec![SideEffect::RebuildProjection] }
     }
 
     pub fn drain(&mut self) -> u64 {
@@ -38,6 +39,9 @@ impl Events {
                 }
                 Err(EventRecvError::Empty | EventRecvError::Closed) => break,
             }
+        }
+        if changed && std::mem::take(&mut self.rebuild_on_edit) {
+            self.effects = vec![SideEffect::RebuildProjection];
         }
         self.revision += u64::from(changed);
         self.camera += u64::from(camera);
