@@ -16,7 +16,7 @@ fn cam() -> CameraDef {
 fn figure(head_y: f32) -> PlacementObservation {
     let lm = [
         ("head", [0.0, head_y, 0.0]),
-        ("neck", [0.0, 1.6, 0.0]),
+        ("neck", [0.0, head_y - 0.2, 0.0]),
         ("hand.L", [0.4, 1.0, 0.0]),
         ("hand.R", [-0.4, 1.0, 0.0]),
         ("eye.L", [0.03, head_y + 0.08, 0.1]),
@@ -91,7 +91,7 @@ fn a_head_near_the_top_edge_is_clipped() {
     let r = one(figure(1.95));
     near(&r["headTopMargin"], 0.0208);
     assert_eq!(r["headClipped"], true);
-    // A head mesh above the bone estimate wins; one below it (eyes) does not.
+    // Measured geometry takes precedence over the joint estimate.
     let with_mesh = |y| {
         let mut o = figure(1.8);
         o.landmarks.as_mut().unwrap().insert(HEAD_TOP.into(), Some([0.0, y, 0.0]));
@@ -100,7 +100,7 @@ fn a_head_near_the_top_edge_is_clipped() {
     let r = with_mesh(2.15);
     assert_eq!((&r["headTopSource"], &r["headClipped"]), (&json!("mesh"), &json!(true)));
     near(&r["headTopMargin"], 0.0208);
-    assert_eq!(with_mesh(1.9)["headTopSource"], "bone");
+    assert_eq!(with_mesh(1.9)["headTopSource"], "mesh");
     // Above the frame the margin goes negative and is still clipped.
     let r = one(figure(2.6));
     assert!(r["headTopMargin"].as_f64().unwrap() < 0.0);

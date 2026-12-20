@@ -64,15 +64,15 @@ impl Service {
         if asset.source_uri.starts_with("builtin:") {
             return Err(ApiError::bad(format!("asset `{asset_id}` is a builtin and has no glTF skeleton")));
         }
-        let profile = generate_rig_profile(Path::new(&asset.source_uri), &asset.bone_map).map_err(ApiError::bad)?;
+        let profile = generate_rig_profile(Path::new(&asset.source_uri), &asset.joint_nodes()).map_err(ApiError::bad)?;
         let missing = profile.missing_core_bones.clone();
         let mapped_count = profile.bones.len();
         let source_uri = asset.source_uri.clone();
         let content_hash = asset.content_hash.clone();
-        let bone_map = asset.bone_map.clone();
+        let bone_map = asset.legacy_map.clone();
         self.dispatch_with(|state| {
             let current = state.library.get(&asset_id).ok_or_else(|| ReconcileError::UnknownAsset(asset_id.clone()))?;
-            if current.source_uri != source_uri || current.content_hash != content_hash || current.bone_map != bone_map {
+            if current.source_uri != source_uri || current.content_hash != content_hash || current.legacy_map != bone_map {
                 return Err(ReconcileError::Invalid(format!("asset `{asset_id}` changed while its rig profile was generated; retry generation")));
             }
             Ok(Diff::SetRigProfile { asset_id: asset_id.clone(), profile: profile.clone() })

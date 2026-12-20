@@ -146,7 +146,7 @@ pub fn prepare_import(path: &Path, blobs: &BlobStore, source_node: Option<&str>)
         forward_axis: inspection.forward_axis,
         material_slots: doc.materials().filter_map(|m| Some((m.name()?.to_string(), hex(m.pbr_metallic_roughness().base_color_factor())))).collect(),
         poses: BTreeMap::new(),
-        bone_map: BTreeMap::new(),
+        legacy_map: BTreeMap::new(),
         reset_to_bind_pose: false,
         clips,
         morph_targets: inspection.morph_targets,

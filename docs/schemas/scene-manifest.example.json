@@ -1,6 +1,6 @@
 {
   "$comment": "Example Ragatta scene manifest demonstrating reusable glTF library placements, box-built furniture (desks and benches sized to the seated poses, a window wall), optical Photo-Mode cameras, and Cuts.",
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "classroom_demo",
   "name": "Classroom Daylight Study",
   "fps": 24,

@@ -13,8 +13,9 @@ fn state(boxes: &[(&str, [f32; 3], f32)], man_x: Option<f32>) -> AppState {
     let boxdef: AssetDef = serde_json::from_value(serde_json::json!({ "id": "BOX", "name": "box", "sourceUri": "builtin:box" })).unwrap();
     for mut a in load_library_file(&Path::new(ROOT).join("assets/test/test-library.json")).unwrap().into_iter().chain([boxdef]) {
         if a.id == "TEST-CESIUMMAN" {
-            a.bone_map.insert("neck".into(), serde_json::from_value(serde_json::json!("Skeleton_neck_joint_1")).unwrap());
-            a.bone_map.insert("eye.L".into(), serde_json::from_value(serde_json::json!("Skeleton_neck_joint_2")).unwrap());
+            a.rig_profile = None;
+            a.legacy_map.insert("neck".into(), serde_json::from_value(serde_json::json!("Skeleton_neck_joint_1")).unwrap());
+            a.legacy_map.insert("eye.L".into(), serde_json::from_value(serde_json::json!("Skeleton_neck_joint_2")).unwrap());
         }
         state = reconcile(&state, Diff::ImportAsset { asset: a }).unwrap().0;
     }

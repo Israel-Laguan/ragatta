@@ -310,7 +310,7 @@ fn portable_export_preserves_backslashes_in_linux_model_filenames() {
     let exported = svc.export_scene(ExportSceneReq { out_dir: Some("backslash-export".into()) }).unwrap();
     let directory = std::path::PathBuf::from(exported["directory"].as_str().unwrap());
     let raw_library: serde_json::Value = serde_json::from_slice(&std::fs::read(directory.join("library.json")).unwrap()).unwrap();
-    assert_eq!(raw_library[0]["sourceUri"], "assets/asset-0/model\\name.gltf");
+    assert_eq!(raw_library["assets"][0]["sourceUri"], "assets/asset-0/model\\name.gltf");
     let library = ragatta_core::load_library_file(&directory.join("library.json")).unwrap();
     assert!(std::path::Path::new(&library[0].source_uri).is_file());
 }

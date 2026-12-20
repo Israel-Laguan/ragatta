@@ -502,6 +502,12 @@ def validate_canonical(pose):
     return pose
 
 
+def asset_bone_map(asset):
+    if "rigProfile" in asset:
+        return {k: v["nodeName"] for k, v in asset["rigProfile"]["bones"].items()}
+    return asset.get("legacyMap", asset.get("boneMap", {}))
+
+
 def missing_bones(skel, bone_map, canonical_pose):
     """Canonical joints the rig cannot drive: no `boneMap` entry, or a mapped node the glTF does not have."""
     out = []
@@ -818,9 +824,9 @@ def main():
 
     if args.library and args.asset_id:
         lib = json.loads(args.library.read_text())
-        asset = next(a for a in lib if a["id"] == args.asset_id)
+        asset = next(a for a in (lib["assets"] if isinstance(lib, dict) else lib) if a["id"] == args.asset_id)
         glb_path = (args.library.parent / asset["sourceUri"]).resolve()
-        bone_map = asset["boneMap"]
+        bone_map = asset_bone_map(asset)
         reset_to_bind = bool(asset.get("resetToBindPose", False))
         skel = load_glb_skeleton(glb_path, reset_to_bind_pose=reset_to_bind)
         overrides = canonical_to_named_pose(skel, bone_map, canonical)

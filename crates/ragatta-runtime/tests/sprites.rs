@@ -33,7 +33,7 @@ fn state(tex: &str, edit: impl FnOnce(&mut BTreeMap<String, Placement>)) -> AppS
     let fx: AssetDef = serde_json::from_value(json!({ "id": "FX", "name": "fx", "sourceUri": "builtin:sprite" })).unwrap();
     for mut a in load_library_file(&Path::new(ROOT).join("assets/test/test-library.json")).unwrap().into_iter().chain([fx]) {
         if a.id == "TEST-CESIUMMAN" {
-            a.bone_map.insert("hand.R".into(), serde_json::from_value(json!("Skeleton_arm_joint_R__3_")).unwrap());
+            a.legacy_map.insert("hand.R".into(), serde_json::from_value(json!("Skeleton_arm_joint_R__3_")).unwrap());
         }
         state = reconcile(&state, Diff::ImportAsset { asset: a }).unwrap().0;
     }

@@ -1,6 +1,6 @@
 {
   "$comment": "Test fixture scene: two CC-BY Khronos sample figures, no external assets. Used by the render tests so CI exercises the renderer.",
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "test_fixture",
   "name": "Test fixture",
   "fps": 24,

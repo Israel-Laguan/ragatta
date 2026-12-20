@@ -70,3 +70,7 @@ Camera moves are not recorded one by one: they are committed as a single step ju
 - The viewport always shows the PBR pass; the selected pass applies to captures.
 - Per-cut placement overrides (a cut anchor's own transforms and clip samples) are not editable in the UI yet; the Inspector edits the base placement. Use `set_cut_override` through MCP or REST.
 - Gizmos and the loader blur exist only in the app: headless captures never see them. The blur is a 9x9 box blur whose radius follows the loader fade; see `viewport_helpers.rs`.
+
+## Editing a cast
+
+Drop a model file into the window to start import. The library generates point previews from mesh vertices in the background. Choose an identity in the placement inspector. Scene character edits shadow shared library definitions. Use the viewport axis handles to move, rotate or scale a selection and release to commit the edit. For precise arrangements use grid snapping and axis alignment. Scene templates provide starting layouts.

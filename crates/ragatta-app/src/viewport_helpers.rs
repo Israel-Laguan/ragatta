@@ -35,6 +35,7 @@ pub struct ViewportHelpers;
 
 impl Plugin for ViewportHelpers {
     fn build(&self, app: &mut App) {
+        app.init_resource::<SelectionBounds>().add_systems(PostUpdate, measure_selected.after(TransformSystems::Propagate));
         embedded_asset!(app, "shaders/loader_blur.wgsl");
         app.add_plugins(FullscreenMaterialPlugin::<LoaderBlur>::default()).add_systems(Update, (draw_gizmos, highlight_selection));
     }
@@ -80,6 +81,19 @@ fn world_bounds(aabb: &Aabb, gt: &GlobalTransform) -> (Vec3, Vec3) {
         .fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(p), hi.max(p)))
 }
 
+#[derive(Resource, Default)]
+struct SelectionBounds(std::collections::HashMap<Entity, (Vec3, Vec3)>);
+fn measure_selected(world: &mut World) {
+    let selected = world.resource::<Panels>().scene.selection.clone();
+    let values = world
+        .query::<(Entity, &Placed)>()
+        .iter(world)
+        .filter(|(_, p)| selected.contains(&Sel::Placement(p.id.clone())))
+        .filter_map(|(e, _)| ragatta_runtime::live::evaluated_bounds(world, e, None).map(|(b, _)| (e, (b.min.into(), b.max.into()))))
+        .collect();
+    world.resource_mut::<SelectionBounds>().0 = values;
+}
+
 /// T-073: an orange box around each selected placement (the union of its meshes' bounds).
 // shortcut: axis-aligned box from bind-pose mesh bounds, placements only (not lights or groups); use skinned bounds / outlines if it reads badly.
 fn highlight_selection(
@@ -87,18 +101,21 @@ fn highlight_selection(
     roots: Query<(Entity, &Placed)>,
     children: Query<&Children>,
     meshes: Query<(&Aabb, &GlobalTransform, &InheritedVisibility)>,
+    bounds: Res<SelectionBounds>,
     mut gizmos: Gizmos,
 ) {
     for sel in &panels.scene.selection {
         let Sel::Placement(id) = sel else { continue };
         let Some((root, _)) = roots.iter().find(|(_, p)| &p.id == id) else { continue };
-        let (lo, hi) = std::iter::once(root)
-            .chain(children.iter_descendants(root))
-            .filter_map(|e| meshes.get(e).ok())
-            // sourceNode assets hide their sibling objects under the same root: skip what is not shown.
-            .filter(|(_, _, vis)| vis.get())
-            .map(|(a, gt, _)| world_bounds(a, gt))
-            .fold((Vec3::MAX, Vec3::MIN), |(lo, hi), (l, h)| (lo.min(l), hi.max(h)));
+        let (lo, hi) = bounds.0.get(&root).copied().unwrap_or_else(|| {
+            std::iter::once(root)
+                .chain(children.iter_descendants(root))
+                .filter_map(|e| meshes.get(e).ok())
+                // sourceNode assets hide their sibling objects under the same root: skip what is not shown.
+                .filter(|(_, _, vis)| vis.get())
+                .map(|(a, gt, _)| world_bounds(a, gt))
+                .fold((Vec3::MAX, Vec3::MIN), |(lo, hi), (l, h)| (lo.min(l), hi.max(h)))
+        });
         if lo.cmple(hi).all() {
             gizmos.cube(Transform::from_translation((lo + hi) / 2.0).with_scale(hi - lo), Color::srgb(1.0, 0.6, 0.1));
         }

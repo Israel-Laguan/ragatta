@@ -9,6 +9,7 @@ pub mod dock;
 mod events;
 pub mod hud;
 pub mod inspector_multi;
+mod manipulator;
 pub mod outliner;
 pub mod photo;
 pub mod prefs;

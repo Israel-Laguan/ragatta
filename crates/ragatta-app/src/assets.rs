@@ -14,6 +14,8 @@ const KINDS: [AssetKind; 4] = [AssetKind::Character, AssetKind::Environment, Ass
 pub struct AssetPanel {
     pub blobs: BlobStore,
     filter: String,
+    thumbnails: std::collections::HashMap<String, Preview>,
+    character: ragatta_core::CharacterDef,
     import_path: String,
     preview: Option<Result<Diff, String>>,
     import_kind: AssetKind,
@@ -32,6 +34,8 @@ impl AssetPanel {
         Self {
             blobs,
             filter: String::new(),
+            thumbnails: default(),
+            character: default(),
             import_path: String::new(),
             preview: None,
             import_kind: AssetKind::Prop,
@@ -65,7 +69,8 @@ impl AssetPanel {
         let gate = live.gate(&diff);
         self.preview = Some(Ok(diff));
         gate?;
-        let asset = prepared.commit(&self.blobs).map_err(|e| e.to_string())?;
+        let mut asset = prepared.commit(&self.blobs).map_err(|e| e.to_string())?;
+        ragatta_capture::character::profile_asset(&mut asset)?;
         let id = asset.id.clone();
         live.dispatch(Diff::ImportAsset { asset })?;
         self.select(live, Some(id));
@@ -94,6 +99,13 @@ impl AssetPanel {
             }
         }
         self.revision = revision;
+    }
+
+    pub fn dropped(&mut self, path: &Path, live: &mut LiveScene) {
+        self.import_path = path.display().to_string();
+        self.preview = None;
+        let result = self.import(live);
+        self.report("Imported", result);
     }
 
     pub fn library_ui(&mut self, ui: &mut egui::Ui, live: &mut LiveScene) {
@@ -125,6 +137,7 @@ impl AssetPanel {
         ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("filter").desired_width(f32::INFINITY));
         ui.separator();
         let needle = self.filter.to_lowercase();
+        let mut pending = self.thumbnails.values().filter(|p| matches!(p, Preview::Pending(_))).count();
         let mut clicked = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
             for (id, a) in &live.state.library {
@@ -132,11 +145,74 @@ impl AssetPanel {
                     continue;
                 }
                 let selected = self.selected.as_deref() == Some(id.as_str());
-                if ui.selectable_label(selected, format!("{}  ·  {:?}\n{id}", a.name, a.kind)).clicked() {
-                    clicked = Some(id.clone());
-                }
+                ui.horizontal(|ui| {
+                    let key = format!("{id}:{}:{}", a.source_uri, a.content_hash);
+                    if let Some(entry) = self.thumbnails.get_mut(&key) {
+                        entry.show(ui);
+                    } else if pending < 2 {
+                        pending += 1;
+                        self.thumbnails.entry(key).or_insert_with(|| Preview::start(a)).show(ui);
+                        ui.ctx().request_repaint();
+                    } else {
+                        ui.allocate_space(egui::Vec2::splat(40.));
+                    }
+                    if ui.selectable_label(selected, format!("{}  ·  {:?}\n{id}", a.name, a.kind)).clicked() {
+                        clicked = Some(id.clone());
+                    }
+                });
             }
         });
+        let save = if let Some(scene) = live.state.active_scene() {
+            ui.collapsing("Characters", |ui| {
+                let mut chars = live.state.characters.clone();
+                chars.extend(scene.character_overrides.clone());
+                for c in chars.values() {
+                    if ui.button(&c.id).clicked() {
+                        self.character = c.clone();
+                    }
+                }
+                if ui.button("New from selected asset").clicked()
+                    && let Some(id) = &self.selected
+                {
+                    self.character = ragatta_core::CharacterDef { asset_id: id.clone(), ..default() };
+                }
+                let c = &mut self.character;
+                ui.label(&c.asset_id);
+                ui.text_edit_singleline(&mut c.id);
+                for (label, v) in [("Height", &mut c.proportions.height), ("Arms", &mut c.proportions.arms), ("Legs", &mut c.proportions.legs)] {
+                    ui.add(egui::DragValue::new(v).speed(0.01).range(0.01..=10.).prefix(label));
+                }
+                if let Some(a) = live.state.library.get(&c.asset_id) {
+                    for target in &a.morph_targets {
+                        ui.add(egui::DragValue::new(c.morph_weights.entry(target.clone()).or_default()).speed(0.01).prefix(target));
+                    }
+                    if let Some(asm) = scene.assembly(a) {
+                        for (slot, def) in &asm.slots {
+                            egui::ComboBox::from_label(slot).selected_text(c.assembly_choices.get(slot).map_or("Default", String::as_str)).show_ui(ui, |ui| {
+                                if ui.button("Default").clicked() {
+                                    c.assembly_choices.remove(slot);
+                                }
+                                for id in def.variants.keys() {
+                                    if ui.button(id).clicked() {
+                                        c.assembly_choices.insert(slot.clone(), id.clone());
+                                    }
+                                }
+                            });
+                        }
+                    }
+                }
+                ui.button("Save character").clicked()
+            })
+            .body_returned
+            .filter(|save| *save)
+            .map(|_| self.character.clone())
+        } else {
+            None
+        };
+        if let Some(character) = save {
+            let result = live.dispatch(Diff::UpsertCharacter { character });
+            self.report("Saved character", result);
+        }
         if let Some(id) = clicked {
             self.select(live, Some(id));
         }
@@ -243,7 +319,7 @@ fn edit_asset(ui: &mut egui::Ui, a: &mut AssetDef) {
                     ui.label("Root offset");
                     vec3(ui, &mut pose.root_offset, 0.01);
                 });
-                ui.weak(format!("{} bone overrides", pose.bone_overrides.len()));
+                ui.weak(format!("{} bone overrides", pose.legacy_euler.len() + pose.rotations.len() + pose.node_rotations.len()));
             });
         }
     });
@@ -307,6 +383,60 @@ pub(crate) fn parse_hex(v: &str) -> Option<[u8; 3]> {
     let h = v.strip_prefix('#').filter(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()))?;
     let b = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
     Some([b(0)?, b(2)?, b(4)?])
+}
+
+enum Preview {
+    Pending(std::thread::JoinHandle<Option<egui::ColorImage>>),
+    Ready(egui::TextureHandle),
+    Missing,
+}
+impl Preview {
+    fn start(a: &AssetDef) -> Self {
+        let path = a.source_uri.clone();
+        if path.starts_with("builtin:") {
+            return Self::Missing;
+        }
+        Self::Pending(std::thread::spawn(move || {
+            let (doc, buffers) = ragatta_capture::canonical::load_gltf_with_buffers(Path::new(&path)).ok()?;
+            let mut points = Vec::new();
+            for primitive in doc.meshes().flat_map(|m| m.primitives()) {
+                let reader = primitive.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
+                if let Some(pos) = reader.read_positions() {
+                    points.extend(pos.map(|[x, y, z]| Vec2::new(x - z * 0.45, -y + (x + z) * 0.2)));
+                }
+            }
+            let lo = points.iter().copied().reduce(Vec2::min)?;
+            let hi = points.iter().copied().reduce(Vec2::max)?;
+            let mut image = egui::ColorImage::filled([48, 48], egui::Color32::from_gray(35));
+            for p in points {
+                let xy = (p - (hi + lo) * 0.5) * (42. / (hi - lo).max_element().max(0.0001)) + Vec2::splat(24.);
+                let [x, y] = xy.as_uvec2().min(UVec2::splat(46)).to_array();
+                for off in [0, 1, 48, 49] {
+                    image.pixels[(y * 48 + x) as usize + off] = egui::Color32::LIGHT_BLUE;
+                }
+            }
+            Some(image)
+        }))
+    }
+    fn show(&mut self, ui: &mut egui::Ui) {
+        if matches!(self,Self::Pending(job) if job.is_finished())
+            && let Self::Pending(job) = std::mem::replace(self, Self::Missing)
+            && let Ok(Some(image)) = job.join()
+        {
+            *self = Self::Ready(ui.ctx().load_texture("asset preview", image, default()));
+        }
+        match self {
+            Self::Ready(tex) => {
+                ui.image((tex.id(), egui::Vec2::splat(40.)));
+            }
+            Self::Pending(_) => {
+                ui.spinner();
+            }
+            Self::Missing => {
+                ui.label("◇");
+            }
+        }
+    }
 }
 
 #[cfg(test)]

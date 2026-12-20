@@ -1,4 +1,5 @@
 {
+  "schemaVersion": 2,
   "version": 1,
   "standard": "vrm-1.0-humanoid",
   "units": "deg",

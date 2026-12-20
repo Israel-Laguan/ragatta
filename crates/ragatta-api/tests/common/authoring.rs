@@ -13,6 +13,12 @@ mod timeline;
 pub fn run(mut call: impl FnMut(&str, &str, &str, Value, u16) -> Value) {
     let scene: Value = serde_json::from_str(include_str!("../../../../docs/schemas/storyboard.example.json")).unwrap();
     call("load_scene", "POST", "scene/load", json!({"scene":scene}), 200);
+    let character = json!({"id":"guest","assetId":"TEST-CESIUMMAN"});
+    call("upsert_character", "PUT", "characters", character, 200);
+    assert_eq!(call("list_characters", "GET", "characters", json!({}), 200)["characters"]["guest"]["assetId"], "TEST-CESIUMMAN");
+    call("set_placement_character", "PUT", "placements/partner/character", json!({"id":"partner","character_id":"guest"}), 200);
+    call("undo", "POST", "undo", json!({}), 200);
+    call("undo", "POST", "undo", json!({}), 200);
     let inspected = call(
         "inspect_asset",
         "POST",

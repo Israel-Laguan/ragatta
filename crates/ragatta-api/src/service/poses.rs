@@ -38,7 +38,7 @@ impl Service {
             // The scene's pose, else the library pose it will shadow.
             let stored = scene.pose(asset, &pose_id);
             let old = stored.filter(|_| !r.replace);
-            let mut bones = old.map(|p| p.bone_overrides.clone()).unwrap_or_default();
+            let mut bones = old.map(|p| p.legacy_euler.clone()).unwrap_or_default();
             for (bone, v) in &r.bone_overrides {
                 match v {
                     Some(v) => bones.insert(bone.clone(), *v),
@@ -53,10 +53,23 @@ impl Service {
                 sample_time_sec: r
                     .sample_time_sec
                     .or_else(|| old.filter(|p| r.source_clip.is_none() || r.source_clip == p.source_clip).and_then(|p| p.sample_time_sec)),
-                bone_overrides: bones,
+                legacy_euler: bones,
+                rotations: old.map(|p| p.rotations.clone()).unwrap_or_default(),
+                node_rotations: old.map(|p| p.node_rotations.clone()).unwrap_or_default(),
                 root_offset: r.root_offset.or_else(|| old.map(|p| p.root_offset)).unwrap_or_default(),
             };
-            saved = Some(pose.clone());
+            let mut pose = pose;
+            for key in r.bone_overrides.keys() {
+                if let Some(b) = asset.resolve_joint(key) {
+                    pose.rotations.remove(&b);
+                }
+                pose.node_rotations.remove(key);
+            }
+            let response = pose.legacy_euler.clone();
+            pose.upgrade(asset).map_err(ReconcileError::Invalid)?;
+            let mut json = serde_json::to_value(&pose).map_err(|e| ReconcileError::Invalid(e.to_string()))?;
+            json["boneOverrides"] = json!(response);
+            saved = Some(json);
             Ok(Diff::UpsertPose { asset_id: asset_id.clone(), pose })
         })?;
         Ok(json!({ "assetId": asset_id, "pose": saved }))

@@ -3,7 +3,7 @@
 use crate::RuntimeError;
 use crate::blob::sha256_hex;
 use bevy::asset::{LoadState, RenderAssetUsages};
-use bevy::camera::primitives::Aabb;
+
 use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
 use ragatta_core::{AssetDef, BoneTarget, CameraDef, Placement, Vec3Arr};
@@ -99,63 +99,83 @@ pub(super) fn mask_collision<'a>(ids: impl IntoIterator<Item = &'a str>) -> Opti
     ids.into_iter().find_map(|id| seen.insert(mask_rgb(id), id).map(|other| (other, id)))
 }
 
-/// Highest world-space corner of the mesh bounds at or under `root`.
-pub(super) fn mesh_top(world: &World, root: Entity) -> Option<[f32; 3]> {
-    let corner =
-        |b: &Aabb, i: u32| b.center + b.half_extents * Vec3A::new([-1.0, 1.0][i as usize & 1], [-1.0, 1.0][i as usize >> 1 & 1], [-1.0, 1.0][i as usize >> 2]);
-    descendants(world, root)
-        .into_iter()
-        .filter(|&e| world.get::<bevy::camera::visibility::InheritedVisibility>(e).is_none_or(|v| v.get()))
-        .filter_map(|e| Some((world.get::<Aabb>(e)?, world.get::<GlobalTransform>(e)?)))
-        .flat_map(|(b, g)| (0..8).map(move |i| g.transform_point(corner(b, i).into())))
-        .max_by(|a, b| a.y.total_cmp(&b.y))
-        .map(|p| p.to_array())
-}
-
-/// Evaluates the highest world-space vertex weighted to `head` across skinned meshes under `root`.
-pub(super) fn skinned_head_top(world: &World, root: Entity, head: Entity) -> Option<[f32; 3]> {
-    use bevy::mesh::VertexAttributeValues;
-    use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
-
+/// Evaluate referenced vertices in render order, morph first and then skin.
+pub fn evaluated_bounds(world: &World, root: Entity, head: Option<Entity>) -> Option<(ragatta_core::Bounds3, Option<[f32; 3]>)> {
+    use bevy::mesh::{
+        VertexAttributeValues as Attr,
+        morph::{MeshMorphWeights, MorphWeights},
+        skinning::{SkinnedMesh, SkinnedMeshInverseBindposes},
+    };
     let meshes = world.get_resource::<Assets<Mesh>>()?;
-    let ibps = world.get_resource::<Assets<SkinnedMeshInverseBindposes>>()?;
-    let mut best: Option<Vec3> = None;
-
+    let (mut low, mut high, mut top) = (Vec3::MAX, Vec3::MIN, None::<Vec3>);
+    let skull = head.map(|h| descendants(world, h)).unwrap_or_default();
     for e in descendants(world, root) {
-        let (Some(mesh3d), Some(skin)) = (world.get::<Mesh3d>(e), world.get::<SkinnedMesh>(e)) else { continue };
-        let Some(head_idx) = skin.joints.iter().position(|&j| j == head) else { continue };
-        let Some(mesh) = meshes.get(&mesh3d.0) else { continue };
-        let Some(inv) = ibps.get(&skin.inverse_bindposes) else { continue };
-        let (Some(VertexAttributeValues::Float32x3(pos)), Some(VertexAttributeValues::Uint16x4(j_idx)), Some(VertexAttributeValues::Float32x4(j_wt))) =
-            (mesh.attribute(Mesh::ATTRIBUTE_POSITION), mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX), mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT))
-        else {
+        if world.get::<InheritedVisibility>(e).is_some_and(|v| !v.get()) {
             continue;
+        }
+        let Some(mesh) = world.get::<Mesh3d>(e).and_then(|m| meshes.get(&m.0)) else { continue };
+        let Some(Attr::Float32x3(pos)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { continue };
+        let Some(global) = world.get::<GlobalTransform>(e) else { continue };
+        let weights = match world.get::<MeshMorphWeights>(e) {
+            Some(MeshMorphWeights::Value { weights }) => weights.as_slice(),
+            Some(MeshMorphWeights::Reference(owner)) => world.get::<MorphWeights>(*owner).map_or(&[][..], MorphWeights::weights),
+            None => &[],
         };
-        let mats: Vec<Mat4> = skin
-            .joints
-            .iter()
-            .zip(inv.iter())
-            .map(|(&je, ibp)| world.get::<GlobalTransform>(je).map_or(Mat4::IDENTITY, GlobalTransform::to_matrix) * *ibp)
-            .collect();
-        for ((p, ji), jw) in pos.iter().zip(j_idx).zip(j_wt) {
-            if !(0..4).any(|k| ji[k] as usize == head_idx && jw[k] >= 0.25) {
-                continue;
-            }
-            let v = Vec3::from(*p);
-            let mut out = Vec3::ZERO;
-            for k in 0..4 {
-                if jw[k] > 0.0
-                    && let Some(m) = mats.get(ji[k] as usize)
-                {
-                    out += m.transform_point3(v) * jw[k];
+        let skin = world.get::<SkinnedMesh>(e);
+        let matrices: Vec<_> = skin
+            .and_then(|s| {
+                Some(
+                    s.joints
+                        .iter()
+                        .zip(world.get_resource::<Assets<SkinnedMeshInverseBindposes>>()?.get(&s.inverse_bindposes)?.iter())
+                        .map(|(j, m)| world.get::<GlobalTransform>(*j).map_or(Mat4::IDENTITY, GlobalTransform::to_matrix) * *m)
+                        .collect(),
+                )
+            })
+            .unwrap_or_default();
+        let on_head = skull.contains(&e);
+        let mut add = |i: usize| {
+            let Some(&p) = pos.get(i) else { return };
+            let mut v = Vec3::from(p);
+            if let Ok(targets) = mesh.try_morph_targets() {
+                for (k, w) in weights.iter().enumerate() {
+                    if let Some(delta) = targets.get(k * pos.len() + i) {
+                        v += delta.position * *w;
+                    }
                 }
             }
-            if best.is_none_or(|b| out.y > b.y) {
-                best = Some(out);
+            let mut is_head = on_head;
+            let mut point = global.transform_point(v);
+            if let (Some(s), Some(Attr::Uint16x4(joints)), Some(Attr::Float32x4(ws))) =
+                (skin, mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX), mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT))
+            {
+                point = Vec3::ZERO;
+                for (&j, &w) in joints[i].iter().zip(&ws[i]) {
+                    if let Some(m) = matrices.get(j as usize) {
+                        point += m.transform_point3(v) * w;
+                    }
+                    is_head |= w >= 0.25 && s.joints.get(j as usize).copied() == head;
+                }
             }
+            low = low.min(point);
+            high = high.max(point);
+            if is_head && top.is_none_or(|t| point.y > t.y) {
+                top = Some(point);
+            }
+        };
+        if let Some(indices) = mesh.indices() {
+            for tri in indices.iter().collect::<Vec<_>>().as_chunks::<3>().0.iter() {
+                if tri[0] != tri[1] && tri[1] != tri[2] && tri[0] != tri[2] {
+                    for &i in tri {
+                        add(i)
+                    }
+                }
+            }
+        } else {
+            (0..pos.len()).for_each(add)
         }
     }
-    best.map(|v| v.to_array())
+    low.cmple(high).all().then(|| (ragatta_core::Bounds3 { min: low.to_array(), max: high.to_array() }, top.map(|p| p.to_array())))
 }
 
 pub(super) fn mask_color(id: &str) -> Color {

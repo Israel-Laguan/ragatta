@@ -23,11 +23,26 @@ pub struct Provenance {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", rename_all_fields = "camelCase", tag = "kind")]
 pub enum Component {
-    Skin { source_uri: String, provenance: Provenance },
-    Node { node: String, provenance: Provenance },
+    Skin {
+        source_uri: String,
+        provenance: Provenance,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        hide_regions: Vec<String>,
+    },
+    Node {
+        node: String,
+        provenance: Provenance,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        hide_regions: Vec<String>,
+    },
 }
 
 impl Component {
+    pub fn hidden(&self) -> &[String] {
+        match self {
+            Self::Skin { hide_regions, .. } | Self::Node { hide_regions, .. } => hide_regions,
+        }
+    }
     pub fn provenance(&self) -> &Provenance {
         match self {
             Component::Skin { provenance, .. } | Component::Node { provenance, .. } => provenance,
@@ -42,12 +57,23 @@ pub struct SlotDef {
     pub variants: BTreeMap<String, Component>,
 }
 
+/// Vertex indices are local to a glTF primitive, never shared across primitives.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct VertexGroup {
+    pub mesh: usize,
+    pub primitive: usize,
+    pub vertices: Vec<u32>,
+}
+
 /// Library definition of an assembled character. Placements pick one variant per slot (`Placement.assembly_choices`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CharacterAssemblyDef {
     /// Rig the skinned components must share; compared with the placed asset's skeleton id.
     pub skeleton: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub body_regions: BTreeMap<String, Vec<VertexGroup>>,
     pub slots: BTreeMap<String, SlotDef>,
     /// Material slot -> variant -> `#RRGGBB` or texture path (placement `material_overrides` still win).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -84,6 +110,11 @@ impl CharacterAssemblyDef {
                 return bad(format!("assembly slot `{slot}`: no variants"));
             }
             for (variant, c) in &def.variants {
+                for region in c.hidden() {
+                    if region.trim().is_empty() || self.body_regions.get(region).is_none_or(|g| g.is_empty() || g.iter().any(|g| g.vertices.is_empty())) {
+                        return bad(format!("unknown or empty body region {region}"));
+                    }
+                }
                 let p = c.provenance();
                 let name = format!("assembly slot `{slot}` variant `{variant}`");
                 if [&p.author, &p.source_url, &p.version, &p.license].iter().any(|f| f.trim().is_empty()) {
@@ -115,14 +146,18 @@ impl SceneDoc {
 
 /// A placement's choices must name real slots and variants of `asset`'s assembly in `scene`.
 pub fn validate_choices(scene: &SceneDoc, asset: &AssetDef, choices: &BTreeMap<String, String>) -> Result<(), ReconcileError> {
+    check_variants(scene.assembly(asset), &asset.id, choices)
+}
+
+pub(crate) fn check_variants(assembly: Option<&CharacterAssemblyDef>, asset_id: &str, choices: &BTreeMap<String, String>) -> Result<(), ReconcileError> {
     if choices.is_empty() {
         return Ok(());
     }
-    let a = scene.assembly(asset).ok_or_else(|| ReconcileError::Invalid(format!("asset `{}` has no assembly", asset.id)))?;
+    let a = assembly.ok_or_else(|| ReconcileError::Invalid(format!("asset `{asset_id}` has no assembly")))?;
     for (slot, variant) in choices {
         let ok = a.slots.get(slot).is_some_and(|s| s.variants.contains_key(variant)) || a.materials.get(slot).is_some_and(|m| m.contains_key(variant));
         if !ok {
-            return Err(ReconcileError::Invalid(format!("asset `{}`: no slot `{slot}` variant `{variant}`", asset.id)));
+            return Err(ReconcileError::Invalid(format!("asset `{asset_id}`: no slot `{slot}` variant `{variant}`")));
         }
     }
     Ok(())

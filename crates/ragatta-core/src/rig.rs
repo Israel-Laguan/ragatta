@@ -256,7 +256,7 @@ pub fn order<'a>(placements: impl IntoIterator<Item = &'a Placement>) -> Result<
 }
 
 fn has_joint(asset: &AssetDef, joint: &str) -> bool {
-    asset.bone_map.contains_key(joint)
+    asset.legacy_map.contains_key(joint)
         || asset.nodes.iter().any(|n| n.name == joint)
         || asset.rig_profile.as_ref().is_some_and(|rp| crate::canonical::CanonicalBone::from_str_any(joint).is_some_and(|b| rp.bones.contains_key(&b)))
 }

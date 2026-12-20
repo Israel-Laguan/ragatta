@@ -1,5 +1,5 @@
 {
-  "schemaVersion":1, "id":"duet", "name":"Rehearsal",
+  "schemaVersion": 2, "id":"duet", "name":"Rehearsal",
   "groups":{"stage":{"id":"stage","transform":{"pos":[1,0,0],"rot":[0,0,0],"scale":[1,1,1]}}},
   "placements":{
     "actor":{"id":"actor","assetId":"TEST-RIGGEDFIGURE","group":"stage","poseOrAnim":"clip0"},

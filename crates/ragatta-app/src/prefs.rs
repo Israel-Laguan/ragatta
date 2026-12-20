@@ -83,7 +83,7 @@ pub fn scene_template(name: &str) -> SceneDoc {
         _ => serde_json::json!({ "pos": [0.0, 1.5, 5.0], "target": [0.0, 1.0, 0.0], "focalLengthMm": 35.0 }),
     };
     serde_json::from_value(serde_json::json!({
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "id": "template",
         "name": name,
         "placements": {},

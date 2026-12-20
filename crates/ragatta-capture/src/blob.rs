@@ -20,7 +20,7 @@ impl BlobStore {
     pub fn open(root: impl AsRef<Path>) -> io::Result<Self> {
         let root = root.as_ref().to_path_buf();
         fs::create_dir_all(&root)?;
-        Ok(Self { root })
+        Ok(Self { root: root.canonicalize()? })
     }
 
     pub fn root(&self) -> &Path {
@@ -31,7 +31,7 @@ impl BlobStore {
     pub fn put_bytes(&self, bytes: &[u8], ext: &str) -> io::Result<(String, PathBuf)> {
         let hash = sha256_hex(bytes);
         let path = self.path_for(&hash, ext);
-        if !path.exists() {
+        if !fs::read(&path).is_ok_and(|old| old == bytes) {
             fs::create_dir_all(path.parent().expect("blob path has a parent"))?;
             let tmp = path.with_extension("tmp");
             fs::write(&tmp, bytes)?;

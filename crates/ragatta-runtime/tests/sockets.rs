@@ -21,13 +21,13 @@ fn state(edit: impl FnOnce(&mut std::collections::BTreeMap<String, Placement>)) 
         match a.id.as_str() {
             // `upper_arm.R` names the forearm joint here, so its only child is the hand: aiming it puts the hand on the aim line.
             "TEST-RIGGEDFIGURE" => {
-                a.bone_map.remove("forearm.R");
-                a.bone_map.extend(map(&[("upper_arm.R", "arm_joint_R_2"), ("hand.R", "arm_joint_R_3"), ("neck", "neck_joint_1"), ("head", "neck_joint_2")]));
+                a.legacy_map.remove("forearm.R");
+                a.legacy_map.extend(map(&[("upper_arm.R", "arm_joint_R_2"), ("hand.R", "arm_joint_R_3"), ("neck", "neck_joint_1"), ("head", "neck_joint_2")]));
                 a.poses.values_mut().for_each(|p| {
-                    p.bone_overrides.remove("forearm.R");
+                    p.legacy_euler.remove("forearm.R");
                 });
             }
-            "TEST-CESIUMMAN" => a.bone_map.extend(map(&[("neck", "Skeleton_neck_joint_1"), ("head", "Skeleton_neck_joint_2")])),
+            "TEST-CESIUMMAN" => a.legacy_map.extend(map(&[("neck", "Skeleton_neck_joint_1"), ("head", "Skeleton_neck_joint_2")])),
             _ => {}
         }
         state = reconcile(&state, Diff::ImportAsset { asset: a }).unwrap().0;

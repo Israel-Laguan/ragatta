@@ -490,14 +490,15 @@ fn rest_upsert_pose_route() {
     let (st, v) = http(&addr, "PUT", url, Some(json!({ "bone_overrides": { "Arm.R": [15, 0, 20], "Head": null }, "label": "Wave" })));
     assert_eq!(st, 200, "{v}");
     let pose = pose_of(&addr, "CHAR-STUDENT-A", "wave");
-    assert_eq!(
-        (pose["boneOverrides"].clone(), pose["rootOffset"].clone(), pose["label"].clone()),
-        (json!({ "Arm.R": [15.0, 0.0, 20.0] }), json!([0.0, -0.5, 0.0]), json!("Wave"))
-    );
+    assert_eq!(pose["nodeRotations"]["Arm.R"].as_array().unwrap().len(), 4);
+    assert_eq!(pose["nodeRotations"].as_object().unwrap().len(), 1);
+    assert_eq!((pose["rootOffset"].clone(), pose["label"].clone()), (json!([0.0, -0.5, 0.0]), json!("Wave")));
     // replace=true starts over.
     let (st, _) = http(&addr, "PUT", url, Some(json!({ "replace": true, "bone_overrides": { "Leg.L": [5, 0, 0] } })));
     let pose = pose_of(&addr, "CHAR-STUDENT-A", "wave");
-    assert_eq!((st, pose["boneOverrides"].clone(), pose["rootOffset"].clone()), (200, json!({ "Leg.L": [5.0, 0.0, 0.0] }), json!([0.0, 0.0, 0.0])));
+    assert_eq!(pose["nodeRotations"]["Leg.L"].as_array().unwrap().len(), 4);
+    assert_eq!(pose["nodeRotations"].as_object().unwrap().len(), 1);
+    assert_eq!((st, pose["rootOffset"].clone()), (200, json!([0.0, 0.0, 0.0])));
 
     // sourceClip must be one of the asset's clips.
     assert_eq!(http(&addr, "PUT", url, Some(json!({ "source_clip": "walk" }))).0, 422, "CHAR-STUDENT-A has no clips");
@@ -680,7 +681,11 @@ fn rest_authoring() {
     );
     let addr = rest_addr(&mut srv);
     authoring::run(|name, method, path, mut args, expected| {
-        let fields: &[&str] = if matches!(name, "add_placement" | "import_asset") { &["pose_id", "placement_id"] } else { &["id", "pose_id", "placement_id"] };
+        let fields: &[&str] = if matches!(name, "add_placement" | "import_asset" | "upsert_character") {
+            &["pose_id", "placement_id"]
+        } else {
+            &["id", "pose_id", "placement_id"]
+        };
         for field in fields {
             args.as_object_mut().unwrap().remove(*field);
         }

@@ -525,14 +525,15 @@
     {
       "id": "T-027",
       "type": "task",
-      "title": "Own renderer (wgpu + gltf, replacing Bevy): blocked indefinitely; Bevy 0.20 with S-004 config A is the decision",
-      "status": "blocked",
+      "title": "Replace Bevy with a custom wgpu and glTF renderer",
+      "status": "dropped",
       "milestone": null,
       "notes": [
-        "Decision 2026-11-29: keep Bevy. Revisit only if F-001/F-002 fight Bevy's render graph, or build time/deps start to hurt. Then run a 3-5 day spike (posed character, shadow, pbr + mask) measured like S-002/S-004. Estimate 2-4 weeks for parity (unmeasured). See docs/spikes/004-bevy-tuning.md."
+        "Decision 2026-11-29: keep Bevy. Revisit only if F-001/F-002 fight Bevy's render graph, or build time/deps start to hurt. Then run a 3-5 day spike (posed character, shadow, pbr + mask) measured like S-002/S-004. Estimate 2-4 weeks for parity (unmeasured). See docs/spikes/004-bevy-tuning.md.",
+        "2026-12-20: Owner retired the replacement renderer. Keep Bevy 0.20 and S-004 configuration A."
       ],
       "created": "2026-11-29",
-      "updated": "2026-11-30"
+      "updated": "2026-12-20"
     },
     {
       "id": "T-028",
@@ -1947,26 +1948,28 @@
       "id": "T-071",
       "type": "task",
       "title": "Strict session open should check assembly garment files, not only base models",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-009",
       "notes": [
-        "From PR #22 review: a session whose selected garment file is missing passes the strict open checks, then fails at capture. Include assembly skin files used by the target scene in the dependency check."
+        "From PR #22 review: a session whose selected garment file is missing passes the strict open checks, then fails at capture. Include assembly skin files used by the target scene in the dependency check.",
+        "2026-12-20: Strict session preflight resolves worn skin files. API regression removes a garment and checks 409 with unchanged scene."
       ],
       "created": "2026-12-19",
-      "updated": "2026-12-19"
+      "updated": "2026-12-20"
     },
     {
       "id": "T-072",
       "type": "task",
       "title": "Session and bundle format boundary for assemblies (version-1 manifests)",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-009",
       "notes": [
         "From PR #22 review: scenes with assemblyOverrides, licenseAllowlist or assemblyChoices, and libraries with assembly, are rejected by older readers (deny_unknown_fields). Decide a schema-version bump or a compatibility note for mixed-version use and rollback.",
-        "2026-12-19: Fold into the M-009 schemaVersion 2 migration (RigProfile, canonical poses, CharacterDef)."
+        "2026-12-19: Fold into the M-009 schemaVersion 2 migration (RigProfile, canonical poses, CharacterDef).",
+        "2026-12-20: Sessions and exported libraries use format v2. Documented migration and original-file rollback in docs/ai-api.md."
       ],
       "created": "2026-12-19",
-      "updated": "2026-12-19"
+      "updated": "2026-12-20"
     },
     {
       "id": "T-073",
@@ -1985,12 +1988,13 @@
       "id": "T-074",
       "type": "task",
       "title": "P1 App: transform gizmos (translate/rotate/scale) in the viewport; needs owner approval for transform-gizmo-bevy or hand-rolled gizmos (S-008 follow-up)",
-      "status": "backlog",
+      "status": "done",
       "milestone": null,
       "notes": [
         "Priority 1",
         "2026-12-19: Moved to M-007 (app UI follow-up; M-006 focuses on AI control).",
-        "2026-12-20: Cleared M-007 assignment at M-007 closeout; retained in backlog as optional S-008 UI polish pending dependency approval."
+        "2026-12-20: Cleared M-007 assignment at M-007 closeout; retained in backlog as optional S-008 UI polish pending dependency approval.",
+        "2026-12-20: Dependency-free viewport translation, rotation and scaling handles, grid snapping and undoable release. Compile and automated checks only. Interactive desktop check pending."
       ],
       "created": "2026-12-19",
       "updated": "2026-12-20"
@@ -2012,12 +2016,13 @@
       "id": "T-076",
       "type": "task",
       "title": "P2 App: library thumbnails and drag-and-drop import; egui_extras needs owner approval (S-008 follow-up)",
-      "status": "backlog",
+      "status": "done",
       "milestone": null,
       "notes": [
         "Priority 2",
         "2026-12-19: Moved to M-007 (app UI follow-up; M-006 focuses on AI control).",
-        "2026-12-20: Cleared M-007 assignment at M-007 closeout; retained in backlog as optional S-008 UI polish pending dependency approval."
+        "2026-12-20: Cleared M-007 assignment at M-007 closeout; retained in backlog as optional S-008 UI polish pending dependency approval.",
+        "2026-12-20: Bounded background mesh previews and file-drop import use existing egui and glTF support. Interactive desktop check pending."
       ],
       "created": "2026-12-19",
       "updated": "2026-12-20"
@@ -2026,7 +2031,7 @@
       "id": "T-077",
       "type": "task",
       "title": "P3 App: snap-to-grid, align tools, scene templates, saved preferences and layout presets (S-008 follow-up)",
-      "status": "backlog",
+      "status": "done",
       "milestone": null,
       "notes": [
         "Priority 3",
@@ -2034,10 +2039,11 @@
         "2026-12-19: 2026-12-19 review follow-up: the desktop app now loads preferences from .ragatta/app-prefs.json, applies the saved dock layout, and persists layout changes. Remaining snap/align/template actions are still helper-only and need app integration.",
         "2026-12-19: Added the Preferences menu and Inspector Snap action; align and scene-template helpers still need app UI integration.",
         "2026-12-19: 2026-12-19 correction: Inspector Snap is connected to the saved grid interval; only align and scene-template helpers still lack app UI.",
-        "2026-12-19: Moved from doing to backlog and cleared M-006 assignment as optional P3 app polish; existing partial implementation notes preserved."
+        "2026-12-19: Moved from doing to backlog and cleared M-006 assignment as optional P3 app polish; existing partial implementation notes preserved.",
+        "2026-12-20: Axis alignment and scene templates wired into the app alongside saved preferences, layout and snap. Interactive desktop check pending."
       ],
       "created": "2026-12-19",
-      "updated": "2026-12-19"
+      "updated": "2026-12-20"
     },
     {
       "id": "T-078",
@@ -2248,14 +2254,15 @@
       "id": "F-035",
       "type": "feature",
       "title": "CharacterDef: reusable character identity (base asset, proportions, morphology weights, slot choices) above AssetDef, compiled through the M-008 rebake cache; placements reference a CharacterDef",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-009",
       "notes": [
         "Depends on S-018; also accounts for per-character geometry budget in ResourcePolicy and replaces adult-only HEAD_TOP_OFFSET_M/static-bound assumptions.",
-        "2026-12-19: Scope: humanoid characters only; Environment, Prop, Vehicle and non-humanoid assets stay plain AssetDef placements."
+        "2026-12-19: Scope: humanoid characters only; Environment, Prop, Vehicle and non-humanoid assets stay plain AssetDef placements.",
+        "2026-12-20: Library identities, scene-local shadows, compilation, undo, UI and REST/MCP are implemented. Verified cross-scene isolation and identical cold and warm llvmpipe renders."
       ],
       "created": "2026-12-19",
-      "updated": "2026-12-19"
+      "updated": "2026-12-20"
     },
     {
       "id": "F-036",
@@ -2273,13 +2280,14 @@
       "id": "F-037",
       "type": "feature",
       "title": "Garment body-part masking: each garment lists hidden body regions (vertex groups) so skin does not poke through; morph/cage transfer only if S-018 shows shared-morph garments are insufficient",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-009",
       "notes": [
-        "Depends on S-018 and F-035; start with shared morphs + cage transfer + body-part triangle masking before runtime collision."
+        "Depends on S-018 and F-035; start with shared morphs + cage transfer + body-part triangle masking before runtime collision.",
+        "2026-12-20: Variant hideRegions mask bodyRegions by primitive and vertex. Rebake test checks index reduction and distinct cache entries. S-018 shared morphs passed, so no cage transfer was added."
       ],
       "created": "2026-12-19",
-      "updated": "2026-12-19"
+      "updated": "2026-12-20"
     },
     {
       "id": "T-090",
@@ -2345,59 +2353,68 @@
       "id": "M-009",
       "type": "milestone",
       "title": "M9: il_teatrino readiness: migrate ragatta's character model to the M-008 contract (RigProfile + canonical poses, CharacterDef, dynamic bounds, per-character budgets, garment masking, format v2) and write the repo-split cut list",
-      "status": "backlog",
+      "status": "done",
       "milestone": null,
       "notes": [
-        "Start after M-008 closes. Ends with the il_teatrino seed plan; ragatta keeps working on the migrated model."
+        "Start after M-008 closes. Ends with the il_teatrino seed plan; ragatta keeps working on the migrated model.",
+        "2026-12-20: Owner approved a single oversized change including the three remaining editor tasks. Record measured size at closeout.",
+        "2026-12-20: Verified v1 library and scene upgrade, rejection of unsupported v3 without writing output, cold and warm character renders, S-018 on four rigs and 23 Python tests. Desktop interactions remain manually unverified.",
+        "2026-12-20: Workspace tests passed in two groups (runtime and session, then remaining crates), workspace doctests, API without default features, formatting and strict Clippy passed. See tracker/prs/README.md for the measured local change and owner waiver."
       ],
       "created": "2026-12-19",
-      "updated": "2026-12-19"
+      "updated": "2026-12-20"
     },
     {
       "id": "T-095",
       "type": "task",
       "title": "Migrate AssetDef.bone_map/BoneTarget::Mapped and NamedPose.bone_overrides to RigProfile + canonical poses; schemaVersion 2 with a v1 loader/upgrader for library and scene files (fixtures, S-011 packs, assets/poses)",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-009",
       "notes": [
         "Depends on M-008 T-090/T-091. Covers T-072's format boundary.",
-        "2026-12-19: Scope: applies to humanoid Character assets; non-humanoid AssetDef entries keep their existing glTF import and placement model unchanged."
+        "2026-12-19: Scope: applies to humanoid Character assets; non-humanoid AssetDef entries keep their existing glTF import and placement model unchanged.",
+        "2026-12-20: RigProfile and canonical quaternion layers are active. The v1 array and Euler reader feeds the v2 CLI upgrader. Verified upgrade and render using legacy-library.json."
       ],
       "created": "2026-12-19",
-      "updated": "2026-12-19"
+      "updated": "2026-12-20"
     },
     {
       "id": "T-096",
       "type": "task",
       "title": "Dynamic bounds: snap_to_ground, frame_report head top and framing read compiled/morphed mesh bounds or evaluated joints; remove the adult-only HEAD_TOP_OFFSET_M and static import-time bounds assumptions",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-009",
-      "notes": [],
+      "notes": [
+        "2026-12-20: Head top uses evaluated head geometry or joints. Grounding reads mesh bounds. The morph render test verifies 0.5 m and 1.5 m widths."
+      ],
       "created": "2026-12-19",
-      "updated": "2026-12-19"
+      "updated": "2026-12-20"
     },
     {
       "id": "T-097",
       "type": "task",
       "title": "ResourcePolicy: count each compiled CharacterDef's geometry as its own budget (not shared per AssetDef), including rebake cache residency",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-009",
-      "notes": [],
+      "notes": [
+        "2026-12-20: Resident compiled geometry is charged by character and bake identity with per-placement skinning. API regression tests reuse and refusal at the headroom limit."
+      ],
       "created": "2026-12-19",
-      "updated": "2026-12-19"
+      "updated": "2026-12-20"
     },
     {
       "id": "T-098",
       "type": "task",
       "title": "il_teatrino seed plan: crate-by-crate cut list (keep core/bus/session/capture/sysmon/runtime/api shell; replace boneMap and assemblies; drop Sketchfab tooling, sourceNode slicing and the T-068 detector loop), license/attribution carry-over, first-PR scope",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-009",
       "notes": [
         "Last M-009 item; output is docs/il-teatrino-seed.md.",
-        "2026-12-19: Keep AssetDef + BlobStore + standard Placement unchanged for environments, props, vehicles and non-humanoid assets; only humanoids use the CharacterDef + canonical-rig blend."
+        "2026-12-19: Keep AssetDef + BlobStore + standard Placement unchanged for environments, props, vehicles and non-humanoid assets; only humanoids use the CharacterDef + canonical-rig blend.",
+        "2026-12-20: Reviewed docs/il-teatrino-seed.md against the nine workspace crates, NOTICE and fixture attribution. First PR scope and verification are documented. No repository split performed."
       ],
       "created": "2026-12-19",
-      "updated": "2026-12-19"
+      "updated": "2026-12-20"
     }
   ]
 }

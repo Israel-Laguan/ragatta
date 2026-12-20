@@ -422,7 +422,7 @@ def main():
     args = parser.parse_args()
 
     lib = json.loads(args.library.read_text())
-    asset = next(a for a in lib if a["id"] == args.asset_id)
+    asset = next(a for a in (lib["assets"] if isinstance(lib, dict) else lib) if a["id"] == args.asset_id)
     glb_path = (args.library.parent / asset["sourceUri"]).resolve()
     skel = retarget.load_glb_skeleton(glb_path, reset_to_bind_pose=bool(asset.get("resetToBindPose", False)))
 
@@ -439,7 +439,7 @@ def main():
     unit_s = float(asset.get("unitScale", 1.0))
     pl_s = tf.get("scale", [1.0, 1.0, 1.0])
     eff_scale = (pl_s[0] * unit_s, pl_s[1] * unit_s, pl_s[2] * unit_s)
-    res = fit_ik(skel, asset["boneMap"], tf["pos"], tf["rot"][1], cam, person, root_scale=eff_scale)
+    res = fit_ik(skel, retarget.asset_bone_map(asset), tf["pos"], tf["rot"][1], cam, person, root_scale=eff_scale)
     print(json.dumps(res, indent=2))
 
 

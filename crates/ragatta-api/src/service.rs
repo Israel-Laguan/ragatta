@@ -179,7 +179,13 @@ impl From<TransformReq> for Transform3D {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct SetCharacterReq {
+    /// Null detaches the identity, retaining the base asset.
+    pub character_id: Option<String>,
+}
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct AddPlacementReq {
+    pub character_id: Option<String>,
     pub id: String,
     pub asset_id: String,
     pub name: Option<String>,
@@ -372,11 +378,13 @@ pub struct Service {
 
 impl Service {
     pub fn new(engine: impl Capturer + 'static, out_dir: PathBuf, blob_dir: PathBuf) -> std::io::Result<Self> {
+        let blobs = BlobStore::open(blob_dir)?;
+        let compiler = blobs.clone();
         Ok(Self {
-            bus: DiffBus::new(AppState::default()),
+            bus: DiffBus::new(AppState::default()).with_preparer(move |s| ragatta_capture::character::prepare(s, &compiler)),
             engine: Box::new(engine),
             monitor: Monitor::spawn_default(),
-            blobs: BlobStore::open(blob_dir)?,
+            blobs,
             out_dir,
             sessions: ragatta_session::SessionStore::new(ragatta_session::DEFAULT_DIR),
             sync: Mutex::new(None),
@@ -453,6 +461,29 @@ impl Service {
         Ok(res?)
     }
 
+    pub fn upsert_character(&self, character: CharacterDef) -> ApiResult {
+        self.dispatch(Diff::UpsertCharacter { character: character.clone() })?;
+        Ok(json!({"character":character}))
+    }
+    pub fn list_characters(&self) -> ApiResult {
+        let state = self.bus.state();
+        let mut all = state.characters.clone();
+        if let Some(scene) = state.active_scene() {
+            all.extend(scene.character_overrides.clone());
+        }
+        Ok(json!({"characters":all}))
+    }
+    pub fn set_placement_character(&self, id: String, r: SetCharacterReq) -> ApiResult {
+        self.dispatch_with(|state| {
+            Ok(Diff::SetPlacementCharacter {
+                scene_id: state.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?,
+                placement_id: id.clone(),
+                character_id: r.character_id.clone(),
+            })
+        })?;
+        Ok(json!({"placementId":id,"characterId":r.character_id}))
+    }
+
     pub fn list_assets(&self) -> ApiResult {
         Ok(json!({ "assets": self.bus.state().library.into_values().collect::<Vec<_>>() }))
     }
@@ -470,6 +501,7 @@ impl Service {
         asset.source_node = r.source_node;
         asset.unit_scale = r.unit_scale.unwrap_or(1.0);
         asset.attribution = r.attribution;
+        ragatta_capture::character::profile_asset(&mut asset).map_err(ApiError::bad)?;
         self.dispatch(Diff::ImportAsset { asset: asset.clone() })?;
         Ok(json!({ "asset": asset }))
     }
@@ -562,6 +594,19 @@ impl Service {
         let scene = state.active_scene().ok_or_else(|| ApiError::new(409, "noActiveScene", "load a scene first"))?;
         let placement = scene.placements.get(&r.id).ok_or_else(|| rejected(ReconcileError::UnknownPlacement(r.id.clone())))?;
         let asset = state.library.get(&placement.asset_id).ok_or_else(|| rejected(ReconcileError::UnknownAsset(placement.asset_id.clone())))?;
+        let world = scene.world_transform(&r.id).ok_or_else(|| rejected(ReconcileError::UnknownPlacement(r.id.clone())))?;
+        if state.compiled.contains_key(&r.id) || asset.rig_profile.is_some() || !placement.morph_weights.is_empty() {
+            let mut probe = state.clone();
+            probe.active_cut_id = None;
+            let min = self
+                .engine
+                .observe(probe, 64, 64)?
+                .into_iter()
+                .find(|o| o.id == r.id)
+                .and_then(|o| o.landmarks?.get("mesh.min").copied().flatten())
+                .ok_or_else(|| ApiError::new(422, "boundsUnavailable", "no visible evaluated mesh"))?;
+            return self.ground(scene, placement, world, min[1], None);
+        }
         let node_bounds;
         let mut bounds_warning = None;
         let bounds = if let Some(node_name) = &asset.source_node {
@@ -621,7 +666,6 @@ impl Service {
         }
         .ok_or_else(|| ApiError::new(422, "boundsUnavailable", format!("asset `{}` has no usable glTF position bounds", asset.id)))?;
 
-        let world = scene.world_transform(&r.id).ok_or_else(|| rejected(ReconcileError::UnknownPlacement(r.id.clone())))?;
         let mut lowest = f32::INFINITY;
         for x in [bounds.min[0], bounds.max[0]] {
             for y in [bounds.min[1], bounds.max[1]] {
@@ -635,14 +679,18 @@ impl Service {
                 }
             }
         }
+        self.ground(scene, placement, world, lowest, bounds_warning)
+    }
+
+    fn ground(&self, scene: &SceneDoc, placement: &Placement, world: Transform3D, lowest: f32, bounds_warning: Option<String>) -> ApiResult {
         if !lowest.is_finite() {
             return Err(ApiError::bad("asset bounds and placement transform must be finite"));
         }
         let mut grounded = world;
         grounded.pos[1] -= lowest;
         let local = placement.group.as_ref().and_then(|id| scene.groups.get(id)).map_or(grounded.clone(), |group| group.transform.local_of(&grounded));
-        self.dispatch_locked(Diff::UpdateTransform { scene_id: scene.id.clone(), placement_id: r.id.clone(), transform: local.clone() })?;
-        Ok(json!({"placementId": r.id, "transform": local, "groundOffsetY": -lowest, "boundsWarning": bounds_warning}))
+        self.dispatch_locked(Diff::UpdateTransform { scene_id: scene.id.clone(), placement_id: placement.id.clone(), transform: local.clone() })?;
+        Ok(json!({"placementId": placement.id, "transform": local, "groundOffsetY": -lowest, "boundsWarning": bounds_warning}))
     }
 
     pub fn get_scene(&self) -> ApiResult {
@@ -690,6 +738,28 @@ impl Service {
             used.insert(placement.asset_id.clone(), ());
         }
         let mut unresolved = Vec::new();
+        let mut checked = std::collections::BTreeSet::new();
+        for source in scene.placements.values() {
+            let mut p = source.clone();
+            state.apply_character(scene, &mut p);
+            let Some(assembly) = state.library.get(&p.asset_id).and_then(|a| scene.assembly(a)) else { continue };
+            for slot in assembly.slots.keys() {
+                let Some((variant, ragatta_core::assembly::Component::Skin { source_uri, .. })) = assembly.worn(slot, &p.assembly_choices) else { continue };
+                if !checked.insert((p.asset_id.clone(), slot, variant)) {
+                    continue;
+                }
+                let issue = |reason: &str, path: &Path| json!({"assetId":p.asset_id,"slot":slot,"variant":variant,"reason":reason,"path":path});
+                let path = Path::new(source_uri);
+                if !path.is_file() {
+                    unresolved.push(issue("missingGarmentFile", path));
+                    continue;
+                }
+                match ingest::gltf_dependency_paths(path) {
+                    Ok(paths) => unresolved.extend(paths.iter().filter(|p| !p.is_file()).map(|p| issue("missingGltfDependency", p))),
+                    Err(_) => unresolved.push(issue("invalidGltfDependencies", path)),
+                }
+            }
+        }
         for asset_id in used.keys() {
             let Some(asset) = state.library.get(asset_id) else {
                 unresolved.push(json!({"assetId": asset_id, "reason": "missingAsset"}));
@@ -716,6 +786,7 @@ impl Service {
 
     pub fn add_placement(&self, r: AddPlacementReq) -> ApiResult {
         let placement = Placement {
+            character_id: r.character_id,
             name: r.name.unwrap_or_else(|| r.id.clone()),
             id: r.id,
             asset_id: r.asset_id,

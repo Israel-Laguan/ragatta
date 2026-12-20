@@ -16,6 +16,15 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Upgrade a library and optional scene into a new directory. Source files are preserved.
+    Upgrade {
+        #[arg(long, default_value = "assets/library.json")]
+        library: Vec<PathBuf>,
+        #[arg(long)]
+        scene: Option<PathBuf>,
+        #[arg(long)]
+        out_dir: PathBuf,
+    },
     /// Capture one deterministic photo.
     Photo {
         #[command(flatten)]
@@ -142,12 +151,18 @@ fn vec3(s: &str) -> Result<[f32; 3], String> {
 /// Library + scene loaded into a fresh `AppState` through `reconcile`, plus the scene's `(fps, width, height)`.
 fn load_state(library: &[PathBuf], scene: &std::path::Path) -> Result<(AppState, (u32, u32, u32)), String> {
     let mut state = AppState::default();
-    for asset in load_libraries(library).map_err(|e| e.to_string())? {
+    let library = ragatta_capture::character::libraries(library)?;
+    for asset in library.assets {
         state = ragatta_core::reconcile(&state, Diff::ImportAsset { asset }).map_err(|e| e.to_string())?.0;
+    }
+    for character in library.characters {
+        state = ragatta_core::reconcile(&state, Diff::ImportCharacter { character }).map_err(|e| e.to_string())?.0;
     }
     let doc = load_scene_file(scene).map_err(|e| e.to_string())?;
     let dims = (doc.fps, doc.render_width, doc.render_height);
     state = ragatta_core::reconcile(&state, Diff::LoadScene { scene: doc }).map_err(|e| e.to_string())?.0;
+    let blobs = ragatta_capture::blob::BlobStore::open(".ragatta/blobs").map_err(|e| e.to_string())?;
+    ragatta_capture::character::prepare(&mut state, &blobs).map_err(|e| e.to_string())?;
     Ok((state, dims))
 }
 
@@ -256,6 +271,30 @@ fn run_sequence(
 
 fn run(cli: Cli) -> Result<serde_json::Value, String> {
     let is_batch = !matches!(cli.cmd, Cmd::Photo { .. });
+    if let Cmd::Upgrade { library, scene, out_dir } = &cli.cmd {
+        let mut doc = ragatta_capture::character::libraries(library)?;
+        let mut state = AppState::default();
+        for asset in &mut doc.assets {
+            ragatta_capture::character::profile_asset(asset)?;
+            state = ragatta_core::reconcile(&state, Diff::ImportAsset { asset: asset.clone() }).map_err(|e| e.to_string())?.0;
+            if asset.rig_profile.is_some() {
+                asset.legacy_map.clear();
+            }
+        }
+        for c in &doc.characters {
+            state = ragatta_core::reconcile(&state, Diff::ImportCharacter { character: c.clone() }).map_err(|e| e.to_string())?.0;
+        }
+        if let Some(path) = scene {
+            let scene = load_scene_file(path).map_err(|e| e.to_string())?;
+            state = ragatta_core::reconcile(&state, Diff::LoadScene { scene }).map_err(|e| e.to_string())?.0;
+        }
+        std::fs::create_dir(out_dir).map_err(|e| e.to_string())?;
+        std::fs::write(out_dir.join("library.json"), serde_json::to_vec_pretty(&doc).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        if let Some(scene) = state.active_scene() {
+            std::fs::write(out_dir.join("scene.json"), serde_json::to_vec_pretty(scene).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        }
+        return Ok(serde_json::json!({"schemaVersion":2,"directory":out_dir}));
+    }
     if let Cmd::Notice { library } = &cli.cmd {
         let assets = load_libraries(library).map_err(|e| e.to_string())?;
         return Ok(serde_json::Value::String(ragatta_core::attribution_notice(&assets)));
@@ -311,7 +350,7 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
             }
             (software, parsed)
         }
-        Cmd::Notice { .. } | Cmd::Sequence { .. } => unreachable!("handled above"),
+        Cmd::Upgrade { .. } | Cmd::Notice { .. } | Cmd::Sequence { .. } => unreachable!("handled above"),
         Cmd::Batch { jobs, software } => {
             let text = std::fs::read_to_string(&jobs).map_err(|e| format!("{}: {e}", jobs.display()))?;
             let mut parsed = Vec::new();

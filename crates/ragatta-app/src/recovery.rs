@@ -57,6 +57,7 @@ fn validate(state: &AppState) -> Result<(), String> {
         || state.active_scene_id.is_some() && state.active_scene().is_none()
         || state.active_cut_id.is_some() && state.active_cut().is_none()
         || state.library.iter().any(|(id, a)| id != &a.id)
+        || state.characters.iter().any(|(id, c)| id != &c.id)
         || state.scenes.iter().any(|(id, s)| {
             id != &s.id
                 || s.placements.iter().any(|(id, p)| id != &p.id)
@@ -69,6 +70,9 @@ fn validate(state: &AppState) -> Result<(), String> {
     let mut checked = AppState::default();
     for asset in state.library.values() {
         checked = reconcile(&checked, Diff::ImportAsset { asset: asset.clone() }).map_err(|e| e.to_string())?.0;
+    }
+    for character in state.characters.values() {
+        checked = reconcile(&checked, Diff::ImportCharacter { character: character.clone() }).map_err(|e| e.to_string())?.0;
     }
     for scene in state.scenes.values() {
         reconcile(&checked, Diff::LoadScene { scene: scene.clone() }).map_err(|e| e.to_string())?;

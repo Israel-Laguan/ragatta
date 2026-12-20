@@ -29,7 +29,14 @@ impl Service {
             let mut library = Vec::new();
             let mut unresolved = Vec::new();
             let mut skins = 0;
-            let ids: std::collections::BTreeSet<_> = scene.placements.values().map(|p| p.asset_id.as_str()).collect();
+            let characters: Vec<_> =
+                state.characters.values().filter(|c| scene.placements.values().any(|p| p.character_id.as_ref() == Some(&c.id))).cloned().collect();
+            let ids: std::collections::BTreeSet<_> = scene
+                .placements
+                .values()
+                .map(|p| p.asset_id.as_str())
+                .chain(scene.character_overrides.values().chain(&characters).map(|c| c.asset_id.as_str()))
+                .collect();
             for placement in scene.placements.values() {
                 for (slot, path) in placement.material_overrides.iter().filter(|(_, value)| !value.starts_with('#')) {
                     unresolved.push(json!({
@@ -94,8 +101,8 @@ impl Service {
             }
 
             write_new(&destination.join("scene.json"), &ragatta_core::SceneDoc { assembly_overrides: Default::default(), ..scene.clone() })?;
-            write_new(&destination.join("library.json"), &library)?;
             let attribution = ragatta_core::attribution_notice(&library);
+            write_new(&destination.join("library.json"), &LibraryDoc { schema_version: SCHEMA_VERSION, assets: library, characters })?;
             write_text_new(&destination.join("ATTRIBUTION.md"), &format!("# Third-party assets\n\n{attribution}"))?;
             Ok(json!({
                 "directory": destination,

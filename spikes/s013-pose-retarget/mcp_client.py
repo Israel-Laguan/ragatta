@@ -126,14 +126,15 @@ def calibration_library(out_path, rigs=None):
     out = []
     for rig in dict.fromkeys(rigs or maps):
         if rig in maps:
-            path = ROOT / "assets/test/test-library.json"
+            path = ROOT / "assets/test/legacy-library.json"
             extra = json.loads((ROOT / "docs/spikes" / maps[rig]).read_text())["boneMap"]
         else:
             library, extra = LOCAL_RIGS[rig]
             path = ROOT / library
         if not path.is_file():
             raise FileNotFoundError(f"{rig} needs the local library at {path}")
-        asset = next((a for a in json.loads(path.read_text()) if a["id"] == rig), None)
+        doc=json.loads(path.read_text())
+        asset = next((a for a in (doc["assets"] if isinstance(doc,dict) else doc) if a["id"] == rig), None)
         if not asset:
             raise ValueError(f"{rig} is missing from {path}")
         source = (path.parent / asset["sourceUri"]).resolve()

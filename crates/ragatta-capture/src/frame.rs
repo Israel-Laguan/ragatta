@@ -20,8 +20,6 @@ pub const REPORTED_LANDMARKS: [&str; 6] = ["head", "neck", "hand.L", "hand.R", "
 pub const HEAD_TOP: &str = "head.top";
 /// S-013: the head counts as clipped when its top is closer than this to the top edge (fraction of image height).
 const HEAD_CLIP_MARGIN: f32 = 0.04;
-/// Head top above the head bone (skull base) when no head mesh is found. shortcut: world +Y for an upright adult; scale with the rig if children get framed.
-const HEAD_TOP_OFFSET_M: f32 = 0.2;
 const NEAR_M: f32 = 0.05;
 
 /// Achieved contact position and residual error for one contact constraint (F-036).
@@ -133,6 +131,7 @@ fn record(cam: &CameraDef, width: u32, height: u32, o: &PlacementObservation, in
     let world = |name: &str| -> Result<V3, &'static str> {
         match &o.landmarks {
             None => Err("noSkeleton"),
+            Some(map) if map.keys().all(|key| key.starts_with("mesh.")) => Err("noSkeleton"),
             Some(map) => map.get(name).copied().flatten().ok_or("missingBone"),
         }
     };
@@ -147,11 +146,17 @@ fn record(cam: &CameraDef, width: u32, height: u32, o: &PlacementObservation, in
         landmarks.insert(name.into(), entry);
     }
 
-    // Head top: the higher of the head meshes' top and the bone plus a fixed offset (never more optimistic than the bone estimate).
-    let bone_top = world("head").map(|h| [h[0], h[1] + HEAD_TOP_OFFSET_M, h[2]]);
-    let (top, source) = match (world(HEAD_TOP), bone_top) {
-        (Ok(mesh), Ok(bone)) if mesh[1] > bone[1] => (Ok(mesh), "mesh"),
-        (_, bone) => (bone, "bone"),
+    let (top, source) = match world(HEAD_TOP) {
+        Ok(p) => (Ok(p), "mesh"),
+        Err(_) => (
+            world("head").map(|mut h| {
+                if let Ok(n) = world("neck") {
+                    h[1] += (h[1] - n[1]).abs();
+                }
+                h
+            }),
+            "bone",
+        ),
     };
     let (head_top_margin, head_clipped, head_top_source) = match top.and_then(|p| project(cam, width, height, p).ok_or("behindCamera")) {
         Ok([_, v]) => (json!(r4(v)), json!(v < HEAD_CLIP_MARGIN), json!(source)),
