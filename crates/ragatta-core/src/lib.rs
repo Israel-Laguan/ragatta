@@ -3,6 +3,7 @@
 pub mod action;
 pub mod assembly;
 pub mod beat;
+pub mod canonical;
 pub mod diff;
 pub mod group;
 pub mod history;
@@ -17,6 +18,10 @@ pub mod status;
 
 pub use action::PathSpan;
 pub use beat::{CutBeat, KnownBeat};
+pub use canonical::{
+    BoneFkError, BoneProfile, CANONICAL_CLIP_PREFIX, CANONICAL_POSE_PREFIX, CanonicalBone, CanonicalClip, CanonicalPose, FkCheckReport, QuatArr, RigProfile,
+    parse_canonical_clip_id, parse_canonical_pose_id,
+};
 pub use diff::{Diff, ReconcileError, SideEffect, reconcile};
 pub use history::{History, UndoWatch};
 pub use model::*;

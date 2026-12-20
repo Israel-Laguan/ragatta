@@ -24,6 +24,10 @@ pub(super) struct PendingGltf {
     pub(super) assembly: super::assembly::Plan,
     /// Morph target weights applied to base and rebound garment meshes (T-089).
     pub(super) morph_weights: BTreeMap<String, f32>,
+    /// Canonical pose/clip evaluated to absolute raw local rotations per node name (T-091/T-092).
+    pub(super) canonical_pose: Option<BTreeMap<String, Quat>>,
+    /// Pelvis node name + local translation delta for canonical root motion (T-092).
+    pub(super) canonical_root_delta: Option<(String, Vec3)>,
 }
 
 /// T-030: glTF textures are kept render-world only (no CPU copy after upload): -300 MB on the classroom, -1.3 GB with a 4k character, same PNG bytes.
@@ -51,6 +55,39 @@ pub(super) fn spawn(
         // A PathBuf is never parsed for `#label` syntax, so a `#` in the model path stays part of the file name.
         .load(bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Scene(0).to_string()));
     let named = p.pose_or_anim.as_ref().and_then(|id| scene.pose(a, id));
+    let canonical_resolved = if let Some(sel) = p.pose_or_anim.as_deref() {
+        if let Some(pid) = ragatta_core::parse_canonical_pose_id(sel) {
+            Some(scene.canonical_poses.get(pid).cloned().ok_or_else(|| RuntimeError::Asset(format!("unknown canonical pose `{pid}`")))?)
+        } else if let Some(cid) = ragatta_core::parse_canonical_clip_id(sel) {
+            let clip = scene.canonical_clips.get(cid).ok_or_else(|| RuntimeError::Asset(format!("unknown canonical clip `{cid}`")))?;
+            Some(clip.sample(p.anim_time_sec.unwrap_or(0.0)))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let (canonical_pose, canonical_root_delta) = if let Some(cpose) = canonical_resolved {
+        let profile = a.rig_profile.as_ref().ok_or_else(|| RuntimeError::Asset(format!("asset `{}` has no rigProfile for canonical playback", a.id)))?;
+        let var = scene.pose_variation(p);
+        let mut raw_map = BTreeMap::new();
+        for (&bone, bp) in &profile.bones {
+            let mut q = cpose.rotations.get(&bone).map(|arr| Quat::from_array(*arr).normalize()).unwrap_or(Quat::IDENTITY);
+            if let Some(euler) = var.get(bone.crosswalk_name()) {
+                q = (q * euler_deg(*euler)).normalize();
+            }
+            if let Some(q_raw) = profile.to_raw_local_rotation(bone, q) {
+                raw_map.insert(bp.node_name.clone(), q_raw);
+            }
+        }
+        let root_delta = profile
+            .bones
+            .get(&ragatta_core::CanonicalBone::Pelvis)
+            .and_then(|bp| profile.root_translation_in_parent(cpose.root_translation_hip_units).map(|d| (bp.node_name.clone(), d)));
+        (Some(raw_map), root_delta)
+    } else {
+        (None, None)
+    };
     // A baked clip to show: the placement's own, or a pose's `sourceClip` (T-051): frozen at `sampleTimeSec`, else at the
     // placement's `animTimeSec`, which `state_at` advances through a cut. The glTF animation index is looked up by name (B-014).
     let clip_at = match named {
@@ -123,6 +160,8 @@ pub(super) fn spawn(
             rigged,
             assembly,
             morph_weights: p.morph_weights.clone(),
+            canonical_pose,
+            canonical_root_delta,
         },
         Placed { landmarks: observed_landmarks().map(|b| (b, a.bone_map.get(b).map_or(b, |t| t.node()).to_string())).collect(), ..placed },
         Projected,
@@ -229,7 +268,22 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
         let pending = world.entity_mut(root).take::<PendingGltf>().expect("queried");
         // A retry must not add the root offset twice to a root that survives the respawn.
         let retry = Box::new(PendingGltf { root_offset: if node == root { [0.0; 3] } else { pending.root_offset }, ..pending.clone() });
-        let PendingGltf { pose, root_offset, colors, mask, source_node, bind_reset, tags, clip, rigged, assembly, morph_weights, .. } = pending;
+        let PendingGltf {
+            pose,
+            root_offset,
+            colors,
+            mask,
+            source_node,
+            bind_reset,
+            tags,
+            clip,
+            rigged,
+            assembly,
+            morph_weights,
+            canonical_pose,
+            canonical_root_delta,
+            ..
+        } = pending;
         // Reset first: it rewrites every joint Transform, which would undo the node placement and root offset below if one is a joint.
         if bind_reset {
             super::bind::reset_to_bind_pose(world, &all);
@@ -274,9 +328,23 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             }
         }
         for &e in &all {
-            let joint = world.get::<Name>(e).and_then(|n| pose.get(n.as_str())).copied();
-            if let (Some(r), Some(mut t)) = (joint.filter(|_| !layer), world.get_mut::<Transform>(e)) {
-                t.rotation *= euler_deg(r);
+            if let Some(cmap) = &canonical_pose {
+                if let Some(q_raw) = world.get::<Name>(e).and_then(|n| cmap.get(n.as_str())).copied()
+                    && let Some(mut t) = world.get_mut::<Transform>(e)
+                {
+                    t.rotation = q_raw;
+                }
+                if let Some((pelvis_name, delta)) = &canonical_root_delta
+                    && world.get::<Name>(e).is_some_and(|n| n.as_str() == pelvis_name)
+                    && let Some(mut t) = world.get_mut::<Transform>(e)
+                {
+                    t.translation += *delta;
+                }
+            } else {
+                let joint = world.get::<Name>(e).and_then(|n| pose.get(n.as_str())).copied();
+                if let (Some(r), Some(mut t)) = (joint.filter(|_| !layer), world.get_mut::<Transform>(e)) {
+                    t.rotation *= euler_deg(r);
+                }
             }
         }
         if !layer {

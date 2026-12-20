@@ -48,6 +48,8 @@ impl Service {
                 "cuts": scene.cuts.len(),
                 "lights": scene.lights.len(),
                 "actions": scene.actions.len(),
+                "canonicalPoses": scene.canonical_poses.len(),
+                "canonicalClips": scene.canonical_clips.len(),
             }
         }))
     }

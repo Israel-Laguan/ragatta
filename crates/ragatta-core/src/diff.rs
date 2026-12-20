@@ -18,6 +18,19 @@ pub enum Diff {
         asset_id: AssetId,
         pose: NamedPose,
     },
+    /// Attach or replace a generated canonical `RigProfile` on a library asset (T-091).
+    SetRigProfile {
+        asset_id: AssetId,
+        profile: crate::canonical::RigProfile,
+    },
+    /// Add or replace a reusable canonical pose in the active scene (T-090/T-092).
+    UpsertCanonicalPose {
+        pose: crate::canonical::CanonicalPose,
+    },
+    /// Add or replace a reusable canonical clip in the active scene (T-092).
+    UpsertCanonicalClip {
+        clip: crate::canonical::CanonicalClip,
+    },
     UpsertBoneTag {
         asset_id: AssetId,
         tag: BoneTag,
@@ -378,6 +391,9 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
     let fx = match diff {
         Diff::ImportAsset { asset } => {
             asset.validate_rigging().map_err(ReconcileError::Invalid)?;
+            if let Some(rp) = &asset.rig_profile {
+                rp.validate().map_err(ReconcileError::Invalid)?;
+            }
             crate::pose::validate_import(&s, &asset)?;
             // The projection reads every `#` value as a colour and fails on a bad one.
             asset.material_slots.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
@@ -394,6 +410,26 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
             fx
         }
         Diff::UpsertPose { asset_id, pose } => crate::pose::upsert(&mut s, asset_id, pose)?,
+        Diff::SetRigProfile { asset_id, profile } => {
+            profile.validate().map_err(ReconcileError::Invalid)?;
+            let asset = s.library.get_mut(&asset_id).ok_or_else(|| ReconcileError::UnknownAsset(asset_id.clone()))?;
+            asset.rig_profile = Some(profile);
+            vec![SideEffect::LoadAsset { asset_id }]
+        }
+        Diff::UpsertCanonicalPose { pose } => {
+            pose.validate().map_err(ReconcileError::Invalid)?;
+            let id = s.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;
+            let scene = s.scenes.get_mut(&id).ok_or(ReconcileError::NoActiveScene)?;
+            scene.canonical_poses.insert(pose.id.clone(), pose);
+            vec![SideEffect::RebuildProjection]
+        }
+        Diff::UpsertCanonicalClip { clip } => {
+            clip.validate().map_err(ReconcileError::Invalid)?;
+            let id = s.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;
+            let scene = s.scenes.get_mut(&id).ok_or(ReconcileError::NoActiveScene)?;
+            scene.canonical_clips.insert(clip.id.clone(), clip);
+            vec![SideEffect::RebuildProjection]
+        }
         Diff::UpsertBoneTag { asset_id, tag } => {
             let a = s.library.get_mut(&asset_id).ok_or(ReconcileError::UnknownAsset(asset_id))?;
             if tag.id.trim().is_empty()
@@ -410,6 +446,12 @@ fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileError> {
         Diff::LoadScene { mut scene } => {
             crate::pose::validate_scene_poses(&scene, &s.library)?;
             crate::assembly::validate_scene(&scene, &s.library)?;
+            for p in scene.canonical_poses.values() {
+                p.validate().map_err(ReconcileError::Invalid)?;
+            }
+            for c in scene.canonical_clips.values() {
+                c.validate().map_err(ReconcileError::Invalid)?;
+            }
             for p in scene.placements.values() {
                 validate_transform(&p.transform)?;
                 crate::pose::validate_variation(p.pose_variation.as_ref())?;

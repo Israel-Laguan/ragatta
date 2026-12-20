@@ -2,7 +2,7 @@
 
 Independent of M-007 (touches rig, assembly, and spike code, not the reactive runtime). See [sizing and completion rules](README.md#sizing-and-completion) and [S-018](../../docs/spikes/018-canonical-rig.md).
 
-**Size note:** This bundle will likely exceed 1,000 changed lines if shipped as one PR. Plan to split at `T-092` | `T-093` into `m8-canonical-rig` (`T-090`, `T-091`, `T-092`) and `m8-rebake` (`T-093`, `T-094`, `F-036`, `S-018`).
+**Size note:** Owner-approved >1,000-line waiver for both PRs (`m8-canonical-rig` and `m8-rebake`), split at `T-092` | `T-093`.
 
 ## Implementation order
 

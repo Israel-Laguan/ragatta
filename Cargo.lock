@@ -4719,6 +4719,7 @@ dependencies = [
 name = "ragatta-capture"
 version = "0.1.0"
 dependencies = [
+ "glam",
  "gltf",
  "image",
  "percent-encoding",
@@ -4749,6 +4750,7 @@ dependencies = [
 name = "ragatta-core"
 version = "0.1.0"
 dependencies = [
+ "glam",
  "schemars",
  "serde",
  "serde_json",
