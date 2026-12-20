@@ -278,6 +278,9 @@ pub struct AssetDef {
     /// Slots and variants of an assembled character (T-069); placements choose per slot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assembly: Option<crate::assembly::CharacterAssemblyDef>,
+    /// Auto-generated canonical rig profile (T-091); optional for backward compatibility.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rig_profile: Option<crate::canonical::RigProfile>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -549,6 +552,12 @@ pub struct SceneDoc {
     /// and checked against `license_allowlist` when it loads.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub assembly_overrides: BTreeMap<AssetId, crate::assembly::CharacterAssemblyDef>,
+    /// Reusable canonical poses (T-090/T-092), selected via `canonical:pose/<id>`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub canonical_poses: BTreeMap<String, crate::canonical::CanonicalPose>,
+    /// Reusable canonical clips (T-092), selected via `canonical:clip/<id>`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub canonical_clips: BTreeMap<String, crate::canonical::CanonicalClip>,
     /// Licences an assembly may use (T-069); `None` means CC0-1.0 and CC-BY-4.0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub license_allowlist: Option<Vec<String>>,

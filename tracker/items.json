@@ -2285,37 +2285,37 @@
       "id": "T-090",
       "type": "task",
       "title": "Canonical rig spec v1: VRM 1.0 humanoid bone set (required core, optional fingers/eyes), identity rest rotations in a world-aligned frame (+Y up, +Z forward, T-pose), canonical pose = local rotations + hip-height-normalized root motion; ragatta-core canonical module + doc",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-008",
       "notes": [
         "S-018 claim 1 prerequisite. Reuse the S-013/S-015 crosswalk names."
       ],
       "created": "2026-12-19",
-      "updated": "2026-12-19"
+      "updated": "2026-12-20"
     },
     {
       "id": "T-091",
       "type": "task",
       "title": "RigProfile: auto-generate per-asset rest world rotations from glTF rest pose + VRM bone map; convert canonical q to raw via q_raw = R_parent^-1 * q * R_bone without touching mesh/skin/IBMs; FK direction check tool (core fn + MCP/REST) as the detector-independent verification T-068 lacked",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-008",
       "notes": [
         "S-018 claims 1-2. Replaces BoneTarget::Mapped sign/axis hacks for profiled assets; keep boneMap working until M-009 migration."
       ],
       "created": "2026-12-19",
-      "updated": "2026-12-19"
+      "updated": "2026-12-20"
     },
     {
       "id": "T-092",
       "type": "task",
       "title": "Canonical clips: import one Mixamo FBX-exported glTF clip or CMU BVH once into canonical rotation tracks + normalized root motion, play on any profiled rig deterministically",
-      "status": "backlog",
+      "status": "done",
       "milestone": "M-008",
       "notes": [
         "S-018 claim 3. Check the clip license before committing any fixture."
       ],
       "created": "2026-12-19",
-      "updated": "2026-12-19"
+      "updated": "2026-12-20"
     },
     {
       "id": "T-093",

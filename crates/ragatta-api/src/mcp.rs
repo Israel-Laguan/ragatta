@@ -107,6 +107,13 @@ pub struct FacePlacementTool {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct UpsertCanonicalPoseTool {
+    pub id: String,
+    #[serde(flatten)]
+    pub req: UpsertCanonicalPoseReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct UpsertPoseTool {
     /// The asset's id.
     pub id: String,
@@ -388,6 +395,28 @@ impl RagattaMcp {
     )]
     async fn upsert_pose(&self, Parameters(r): Parameters<UpsertPoseTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.upsert_pose(r.id, r.pose_id, r.pose))
+    }
+
+    #[tool(description = "Auto-generate a canonical RigProfile for a library asset from its glTF rest pose and boneMap (T-091). Undoable.")]
+    async fn generate_rig_profile(&self, Parameters(r): Parameters<IdReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.generate_rig_profile(r.id))
+    }
+
+    #[tool(description = "Run independent FK verification on a profiled asset against a canonical pose or clip (T-091).")]
+    async fn check_canonical_fk(&self, Parameters(r): Parameters<CheckCanonicalFkReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.check_canonical_fk(r))
+    }
+
+    #[tool(
+        description = "Create or replace a reusable canonical pose in the active scene, from quaternion rotations or S-013 Euler JSON (T-090/T-092). Undoable."
+    )]
+    async fn upsert_canonical_pose(&self, Parameters(r): Parameters<UpsertCanonicalPoseTool>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.upsert_canonical_pose(r.id, r.req))
+    }
+
+    #[tool(description = "Import a glTF animation into a reusable canonical clip in the active scene (T-092). Undoable.")]
+    async fn import_canonical_clip(&self, Parameters(r): Parameters<ImportCanonicalClipReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.import_canonical_clip(r))
     }
 
     #[tool(

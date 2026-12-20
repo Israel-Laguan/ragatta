@@ -106,6 +106,22 @@ pub fn router(svc: Arc<Service>) -> Router {
             put(|State(s): S, Path((id, pose)): Path<(String, String)>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.upsert_pose(id, pose, r))) }),
         )
         .route(
+            "/api/v1/assets/{id}/rig-profile",
+            post(|State(s): S, Path(id): Path<String>| async move { blocking(s, move |s| s.generate_rig_profile(id)).await }),
+        )
+        .route(
+            "/api/v1/rig/fk-check",
+            post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| blocking(s, move |s| s.check_canonical_fk(r)).await) }),
+        )
+        .route(
+            "/api/v1/canonical/poses/{id}",
+            put(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r| reply(s.upsert_canonical_pose(id, r))) }),
+        )
+        .route(
+            "/api/v1/canonical/clips/import",
+            post(|State(s): S, b: Option<Json<Value>>| async move { with_body!(b, |r| blocking(s, move |s| s.import_canonical_clip(r)).await) }),
+        )
+        .route(
             "/api/v1/assets/{id}/assembly",
             put(|State(s): S, Path(id): Path<String>, b: Option<Json<Value>>| async move { with_body!(b, |r: Value| reply(s.upsert_assembly(id, r))) }),
         )

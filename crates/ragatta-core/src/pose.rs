@@ -61,8 +61,11 @@ impl SceneDoc {
         self.pose_overrides.get(&asset.id).and_then(|m| m.get(id)).or_else(|| asset.poses.get(id))
     }
 
-    /// `AssetDef::plays_clip` with this scene's pose overrides.
+    /// `AssetDef::plays_clip` with this scene's pose overrides and canonical clips.
     pub fn plays_clip(&self, asset: &AssetDef, selection: &str) -> bool {
+        if let Some(id) = crate::canonical::parse_canonical_clip_id(selection) {
+            return self.canonical_clips.contains_key(id);
+        }
         asset.plays_clip_with(self.pose(asset, selection), selection)
     }
 

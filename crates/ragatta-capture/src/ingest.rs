@@ -153,6 +153,7 @@ pub fn prepare_import(path: &Path, blobs: &BlobStore, source_node: Option<&str>)
         bone_tags: vec![],
         attribution: None,
         assembly: None,
+        rig_profile: None,
         tags: doc.scenes().flat_map(|s| s.nodes().filter_map(|n| n.name().map(str::to_owned)).collect::<Vec<_>>()).collect(),
     };
     Ok(PreparedImport { asset, glb: (ext == "glb").then_some(bytes) })
